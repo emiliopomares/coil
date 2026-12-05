@@ -73,9 +73,10 @@ public:
                                                           render::GlyphId glyph,
                                                           float pixelSize) const override;
 
+    // Construction: a public constructor taking a private passkey type, so only
+    // createFreeTypeTextEngine can create an engine and it can use std::make_unique.
 private:
     struct Impl;
-    explicit FreeTypeTextEngine(std::unique_ptr<Impl> impl);
     std::unique_ptr<Impl> m_impl;
     friend Expected<std::unique_ptr<FreeTypeTextEngine>> createFreeTypeTextEngine();
 };
@@ -351,3 +352,6 @@ Resolved 2026-12-05: Q1 as recommended with `defaultFontLicense()` added; Q2–Q
 | 2026-12-05 | Q1 resolved (Inter Regular, OFL 1.1 accepted for an MIT project); `defaultFontLicense()` added | Emilio Pomares |
 | 2026-12-05 | Spec and Q2–Q7 approved as recommended. Q6 wording: HarfBuzz's only default feature is `freetype`, so it builds with none. Implementation plan added | Emilio Pomares |
 | 2026-12-05 | Implementation plan approved | Emilio Pomares |
+| 2026-12-05 | §4.1 private section: a passkey constructor instead of a private constructor, so the factory can use `std::make_unique` (no naked `new`, CLAUDE.md §5). No change to the public behaviour | |
+| 2026-12-05 | Font: Inter 4.1 from github.com/rsms/inter (release archive `Inter-4.1.zip`, SHA-256 `9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e`); `extras/ttf/Inter-Regular.ttf` (SHA-256 `40d692fce188e4471e2b3cba937be967878f631ad3ebbbdcd587687c7ebe0c82`) and `LICENSE.txt` (as `OFL.txt`) committed unchanged. The licence declares no Reserved Font Name. fontTools: unitsPerEm 2048, typo ascender 1984, descender −494, line gap 0 (USE_TYPO_METRICS set; hhea equal), cap height 1490 | |
+| 2026-12-05 | Red: the 12 behaviour tests (six contract tests, AC-2 to AC-7) fail on assertions; full suite 285 of 297 pass. AC-8 passes against the stub; positive control: with `#include <ft2build.h>` added to the public header it failed (`'ft2build.h' file not found`), then passed with the include removed | |

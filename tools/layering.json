@@ -17,6 +17,7 @@
     },
     "backends": {
         "platform_sdl3": ["platform"],
-        "render_software": ["render", "tasks"]
+        "render_software": ["render", "tasks"],
+        "text_freetype": ["render"]
     }
 }
