@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | Approved |
+| Status | Done |
 | Author | Claude (for Emilio Pomares) |
 | Date | 2026-12-05 |
 | Module(s) | `coil::render` (`DrawGlyphRun`, `Painter::drawGlyphRun`), `backends/render_software` |
@@ -304,24 +304,24 @@ Resolved 2026-12-05: all as recommended.
   hash for the float in the key, and iteration order never matters.
 
 ## 11. Definition of Done
-- [ ] Red phase: all new tests shown failing on assertions (output recorded in the Change Log)
-- [ ] Green phase: tests unchanged since the Red commit (`git diff <red> HEAD -- ':(glob)**/tests/**'` empty)
-- [ ] Full test suite passes
-- [ ] `clang-format` and `clang-tidy` clean; no new `NOLINT`
-- [ ] Builds with warnings-as-errors on all CI targets
-- [ ] Sanitizer presets pass
-- [ ] Every AC ticked below with its proving test
-- [ ] Public API documented (Doxygen comments on new public declarations)
+- [x] Red phase: all new tests shown failing on assertions (output recorded in the Change Log)
+- [x] Green phase: tests unchanged since the Red commit (`git diff <red> HEAD -- ':(glob)**/tests/**'` empty)
+- [x] Full test suite passes
+- [x] `clang-format` and `clang-tidy` clean; no new `NOLINT`
+- [x] Builds with warnings-as-errors (verified locally on macOS arm64: `dev`, `asan`, `tsan`; the other CI targets run on push)
+- [x] Sanitizer presets pass
+- [x] Every AC ticked below with its proving test
+- [x] Public API documented (Doxygen comments on new public declarations)
 
 ### AC verification
-- [ ] AC-1 → `Painter.AC1_DrawGlyphRunRecordsOrSkips`
-- [ ] AC-2 → `SoftwareText.AC2_GlyphBoxesAtTheirPositions`
-- [ ] AC-3 → `SoftwareText.AC3_GlyphsRasterizedAtTargetScale`
-- [ ] AC-4 → `SoftwareText.AC4_PenRoundedToWholePixels`
-- [ ] AC-5 → `SoftwareText.AC5_GlyphsBlendAndClip`
-- [ ] AC-6 → `SoftwareText.AC6_GlyphCacheReusesAndEvicts`
-- [ ] AC-7 → `SoftwareText.AC7_RasterizerErrorFailsSubmit`
-- [ ] AC-8 → `SoftwareText.AC8_NoRasterizerFailsGlyphFrames`
+- [x] AC-1 → `Painter.AC1_DrawGlyphRunRecordsOrSkips`
+- [x] AC-2 → `SoftwareText.AC2_GlyphBoxesAtTheirPositions`
+- [x] AC-3 → `SoftwareText.AC3_GlyphsRasterizedAtTargetScale`
+- [x] AC-4 → `SoftwareText.AC4_PenRoundedToWholePixels`
+- [x] AC-5 → `SoftwareText.AC5_GlyphsBlendAndClip`
+- [x] AC-6 → `SoftwareText.AC6_GlyphCacheReusesAndEvicts`
+- [x] AC-7 → `SoftwareText.AC7_RasterizerErrorFailsSubmit`
+- [x] AC-8 → `SoftwareText.AC8_NoRasterizerFailsGlyphFrames`
 
 ## 12. Change Log
 | Date | Change | Approved by |
@@ -331,3 +331,5 @@ Resolved 2026-12-05: all as recommended.
 | 2026-12-05 | Implementation plan approved | Emilio Pomares |
 | 2026-12-05 | Red: 8 of 8 new tests fail on assertions (full suite 297 of 305 pass). AC-1: nothing recorded; AC-2 to AC-5: glyph pixels black (e.g. "100 pixels differ"); AC-6: 0 rasterizations; AC-7: its positive control (the presented glyph) is not drawn; AC-8: submit succeeds without a rasterizer. Test name note: `Painter.AC1_…` sits beside SPEC-0019's `Painter.AC2_…` to `AC7_…`, with a comment saying which spec it belongs to | |
 | 2026-12-05 | §4.1: the default constructor and the destructor are defined out of line, because the renderer holds its glyph cache through a `std::unique_ptr` to a private type. No behavioural change | |
+| 2026-12-05 | Green (`3998f40`): 305 of 305 tests pass on `dev`, `asan` and `tsan`; `tools/check.sh` passes (tidy on 65 translation units); tests unchanged since Red (`430cfd9`). No refactor needed | |
+| 2026-12-05 | Done | |

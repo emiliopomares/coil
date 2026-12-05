@@ -36,7 +36,7 @@ measurable sizes for layout, and a `Label` widget displays it sharply at any dis
 |---|------|--------|------------|
 | 1 | [SPEC-0031](../specs/0031-text-ports-and-fake-font.md): Text ports (`TextShaper`, `FontRasterizer`) and a fake fixed-advance font | Done | EPIC-006 spec 1 |
 | 2 | [SPEC-0032](../specs/0032-text-freetype-backend.md): `text_freetype` backend: HarfBuzz shaping, FreeType rasterization, bundled default font | Done | 1 |
-| 3 | [SPEC-0033](../specs/0033-glyph-runs-and-glyph-cache.md): Glyph runs in the `DrawList`; glyph cache in the software renderer | Approved | 1; EPIC-006 spec 3 |
+| 3 | [SPEC-0033](../specs/0033-glyph-runs-and-glyph-cache.md): Glyph runs in the `DrawList`; glyph cache in the software renderer | Done | 1; EPIC-006 spec 3 |
 | 4 | Text measurement for layout (intrinsic sizes) | Planned | 1; EPIC-004 |
 | 5 | `Label` widget (`widgets` module): single line, clipped, aligned; its automation node | Planned | 3, 4; EPIC-008 |
 | 6 | Example: labels on screen (manual check, golden test) | Planned | 5 |
