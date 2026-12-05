@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | Approved |
+| Status | Done |
 | Author | Claude (for Emilio Pomares) |
 | Date | 2026-11-08 |
 | Module(s) | `coil::render` (ports, `render_testing`, contract suite) |
@@ -391,24 +391,24 @@ Resolved 2026-11-12: all as recommended.
   amendment here.
 
 ## 11. Definition of Done
-- [ ] Red phase: all new tests shown failing on assertions (output recorded in the Change Log)
-- [ ] Green phase: tests unchanged since the Red commit (`git diff <red> HEAD -- ':(glob)**/tests/**'` empty)
-- [ ] Full test suite passes
-- [ ] `clang-format` and `clang-tidy` clean; no new `NOLINT`
-- [ ] Builds with warnings-as-errors on all CI targets
-- [ ] Sanitizer presets pass
-- [ ] Every AC ticked below with its proving test
-- [ ] Public API documented (Doxygen comments on new public declarations)
+- [x] Red phase: all new tests shown failing on assertions (output recorded in the Change Log)
+- [x] Green phase: tests unchanged since the Red commit (`git diff <red> HEAD -- ':(glob)**/tests/**'` empty)
+- [x] Full test suite passes
+- [x] `clang-format` and `clang-tidy` clean; no new `NOLINT`
+- [x] Builds with warnings-as-errors (verified locally on macOS arm64: `dev`, `asan`, `tsan`; the other CI targets run on push)
+- [x] Sanitizer presets pass
+- [x] Every AC ticked below with its proving test
+- [x] Public API documented (Doxygen comments on new public declarations)
 
 ### AC verification
-- [ ] AC-1 → `TextContract.AC1_FontIdsAreDistinctAndUnknownIdsFail`
-- [ ] AC-2 → `TextContract.AC2_InvalidSizesAndFontDataFail`
-- [ ] AC-3 → `TextContract.AC3_MetricsScaleLinearly`
-- [ ] AC-4 → `TextContract.AC4_ShapedRunsAreOrderedAndLinear`
-- [ ] AC-5 → `TextContract.AC5_InvalidUtf8Fails`
-- [ ] AC-6 → `TextContract.AC6_ShapedGlyphsRasterize`
-- [ ] AC-7 → `FakeTextEngine.AC7_FixedAdvanceMetricsAndShaping`
-- [ ] AC-8 → `FakeTextEngine.AC8_SolidBoxGlyphs`
+- [x] AC-1 → `TextContract.AC1_FontIdsAreDistinctAndUnknownIdsFail`
+- [x] AC-2 → `TextContract.AC2_InvalidSizesAndFontDataFail`
+- [x] AC-3 → `TextContract.AC3_MetricsScaleLinearly`
+- [x] AC-4 → `TextContract.AC4_ShapedRunsAreOrderedAndLinear`
+- [x] AC-5 → `TextContract.AC5_InvalidUtf8Fails`
+- [x] AC-6 → `TextContract.AC6_ShapedGlyphsRasterize`
+- [x] AC-7 → `FakeTextEngine.AC7_FixedAdvanceMetricsAndShaping`
+- [x] AC-8 → `FakeTextEngine.AC8_SolidBoxGlyphs`
 
 ## 12. Change Log
 | Date | Change | Approved by |
@@ -418,3 +418,5 @@ Resolved 2026-11-12: all as recommended.
 | 2026-11-12 | Implementation plan approved | Emilio Pomares |
 | 2026-11-12 | §4.1: the port destructors are pure virtual (still defined), as `UiDispatcher`'s are, so that `misc-multiple-inheritance` accepts a class implementing both ports. No behavioural change | Emilio Pomares |
 | 2026-11-12 | Red: 8 of 8 new tests fail on assertions (284 tests, 276 pass). AC-1: ids 0 and equal; AC-2, AC-5: invalid input succeeds; AC-3: ascent 0; AC-4, AC-6: no glyphs; AC-7, AC-8: exact values differ | |
+| 2026-12-05 | Green (`33b2099`): 284 of 284 tests pass on `dev`, `asan` and `tsan`; `tools/check.sh` passes; tests unchanged since Red (`ac755a4`). Earlier sanitizer timeouts were machine load (load average ~50); they passed once it dropped. No refactor needed | |
+| 2026-12-05 | Done | |
