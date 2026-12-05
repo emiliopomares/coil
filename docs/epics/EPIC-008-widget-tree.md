@@ -36,7 +36,7 @@ carry modifier chains (ADR-0019), lay out, paint into a `DrawList`, receive rout
 ## Specs (in dependency order)
 | # | Spec | Status | Depends on |
 |---|------|--------|------------|
-| 1 | `UiContext`, `Widget` base, `WidgetHandle` (generational registry) | Planned | EPIC-007 spec 3 (`core` exists) |
+| 1 | [SPEC-0035](../specs/0035-ui-context-widget-and-handle.md): `UiContext`, `Widget` base, `WidgetHandle` (generational registry) | Approved | EPIC-007 spec 3 (`core` exists) |
 | 2 | Tree ownership and mutation; stale handles | Planned | 1 |
 | 3 | Widget layout through modifier chains | Planned | 2; EPIC-004 |
 | 4 | Paint traversal into a `DrawList`, with clipping | Planned | 3; EPIC-006 spec 1 |
@@ -49,6 +49,9 @@ carry modifier chains (ADR-0019), lay out, paint into a `DrawList`, receive rout
 - ADR-0005 (incl. Amendment 1: built-ins are ordinary clients), ADR-0006/0019, ADR-0007, ADR-0010 (UI thread), ADR-0015.
 - Specs 5 and 7 grew on 2026-11-02 (reference use cases). If either is too large for one spec when
   drafted, it splits, and so does the epic.
+- The widget **type** registry (`WidgetTypeId` and factories, ADR-0005) is not part of this epic; it
+  comes with its first user (the remote or plugin epic). "Registered" in the done-when list means
+  registration in the `UiContext` (SPEC-0035 rule 8).
 - Eight specs is at the epic's practical limit. If one grows during drafting, split the epic rather
   than the rules.
 
@@ -59,3 +62,4 @@ carry modifier chains (ADR-0019), lay out, paint into a `DrawList`, receive rout
 | 2026-11-02 | Spec 8's panel is a custom widget defined in the example, proving ADR-0005 Amendment 1 (folded into spec 8 to keep the epic at eight specs) | Emilio Pomares |
 | 2026-11-02 | Custom hit shapes and pointer capture (spec 5) and virtual automation sub-elements (spec 7), for the node-editor use case | Emilio Pomares |
 | 2026-11-07 | Epic approved (roadmap to Milestone 2) | Emilio Pomares |
+| 2026-12-05 | Type registry left to its first user's epic (SPEC-0035 Q1) | Emilio Pomares |
