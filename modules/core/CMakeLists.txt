@@ -1,3 +1,5 @@
-coil_add_module(core SOURCES src/input_mapper.cpp DEPENDS coil::foundation coil::platform)
+coil_add_module(core
+    SOURCES src/input_mapper.cpp src/ui_context.cpp src/widget.cpp
+    DEPENDS coil::foundation coil::platform)
 
 add_subdirectory(tests)

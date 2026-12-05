@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | Approved |
+| Status | In Progress |
 | Author | Claude (for Emilio Pomares) |
 | Date | 2026-12-05 |
 | Module(s) | `coil::core` |
@@ -324,3 +324,5 @@ Resolved 2026-12-05: all as recommended.
 |------|--------|-------------|
 | 2026-12-05 | Spec created (Draft) | |
 | 2026-12-05 | Spec and Q1–Q6 approved as recommended; implementation plan added | Emilio Pomares |
+| 2026-12-05 | Implementation plan approved | Emilio Pomares |
+| 2026-12-05 | Red: 6 of 7 new tests fail (full suite 310 of 316 pass). AC-2 to AC-5 fail on assertions (handles null, `resolve` empty, count 0); AC-6 and AC-7 "failed to die". AC-1 passes on the stubs, as planned (an empty registry already resolves the null handle to `nullptr`) | |
