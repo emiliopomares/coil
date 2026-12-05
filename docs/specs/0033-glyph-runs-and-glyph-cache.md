@@ -330,6 +330,6 @@ Resolved 2026-12-05: all as recommended.
 | 2026-12-05 | Spec and Q1–Q6 approved as recommended; EPIC-010 wording changed to "glyph cache" (Q3). Implementation plan added | Emilio Pomares |
 | 2026-12-05 | Implementation plan approved | Emilio Pomares |
 | 2026-12-05 | Red: 8 of 8 new tests fail on assertions (full suite 297 of 305 pass). AC-1: nothing recorded; AC-2 to AC-5: glyph pixels black (e.g. "100 pixels differ"); AC-6: 0 rasterizations; AC-7: its positive control (the presented glyph) is not drawn; AC-8: submit succeeds without a rasterizer. Test name note: `Painter.AC1_…` sits beside SPEC-0019's `Painter.AC2_…` to `AC7_…`, with a comment saying which spec it belongs to | |
-| 2026-12-05 | §4.1: the default constructor and the destructor are defined out of line, because the renderer holds its glyph cache through a `std::unique_ptr` to a private type. No behavioural change | |
+| 2026-12-05 | §4.1: the default constructor and the destructor are defined out of line, because the renderer holds its glyph cache through a `std::unique_ptr` to a private type. No behavioural change | Emilio Pomares |
 | 2026-12-05 | Green (`3998f40`): 305 of 305 tests pass on `dev`, `asan` and `tsan`; `tools/check.sh` passes (tidy on 65 translation units); tests unchanged since Red (`430cfd9`). No refactor needed | |
 | 2026-12-05 | Done | |
