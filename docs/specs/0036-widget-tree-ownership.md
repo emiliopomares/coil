@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | In Progress |
+| Status | Done |
 | Author | Claude (for Emilio Pomares) |
 | Date | 2026-12-05 |
 | Module(s) | `coil::core` |
@@ -268,23 +268,23 @@ Resolved 2026-12-05: all as recommended.
   by matching `"precondition failed"` only.
 
 ## 11. Definition of Done
-- [ ] Red phase: all new tests shown failing on assertions (output recorded in the Change Log)
-- [ ] Green phase: tests unchanged since the Red commit (`git diff <red> HEAD -- ':(glob)**/tests/**'` empty)
-- [ ] Full test suite passes
-- [ ] `clang-format` and `clang-tidy` clean; no new `NOLINT`
-- [ ] Builds with warnings-as-errors (verified locally on macOS arm64: `dev`, `asan`, `tsan`; the other CI targets run on push)
-- [ ] Sanitizer presets pass
-- [ ] Every AC ticked below with its proving test
-- [ ] Public API documented (Doxygen comments on new public declarations)
+- [x] Red phase: all new tests shown failing on assertions (output recorded in the Change Log)
+- [x] Green phase: tests unchanged since the Red commit (`git diff <red> HEAD -- ':(glob)**/tests/**'` empty)
+- [x] Full test suite passes
+- [x] `clang-format` and `clang-tidy` clean; no new `NOLINT`
+- [x] Builds with warnings-as-errors (verified locally on macOS arm64: `dev`, `asan`, `tsan`; the other CI targets run on push)
+- [x] Sanitizer presets pass
+- [x] Every AC ticked below with its proving test
+- [x] Public API documented (Doxygen comments on new public declarations)
 
 ### AC verification
-- [ ] AC-1 → `WidgetTree.AC1_AddChildTakesOwnership`
-- [ ] AC-2 → `WidgetTree.AC2_InsertChildKeepsOrder`
-- [ ] AC-3 → `WidgetTree.AC3_RemoveChildDestroysSubtree`
-- [ ] AC-4 → `WidgetTree.AC4_TakeChildMovesSubtree`
-- [ ] AC-5 → `WidgetTree.AC5_DestructionOrder`
-- [ ] AC-6 → `WidgetTreeDeathTest.AC6_InvalidMutationsDie`
-- [ ] AC-7 → `WidgetTreeDeathTest.AC7_OffThreadMutationDies`
+- [x] AC-1 → `WidgetTree.AC1_AddChildTakesOwnership`
+- [x] AC-2 → `WidgetTree.AC2_InsertChildKeepsOrder`
+- [x] AC-3 → `WidgetTree.AC3_RemoveChildDestroysSubtree`
+- [x] AC-4 → `WidgetTree.AC4_TakeChildMovesSubtree`
+- [x] AC-5 → `WidgetTree.AC5_DestructionOrder`
+- [x] AC-6 → `WidgetTreeDeathTest.AC6_InvalidMutationsDie`
+- [x] AC-7 → `WidgetTreeDeathTest.AC7_OffThreadMutationDies`
 
 ## 12. Change Log
 | Date | Change | Approved by |
@@ -293,3 +293,5 @@ Resolved 2026-12-05: all as recommended.
 | 2026-12-05 | Spec and Q1–Q6 approved as recommended; implementation plan added | Emilio Pomares |
 | 2026-12-05 | Implementation plan approved | Emilio Pomares |
 | 2026-12-05 | Red: 7 of 7 new tests fail on assertions (full suite 316 of 323 pass). AC-1, AC-2: `parent()` null, count 0, order ignored; AC-3: removed subtree still resolves; AC-4: `takeChild` returns null; AC-5: order P, A, B, B1 with ancestors still registered; AC-6: five of six cases fail to die (the null child dies from the template's real check, as planned); AC-7: fails to die. Stub change from the plan: the destructor stub destroys children first to last before unregistering, because libc++'s vector already destroys elements last first, which made the plan's stub pass AC-5 by accident. Tests unaffected | |
+| 2026-12-05 | Green (`8c4d45a`): 323 of 323 tests pass on `dev`, `asan` and `tsan`; `tools/check.sh` passes; tests unchanged since Red (`50b9565`). No refactor needed | |
+| 2026-12-05 | Done | |
