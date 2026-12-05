@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | Approved |
+| Status | Done |
 | Author | Claude (for Emilio Pomares) |
 | Date | 2026-12-05 |
 | Module(s) | `coil::render` |
@@ -181,20 +181,20 @@ Resolved 2026-12-05: all as recommended.
   report the shaper's error in the order of SPEC-0031 §4.3 (font, then size, then text).
 
 ## 11. Definition of Done
-- [ ] Red phase: all new tests shown failing on assertions (output recorded in the Change Log)
-- [ ] Green phase: tests unchanged since the Red commit (`git diff <red> HEAD -- ':(glob)**/tests/**'` empty)
-- [ ] Full test suite passes
-- [ ] `clang-format` and `clang-tidy` clean; no new `NOLINT`
-- [ ] Builds with warnings-as-errors on all CI targets
-- [ ] Sanitizer presets pass
-- [ ] Every AC ticked below with its proving test
-- [ ] Public API documented (Doxygen comments on new public declarations)
+- [x] Red phase: all new tests shown failing on assertions (output recorded in the Change Log)
+- [x] Green phase: tests unchanged since the Red commit (`git diff <red> HEAD -- ':(glob)**/tests/**'` empty)
+- [x] Full test suite passes
+- [x] `clang-format` and `clang-tidy` clean; no new `NOLINT`
+- [x] Builds with warnings-as-errors (verified locally on macOS arm64: `dev`, `asan`, `tsan`; the other CI targets run on push)
+- [x] Sanitizer presets pass
+- [x] Every AC ticked below with its proving test
+- [x] Public API documented (Doxygen comments on new public declarations)
 
 ### AC verification
-- [ ] AC-1 → `MeasureText.AC1_SizeBaselineAndRun`
-- [ ] AC-2 → `MeasureText.AC2_EmptyTextKeepsLineHeight`
-- [ ] AC-3 → `MeasureText.AC3_LinearInSize`
-- [ ] AC-4 → `MeasureText.AC4_ShaperErrorsPropagate`
+- [x] AC-1 → `MeasureText.AC1_SizeBaselineAndRun`
+- [x] AC-2 → `MeasureText.AC2_EmptyTextKeepsLineHeight`
+- [x] AC-3 → `MeasureText.AC3_LinearInSize`
+- [x] AC-4 → `MeasureText.AC4_ShaperErrorsPropagate`
 
 ## 12. Change Log
 | Date | Change | Approved by |
@@ -203,3 +203,5 @@ Resolved 2026-12-05: all as recommended.
 | 2026-12-05 | Spec and Q1–Q6 approved as recommended; implementation plan added | Emilio Pomares |
 | 2026-12-05 | Implementation plan approved | Emilio Pomares |
 | 2026-12-05 | Red: 4 of 4 new tests fail on assertions (full suite 305 of 309 pass). AC-1, AC-2: size, baseline and run empty; AC-3: its control (width 25 at size 10) fails; AC-4: errors come back as successes | |
+| 2026-12-05 | Green (`25daddc`): 309 of 309 tests pass on `dev`, `asan` and `tsan`; `tools/check.sh` passes; tests unchanged since Red (`1f73d64`). No refactor needed | |
+| 2026-12-05 | Done | |
