@@ -39,6 +39,9 @@ public:
     /// The number of live widgets registered in this context. Precondition: on the UI thread.
     [[nodiscard]] std::size_t widgetCount() const;
 
+    /// True when called on this context's UI thread, the thread that created it (ADR-0010).
+    [[nodiscard]] bool isUiThread() const;
+
     /// Registers `widget` and returns its new handle. Called by Widget's constructor only.
     /// Precondition: on the UI thread.
     [[nodiscard]] WidgetHandle add(Widget& widget, WidgetRegistration key);

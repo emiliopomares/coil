@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | Approved |
+| Status | In Progress |
 | Author | Claude (for Emilio Pomares) |
 | Date | 2026-12-05 |
 | Module(s) | `coil::core` |
@@ -291,3 +291,5 @@ Resolved 2026-12-05: all as recommended.
 |------|--------|-------------|
 | 2026-12-05 | Spec created (Draft) | |
 | 2026-12-05 | Spec and Q1–Q6 approved as recommended; implementation plan added | Emilio Pomares |
+| 2026-12-05 | Implementation plan approved | Emilio Pomares |
+| 2026-12-05 | Red: 7 of 7 new tests fail on assertions (full suite 316 of 323 pass). AC-1, AC-2: `parent()` null, count 0, order ignored; AC-3: removed subtree still resolves; AC-4: `takeChild` returns null; AC-5: order P, A, B, B1 with ancestors still registered; AC-6: five of six cases fail to die (the null child dies from the template's real check, as planned); AC-7: fails to die. Stub change from the plan: the destructor stub destroys children first to last before unregistering, because libc++'s vector already destroys elements last first, which made the plan's stub pass AC-5 by accident. Tests unaffected | |
