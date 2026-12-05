@@ -44,6 +44,10 @@ public:
                                                   float pixelSize) const override;
 
 private:
+    /// The font's description, after checking that it exists (NotFound) and that `size` is
+    /// finite and > 0 (InvalidArgument), in that order (SPEC-0031 §4.3).
+    [[nodiscard]] Expected<FakeFontDesc> find(FontId font, float size) const;
+
     std::vector<FakeFontDesc> m_fonts; ///< Font id N is m_fonts[N - 1].
 };
 
