@@ -37,7 +37,7 @@ carry modifier chains (ADR-0019), lay out, paint into a `DrawList`, receive rout
 | # | Spec | Status | Depends on |
 |---|------|--------|------------|
 | 1 | [SPEC-0035](../specs/0035-ui-context-widget-and-handle.md): `UiContext`, `Widget` base, `WidgetHandle` (generational registry) | Done | EPIC-007 spec 3 (`core` exists) |
-| 2 | Tree ownership and mutation; stale handles | Planned | 1 |
+| 2 | [SPEC-0036](../specs/0036-widget-tree-ownership.md): Tree ownership and mutation; stale handles | Approved | 1 |
 | 3 | Widget layout through modifier chains | Planned | 2; EPIC-004 |
 | 4 | Paint traversal into a `DrawList`, with clipping | Planned | 3; EPIC-006 spec 1 |
 | 5 | Hit testing (custom hit shapes), pointer-intent routing (bubbling, `Reply`) and pointer capture | Planned | 4; EPIC-007 |
