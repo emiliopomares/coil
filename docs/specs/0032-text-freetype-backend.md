@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | Approved |
+| Status | Done |
 | Author | Claude (for Emilio Pomares) |
 | Date | 2026-12-05 |
 | Module(s) | `backends/text_freetype` (new adapter) |
@@ -326,24 +326,24 @@ Resolved 2026-12-05: Q1 as recommended with `defaultFontLicense()` added; Q2–Q
   extension. Rejected: no compiler extensions (CLAUDE.md §5).
 
 ## 11. Definition of Done
-- [ ] Red phase: all new tests shown failing on assertions (output recorded in the Change Log)
-- [ ] Green phase: tests unchanged since the Red commit (`git diff <red> HEAD -- ':(glob)**/tests/**'` empty)
-- [ ] Full test suite passes
-- [ ] `clang-format` and `clang-tidy` clean; no new `NOLINT`
-- [ ] Builds with warnings-as-errors on all CI targets
-- [ ] Sanitizer presets pass
-- [ ] Every AC ticked below with its proving test
-- [ ] Public API documented (Doxygen comments on new public declarations)
+- [x] Red phase: all new tests shown failing on assertions (output recorded in the Change Log)
+- [x] Green phase: tests unchanged since the Red commit (`git diff <red> HEAD -- ':(glob)**/tests/**'` empty)
+- [x] Full test suite passes
+- [x] `clang-format` and `clang-tidy` clean; no new `NOLINT`
+- [x] Builds with warnings-as-errors (verified locally on macOS arm64: `dev`, `asan`, `tsan`; the other CI targets run on push)
+- [x] Sanitizer presets pass
+- [x] Every AC ticked below with its proving test
+- [x] Public API documented (Doxygen comments on new public declarations)
 
 ### AC verification
-- [ ] AC-1 → `FreeType/TextContract.*` (six tests)
-- [ ] AC-2 → `FreeTypeTextEngine.AC2_DefaultFontLoadsWithItsMetrics`
-- [ ] AC-3 → `FreeTypeTextEngine.AC3_ShapingUsesTheFont`
-- [ ] AC-4 → `FreeTypeTextEngine.AC4_GlyphsRasterizeAntiAliasedAtScale`
-- [ ] AC-5 → `FreeTypeTextEngine.AC5_TruncatedFontDataFails`
-- [ ] AC-6 → `FreeTypeTextEngine.AC6_EngineKeepsItsOwnCopy`
-- [ ] AC-7 → `FreeTypeTextEngine.AC7_EnginesShareNoState`
-- [ ] AC-8 → `gate.text_freetype.AC8_PublicHeaderNeedsNoFreeType`
+- [x] AC-1 → `FreeType/TextContract.*` (six tests)
+- [x] AC-2 → `FreeTypeTextEngine.AC2_DefaultFontLoadsWithItsMetrics`
+- [x] AC-3 → `FreeTypeTextEngine.AC3_ShapingUsesTheFont`
+- [x] AC-4 → `FreeTypeTextEngine.AC4_GlyphsRasterizeAntiAliasedAtScale`
+- [x] AC-5 → `FreeTypeTextEngine.AC5_TruncatedFontDataFails`
+- [x] AC-6 → `FreeTypeTextEngine.AC6_EngineKeepsItsOwnCopy`
+- [x] AC-7 → `FreeTypeTextEngine.AC7_EnginesShareNoState`
+- [x] AC-8 → `gate.text_freetype.AC8_PublicHeaderNeedsNoFreeType`
 
 ## 12. Change Log
 | Date | Change | Approved by |
@@ -356,3 +356,5 @@ Resolved 2026-12-05: Q1 as recommended with `defaultFontLicense()` added; Q2–Q
 | 2026-12-05 | Font: Inter 4.1 from github.com/rsms/inter (release archive `Inter-4.1.zip`, SHA-256 `9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e`); `extras/ttf/Inter-Regular.ttf` (SHA-256 `40d692fce188e4471e2b3cba937be967878f631ad3ebbbdcd587687c7ebe0c82`) and `LICENSE.txt` (as `OFL.txt`) committed unchanged. The licence declares no Reserved Font Name. fontTools: unitsPerEm 2048, typo ascender 1984, descender −494, line gap 0 (USE_TYPO_METRICS set; hhea equal), cap height 1490 | |
 | 2026-12-05 | Red: the 12 behaviour tests (six contract tests, AC-2 to AC-7) fail on assertions; full suite 285 of 297 pass. AC-8 passes against the stub; positive control: with `#include <ft2build.h>` added to the public header it failed (`'ft2build.h' file not found`), then passed with the include removed | |
 | 2026-12-05 | Green: each font keeps two copies of its bytes, `unsigned char` for FreeType and `char` for HarfBuzz, filled by value. `cppcoreguidelines-pro-type-reinterpret-cast` and `bugprone-casting-through-void` together reject every pointer cast between the two, and this avoids a `NOLINT` at the cost of about 2× font memory (≈ 820 KB per loaded Inter). Rule 2 unchanged | Emilio Pomares |
+| 2026-12-05 | Green (`8e8c2f2`): 297 of 297 tests pass on `dev`, `asan` and `tsan`; `tools/check.sh` passes (tidy on 63 translation units); tests unchanged since Red (`3078763`). README gains the third-party notices. No refactor needed | |
+| 2026-12-05 | Done | |
