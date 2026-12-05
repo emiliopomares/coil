@@ -1,23 +1,71 @@
 #include <coil/core/ui_context.hpp>
 #include <coil/core/widget_handle.hpp>
+#include <coil/foundation/assert.hpp>
 
 #include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <thread>
 
 namespace coil::core {
 
 class Widget;
 
-// Red stubs (SPEC-0035): an always-empty registry with no checks.
-UiContext::UiContext() = default;
+UiContext::UiContext()
+    : m_uiThread{std::this_thread::get_id()} {}
 
-UiContext::~UiContext() = default;
+UiContext::~UiContext() {
+    // Rule 7: a widget outliving its context would unregister from a destroyed registry.
+    COIL_EXPECTS(m_liveCount == 0);
+}
 
-Widget* UiContext::resolve(WidgetHandle /*handle*/) const {
-    return nullptr;
+Widget* UiContext::resolve(WidgetHandle handle) const {
+    expectUiThread();
+    if (handle.isNull() || handle.m_slot >= m_slots.size()) {
+        return nullptr;
+    }
+    const Slot& slot = m_slots.at(handle.m_slot);
+    return slot.generation == handle.m_generation ? slot.widget : nullptr;
 }
 
 std::size_t UiContext::widgetCount() const {
-    return 0;
+    expectUiThread();
+    return m_liveCount;
+}
+
+WidgetHandle UiContext::add(Widget& widget, WidgetRegistration /*key*/) {
+    expectUiThread();
+    std::uint32_t index = 0;
+    if (m_freeSlots.empty()) {
+        COIL_EXPECTS(m_slots.size() < std::numeric_limits<std::uint32_t>::max());
+        index = static_cast<std::uint32_t>(m_slots.size());
+        m_slots.emplace_back();
+    } else {
+        index = m_freeSlots.back();
+        m_freeSlots.pop_back();
+    }
+    Slot& slot = m_slots.at(index);
+    slot.widget = &widget;
+    ++m_liveCount;
+    return WidgetHandle{index, slot.generation};
+}
+
+void UiContext::remove(WidgetHandle handle, WidgetRegistration /*key*/) {
+    expectUiThread();
+    COIL_EXPECTS(resolve(handle) != nullptr);
+    Slot& slot = m_slots.at(handle.m_slot);
+    slot.widget = nullptr;
+    --m_liveCount;
+    // Rule 4: a slot whose generation can't grow is retired, so generations never wrap.
+    if (slot.generation < std::numeric_limits<std::uint32_t>::max()) {
+        ++slot.generation;
+        m_freeSlots.push_back(handle.m_slot);
+    }
+}
+
+void UiContext::expectUiThread() const {
+    // Rule 6 (ADR-0010): the registry belongs to the thread that created the context.
+    COIL_EXPECTS(std::this_thread::get_id() == m_uiThread);
 }
 
 } // namespace coil::core

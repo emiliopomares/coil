@@ -3,10 +3,20 @@
 #include <coil/core/widget_handle.hpp>
 
 #include <cstddef>
+#include <cstdint>
+#include <thread>
+#include <vector>
 
 namespace coil::core {
 
 class Widget;
+
+/// The key to UiContext's registration functions (passkey idiom). Only Widget can create one, so
+/// widgets register only through Widget's constructor and destructor (SPEC-0035).
+class WidgetRegistration {
+    friend class Widget;
+    WidgetRegistration() = default;
+};
 
 /// Owns the registry of live widgets (ADR-0005, SPEC-0035) and is bound to the thread that creates
 /// it, its UI thread (ADR-0010). Neither copyable nor movable. Must outlive every widget registered
@@ -28,6 +38,29 @@ public:
 
     /// The number of live widgets registered in this context. Precondition: on the UI thread.
     [[nodiscard]] std::size_t widgetCount() const;
+
+    /// Registers `widget` and returns its new handle. Called by Widget's constructor only.
+    /// Precondition: on the UI thread.
+    [[nodiscard]] WidgetHandle add(Widget& widget, WidgetRegistration key);
+
+    /// Unregisters the live widget `handle` refers to. Called by Widget's destructor only.
+    /// Precondition: on the UI thread; `handle` refers to a live widget.
+    void remove(WidgetHandle handle, WidgetRegistration key);
+
+private:
+    struct Slot {
+        Widget* widget = nullptr;
+        /// The generation of the slot's current or next widget; starts at 1 (0 means null).
+        std::uint32_t generation = 1;
+    };
+
+    void expectUiThread() const;
+
+    std::vector<Slot> m_slots;
+    /// Indices of free slots, reused last-in first-out. Retired slots are never listed.
+    std::vector<std::uint32_t> m_freeSlots;
+    std::size_t m_liveCount = 0;
+    std::thread::id m_uiThread;
 };
 
 } // namespace coil::core

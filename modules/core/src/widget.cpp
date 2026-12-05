@@ -4,11 +4,13 @@
 
 namespace coil::core {
 
-// Red stub (SPEC-0035): not registered yet.
 Widget::Widget(UiContext& context)
-    : m_context{&context} {}
+    : m_context{&context}
+    , m_handle{context.add(*this, WidgetRegistration{})} {}
 
-Widget::~Widget() = default;
+Widget::~Widget() {
+    m_context->remove(m_handle, WidgetRegistration{});
+}
 
 WidgetHandle Widget::handle() const noexcept {
     return m_handle;
