@@ -202,3 +202,4 @@ Resolved 2026-12-05: all as recommended.
 | 2026-12-05 | Spec created (Draft) | |
 | 2026-12-05 | Spec and Q1–Q6 approved as recommended; implementation plan added | Emilio Pomares |
 | 2026-12-05 | Implementation plan approved | Emilio Pomares |
+| 2026-12-05 | Red: 4 of 4 new tests fail on assertions (full suite 305 of 309 pass). AC-1, AC-2: size, baseline and run empty; AC-3: its control (width 25 at size 10) fails; AC-4: errors come back as successes | |

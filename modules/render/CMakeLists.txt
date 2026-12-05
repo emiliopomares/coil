@@ -1,5 +1,5 @@
 coil_add_module(render
-    SOURCES src/draw_list.cpp src/paint.cpp src/painter.cpp src/render_backend.cpp src/text.cpp
+    SOURCES src/draw_list.cpp src/paint.cpp src/painter.cpp src/render_backend.cpp src/text.cpp src/text_measure.cpp
     DEPENDS coil::foundation coil::tasks)
 
 # Test-support library: test doubles for the render ports. Linked only by test executables.
