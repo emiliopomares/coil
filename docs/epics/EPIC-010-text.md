@@ -16,7 +16,7 @@ measurable sizes for layout, and a `Label` widget displays it sharply at any dis
   tests.
 - `backends/text_freetype` shapes UTF-8 text with HarfBuzz and rasterizes glyphs with FreeType, and
   passes the contract suite.
-- The `DrawList` carries glyph runs, and the software renderer draws them through a glyph atlas
+- The `DrawList` carries glyph runs, and the software renderer draws them through a glyph cache
   (golden tests).
 - Text measurement gives the layout engine intrinsic sizes.
 - A `Label` widget (`widgets` module), a built-in primitive that uses only the public API
@@ -36,7 +36,7 @@ measurable sizes for layout, and a `Label` widget displays it sharply at any dis
 |---|------|--------|------------|
 | 1 | [SPEC-0031](../specs/0031-text-ports-and-fake-font.md): Text ports (`TextShaper`, `FontRasterizer`) and a fake fixed-advance font | Done | EPIC-006 spec 1 |
 | 2 | [SPEC-0032](../specs/0032-text-freetype-backend.md): `text_freetype` backend: HarfBuzz shaping, FreeType rasterization, bundled default font | Done | 1 |
-| 3 | Glyph runs in the `DrawList`; glyph atlas in the software renderer | Planned | 1; EPIC-006 spec 3 |
+| 3 | [SPEC-0033](../specs/0033-glyph-runs-and-glyph-cache.md): Glyph runs in the `DrawList`; glyph cache in the software renderer | Approved | 1; EPIC-006 spec 3 |
 | 4 | Text measurement for layout (intrinsic sizes) | Planned | 1; EPIC-004 |
 | 5 | `Label` widget (`widgets` module): single line, clipped, aligned; its automation node | Planned | 3, 4; EPIC-008 |
 | 6 | Example: labels on screen (manual check, golden test) | Planned | 5 |
@@ -54,3 +54,4 @@ measurable sizes for layout, and a `Label` widget displays it sharply at any dis
 | 2026-11-01 | Epic proposed (roadmap) | |
 | 2026-11-02 | `Label` refined: built-in primitive on the public API only; clip on overflow; start/centre/end alignment; plain style parameters | Emilio Pomares |
 | 2026-11-02 | Epic approved | Emilio Pomares |
+| 2026-12-05 | "Glyph atlas" → "glyph cache" for the software renderer (SPEC-0033 Q3); a texture atlas belongs to GPU backends | Emilio Pomares |
