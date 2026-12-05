@@ -1,7 +1,9 @@
 #include <coil/foundation/geometry.hpp>
+#include <coil/render/color.hpp>
 #include <coil/render/draw_list.hpp>
 #include <coil/render/paint.hpp>
 #include <coil/render/painter.hpp>
+#include <coil/render/text.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -81,6 +83,11 @@ void Painter::popClip() {
     }
     m_target->append(PopClip{});
     --m_clipDepth;
+}
+
+// Red-phase stub (SPEC-0033): records nothing.
+void Painter::drawGlyphRun(Point /*origin*/, const ShapedRun& /*run*/, Color /*color*/) {
+    static_cast<void>(m_target);
 }
 
 } // namespace coil::render

@@ -4,6 +4,9 @@
 #include <coil/render/draw_list.hpp>
 #include <coil/render/paint.hpp>
 #include <coil/render/painter.hpp>
+#include <coil/render/render_backend.hpp>
+#include <coil/render/testing/recording_render_backend.hpp>
+#include <coil/render/text.hpp>
 
 #include <gtest/gtest.h>
 
@@ -71,6 +74,12 @@ std::ostream& operator<<(std::ostream& os, PopClip /*command*/) {
     return os << "PopClip{}";
 }
 
+std::ostream& operator<<(std::ostream& os, const DrawGlyphRun& command) {
+    return os << "DrawGlyphRun{(" << command.origin.x << ", " << command.origin.y << "), font "
+              << command.run.font.value << ", size " << command.run.size << ", "
+              << command.run.glyphs.size() << " glyphs, " << command.color << "}";
+}
+
 } // namespace
 } // namespace coil::render
 
@@ -83,9 +92,12 @@ using coil::foundation::Rect;
 using coil::render::Color;
 using coil::render::CornerRadii;
 using coil::render::DrawCommand;
+using coil::render::DrawGlyphRun;
 using coil::render::DrawList;
 using coil::render::FillRect;
 using coil::render::FillRoundedRect;
+using coil::render::FontId;
+using coil::render::GlyphId;
 using coil::render::GradientStop;
 using coil::render::LinearGradient;
 using coil::render::Paint;
@@ -93,6 +105,10 @@ using coil::render::Painter;
 using coil::render::PopClip;
 using coil::render::PushClip;
 using coil::render::RadialGradient;
+using coil::render::RenderTargetDesc;
+using coil::render::RenderTargetId;
+using coil::render::ShapedGlyph;
+using coil::render::ShapedRun;
 using coil::render::StrokeBorder;
 using coil::render::SweepGradient;
 
@@ -130,6 +146,48 @@ std::vector<GradientStop> redToBlue() {
 void expectInvalid(const Expected<Paint>& result, std::string_view what) {
     ASSERT_FALSE(result.has_value()) << what << " should fail";
     EXPECT_EQ(result.error().code(), ErrorCode::InvalidArgument) << what;
+}
+
+/// A one-glyph run at `size`.
+ShapedRun oneGlyphRun(float size) {
+    return ShapedRun{
+        .font = FontId{1},
+        .size = size,
+        .glyphs = {ShapedGlyph{
+            .glyph = GlyphId{0x41}, .position = {}, .advance = size / 2.0F, .cluster = 0}},
+        .advance = size / 2.0F};
+}
+
+// SPEC-0033 AC-1 (the other tests in this file are SPEC-0019's).
+TEST(Painter, AC1_DrawGlyphRunRecordsOrSkips) {
+    const ShapedRun run = oneGlyphRun(10.0F);
+    DrawList list;
+    {
+        Painter painter{list};
+        painter.drawGlyphRun(point(2.0F, 20.0F), run, kRed);
+        // Skipped: no glyphs; a size that is not finite and > 0; an origin that is not finite.
+        painter.drawGlyphRun(
+            point(2.0F, 20.0F),
+            ShapedRun{.font = FontId{1}, .size = 10.0F, .glyphs = {}, .advance = 0.0F}, kRed);
+        for (const float size : {0.0F, -1.0F, kNaN, kInfinity}) {
+            painter.drawGlyphRun(point(2.0F, 20.0F), oneGlyphRun(size), kRed);
+        }
+        painter.drawGlyphRun(point(kNaN, 20.0F), run, kRed);
+        painter.drawGlyphRun(point(2.0F, kInfinity), run, kRed);
+    }
+    const std::vector<DrawCommand> expected{
+        DrawGlyphRun{.origin = point(2.0F, 20.0F), .run = run, .color = kRed}};
+    EXPECT_EQ(commandsOf(list), expected);
+
+    // Plain data: the recording backend keeps it unchanged.
+    coil::render::testing::RecordingRenderBackend backend;
+    const Expected<RenderTargetId> target =
+        backend.createTarget(RenderTargetDesc{.size = {.width = 40.0F, .height = 30.0F}});
+    ASSERT_TRUE(target.has_value());
+    ASSERT_TRUE(backend.submit(*target, list).has_value());
+    const Expected<std::vector<DrawList>> frames = backend.frames(*target);
+    ASSERT_TRUE(frames.has_value());
+    EXPECT_EQ(*frames, std::vector<DrawList>{list});
 }
 
 TEST(Painter, AC2_RecordsShapesInOrder) {

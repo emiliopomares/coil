@@ -176,6 +176,9 @@ private:
         m_clips.push_back(intersect(m_clips.back(), toPixels(command.rect, m_scale)));
     }
 
+    // Red-phase stub (SPEC-0033): glyph runs draw nothing.
+    void drawCommand(const render::DrawGlyphRun& /*command*/) { static_cast<void>(m_scale); }
+
     void drawCommand(const render::PopClip& /*command*/) {
         if (m_clips.size() > 1) {
             m_clips.pop_back();

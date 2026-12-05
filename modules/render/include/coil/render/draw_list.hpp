@@ -1,7 +1,9 @@
 #pragma once
 
 #include <coil/foundation/geometry.hpp>
+#include <coil/render/color.hpp>
 #include <coil/render/paint.hpp>
+#include <coil/render/text.hpp>
 
 #include <span>
 #include <variant>
@@ -63,8 +65,19 @@ struct PopClip {
     friend constexpr bool operator==(PopClip, PopClip) = default;
 };
 
+/// Draws `run`'s glyphs in `color`: glyph i is drawn with its pen at `origin + glyphs[i].position`.
+/// `origin` is the start of the baseline, in DIPs (ADR-0009, SPEC-0033).
+struct DrawGlyphRun {
+    Point origin;
+    ShapedRun run;
+    Color color;
+
+    friend bool operator==(const DrawGlyphRun&, const DrawGlyphRun&) = default;
+};
+
 /// One recorded drawing operation (ADR-0009).
-using DrawCommand = std::variant<FillRect, FillRoundedRect, StrokeBorder, PushClip, PopClip>;
+using DrawCommand =
+    std::variant<FillRect, FillRoundedRect, StrokeBorder, PushClip, PopClip, DrawGlyphRun>;
 
 /// Recorded drawing, in painting order. Plain data: copyable, movable, comparable.
 class DrawList {

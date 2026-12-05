@@ -3,21 +3,31 @@
 #include <coil/foundation/error.hpp>
 #include <coil/foundation/geometry.hpp>
 #include <coil/render/draw_list.hpp>
+#include <coil/render/font_rasterizer.hpp>
 #include <coil/render/image.hpp>
 #include <coil/render/render_backend.hpp>
 #include <coil/tasks/async_result.hpp>
 
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <optional>
 
 namespace coil::render_software {
 
+/// Default glyph cache budget: 8 MiB of glyph coverage (SPEC-0033 rule 6).
+inline constexpr std::size_t kDefaultGlyphCacheBytes = std::size_t{8} * 1024 * 1024;
+
 /// CPU rasterizer (ADR-0009 Amendment 1, ADR-0017): deterministic, with no OS or GPU dependency.
 /// Each target has a back buffer, drawn by submit(), and a front buffer, updated by present().
 class SoftwareRenderBackend final : public render::RenderBackend {
 public:
+    /// A renderer without text: frames with glyph runs fail to submit (SPEC-0033 rule 8).
     SoftwareRenderBackend() = default;
+    /// A renderer that draws glyph runs with `glyphs`, caching up to `glyphCacheBytes` of glyph
+    /// coverage (SPEC-0033). Precondition: `glyphs` outlives the renderer.
+    explicit SoftwareRenderBackend(const render::FontRasterizer& glyphs,
+                                   std::size_t glyphCacheBytes = kDefaultGlyphCacheBytes);
     ~SoftwareRenderBackend() override = default;
     SoftwareRenderBackend(const SoftwareRenderBackend&) = delete;
     SoftwareRenderBackend& operator=(const SoftwareRenderBackend&) = delete;

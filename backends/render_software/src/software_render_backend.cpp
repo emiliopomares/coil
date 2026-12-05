@@ -4,11 +4,13 @@
 #include <coil/foundation/geometry.hpp>
 #include <coil/foundation/image.hpp>
 #include <coil/render/draw_list.hpp>
+#include <coil/render/font_rasterizer.hpp>
 #include <coil/render/render_backend.hpp>
 #include <coil/render_software/software_render_backend.hpp>
 #include <coil/tasks/async_result.hpp>
 
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <format>
@@ -16,6 +18,10 @@
 #include <utility>
 
 namespace coil::render_software {
+
+// Red-phase stub (SPEC-0033): ignores the rasterizer.
+SoftwareRenderBackend::SoftwareRenderBackend(const render::FontRasterizer& /*glyphs*/,
+                                             std::size_t /*glyphCacheBytes*/) {}
 
 using render::DrawList;
 using render::Image;

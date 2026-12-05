@@ -1,8 +1,10 @@
 #pragma once
 
 #include <coil/foundation/geometry.hpp>
+#include <coil/render/color.hpp>
 #include <coil/render/draw_list.hpp>
 #include <coil/render/paint.hpp>
+#include <coil/render/text.hpp>
 
 #include <cstddef>
 
@@ -34,6 +36,9 @@ public:
     void pushClip(Rect rect);
     /// Ends the most recent clip; ignored when no clip is open.
     void popClip();
+    /// Records a DrawGlyphRun (a copy of `run`). Skipped if `run` has no glyphs, its size is not
+    /// finite and > 0, or `origin` is not finite.
+    void drawGlyphRun(Point origin, const ShapedRun& run, Color color);
 
     /// Number of clips currently open.
     [[nodiscard]] std::size_t clipDepth() const noexcept { return m_clipDepth; }
