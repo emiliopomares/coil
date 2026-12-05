@@ -1,18 +1,25 @@
 #include "rasterizer.hpp"
 
+#include "glyph_cache.hpp"
+
+#include <coil/foundation/error.hpp>
 #include <coil/foundation/geometry.hpp>
 #include <coil/foundation/image.hpp>
 #include <coil/render/color.hpp>
 #include <coil/render/draw_list.hpp>
 #include <coil/render/image.hpp>
 #include <coil/render/paint.hpp>
+#include <coil/render/text.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <iterator>
+#include <optional>
 #include <span>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -118,10 +125,11 @@ struct Premultiplied {
 
 class Canvas {
 public:
-    Canvas(std::uint32_t width, std::uint32_t height, float scale)
+    Canvas(std::uint32_t width, std::uint32_t height, float scale, GlyphSource glyphs)
         : m_width(width)
         , m_height(height)
         , m_scale(scale)
+        , m_glyphs(glyphs)
         , m_pixels(static_cast<std::size_t>(width) * height)
         , m_clips{Box{.x0 = 0.0F,
                       .y0 = 0.0F,
@@ -131,6 +139,9 @@ public:
     void draw(const DrawCommand& command) {
         std::visit([this](const auto& value) { drawCommand(value); }, command);
     }
+
+    /// The first error a command hit (SPEC-0033 rule 7), if any.
+    [[nodiscard]] const std::optional<Error>& error() const noexcept { return m_error; }
 
     void writeTo(Image& target) const {
         auto out = target.pixels().begin();
@@ -176,12 +187,61 @@ private:
         m_clips.push_back(intersect(m_clips.back(), toPixels(command.rect, m_scale)));
     }
 
-    // Red-phase stub (SPEC-0033): glyph runs draw nothing.
-    void drawCommand(const render::DrawGlyphRun& /*command*/) { static_cast<void>(m_scale); }
+    /// SPEC-0033 rules 3-5: each glyph at pixel size run.size x scale, its pen rounded to whole
+    /// pixels, its coverage blended like a shape's.
+    void drawCommand(const render::DrawGlyphRun& command) {
+        if (m_glyphs.rasterizer == nullptr || m_glyphs.cache == nullptr) {
+            m_error = Error{ErrorCode::Unavailable, "no FontRasterizer for glyph runs"};
+            return;
+        }
+        const float pixelSize = command.run.size * m_scale;
+        const float alpha = clampComponent(command.color.a);
+        const Premultiplied source{.r = clampComponent(command.color.r) * alpha,
+                                   .g = clampComponent(command.color.g) * alpha,
+                                   .b = clampComponent(command.color.b) * alpha,
+                                   .a = alpha};
+        for (const render::ShapedGlyph& glyph : command.run.glyphs) {
+            const Expected<const render::GlyphBitmap*> bitmap = m_glyphs.cache->lookup(
+                *m_glyphs.rasterizer, command.run.font, glyph.glyph, pixelSize);
+            if (!bitmap) {
+                m_error = bitmap.error();
+                return;
+            }
+            const auto penX = std::lround((command.origin.x + glyph.position.x) * m_scale);
+            const auto penY = std::lround((command.origin.y + glyph.position.y) * m_scale);
+            drawBitmap(**bitmap, penX + (*bitmap)->left, penY - (*bitmap)->top, source);
+        }
+    }
 
     void drawCommand(const render::PopClip& /*command*/) {
         if (m_clips.size() > 1) {
             m_clips.pop_back();
+        }
+    }
+
+    /// Blends `source` through `bitmap`'s coverage with its top-left pixel at (left, top), within
+    /// the target and the clip (SPEC-0033 rule 5).
+    void drawBitmap(const render::GlyphBitmap& bitmap, long left, long top, Premultiplied source) {
+        const Box clip = m_clips.back();
+        for (std::uint32_t row = 0; row < bitmap.height; ++row) {
+            const long y = top + static_cast<long>(row);
+            if (y < 0 || std::cmp_greater_equal(y, m_height)) {
+                continue;
+            }
+            for (std::uint32_t column = 0; column < bitmap.width; ++column) {
+                const long x = left + static_cast<long>(column);
+                if (x < 0 || std::cmp_greater_equal(x, m_width)) {
+                    continue;
+                }
+                const std::size_t index = (static_cast<std::size_t>(row) * bitmap.width) + column;
+                const float amount =
+                    (static_cast<float>(bitmap.coverage.at(index)) / 255.0F) *
+                    areaCoverage(clip, static_cast<float>(x), static_cast<float>(y));
+                if (amount > 0.0F) {
+                    blend(pixelAt(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y)),
+                          source, amount);
+                }
+            }
         }
     }
 
@@ -254,18 +314,25 @@ private:
     std::uint32_t m_width;
     std::uint32_t m_height;
     float m_scale;
+    GlyphSource m_glyphs;
+    std::optional<Error> m_error;
     std::vector<Premultiplied> m_pixels;
     std::vector<Box> m_clips; ///< The first entry is the whole target.
 };
 
 } // namespace
 
-void rasterize(const render::DrawList& frame, float scale, render::Image& target) {
-    Canvas canvas{target.width(), target.height(), scale};
+Expected<void> rasterize(const render::DrawList& frame, float scale, render::Image& target,
+                         GlyphSource glyphs) {
+    Canvas canvas{target.width(), target.height(), scale, glyphs};
     for (const DrawCommand& command : frame.commands()) {
         canvas.draw(command);
+        if (canvas.error()) {
+            return std::unexpected(*canvas.error());
+        }
     }
     canvas.writeTo(target);
+    return {};
 }
 
 } // namespace coil::render_software::detail

@@ -11,9 +11,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <optional>
 
 namespace coil::render_software {
+
+namespace detail {
+class GlyphCache;
+} // namespace detail
 
 /// Default glyph cache budget: 8 MiB of glyph coverage (SPEC-0033 rule 6).
 inline constexpr std::size_t kDefaultGlyphCacheBytes = std::size_t{8} * 1024 * 1024;
@@ -23,12 +28,12 @@ inline constexpr std::size_t kDefaultGlyphCacheBytes = std::size_t{8} * 1024 * 1
 class SoftwareRenderBackend final : public render::RenderBackend {
 public:
     /// A renderer without text: frames with glyph runs fail to submit (SPEC-0033 rule 8).
-    SoftwareRenderBackend() = default;
+    SoftwareRenderBackend();
     /// A renderer that draws glyph runs with `glyphs`, caching up to `glyphCacheBytes` of glyph
     /// coverage (SPEC-0033). Precondition: `glyphs` outlives the renderer.
     explicit SoftwareRenderBackend(const render::FontRasterizer& glyphs,
                                    std::size_t glyphCacheBytes = kDefaultGlyphCacheBytes);
-    ~SoftwareRenderBackend() override = default;
+    ~SoftwareRenderBackend() override;
     SoftwareRenderBackend(const SoftwareRenderBackend&) = delete;
     SoftwareRenderBackend& operator=(const SoftwareRenderBackend&) = delete;
     SoftwareRenderBackend(SoftwareRenderBackend&&) = delete;
@@ -58,6 +63,8 @@ private:
         render::Image front;
     };
 
+    const render::FontRasterizer* m_glyphs = nullptr; ///< Borrowed; null: no text (rule 8).
+    std::unique_ptr<detail::GlyphCache> m_glyphCache; ///< Null when m_glyphs is.
     std::map<std::uint64_t, Target> m_targets;
     std::uint64_t m_nextId = 1; ///< Ids start at 1 and are never reused.
 };

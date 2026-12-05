@@ -1,3 +1,4 @@
+#include "glyph_cache.hpp"
 #include "rasterizer.hpp"
 
 #include <coil/foundation/error.hpp>
@@ -9,19 +10,27 @@
 #include <coil/render_software/software_render_backend.hpp>
 #include <coil/tasks/async_result.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <format>
+#include <memory>
 #include <optional>
 #include <utility>
+#include <variant>
 
 namespace coil::render_software {
 
-// Red-phase stub (SPEC-0033): ignores the rasterizer.
-SoftwareRenderBackend::SoftwareRenderBackend(const render::FontRasterizer& /*glyphs*/,
-                                             std::size_t /*glyphCacheBytes*/) {}
+SoftwareRenderBackend::SoftwareRenderBackend() = default;
+
+SoftwareRenderBackend::SoftwareRenderBackend(const render::FontRasterizer& glyphs,
+                                             std::size_t glyphCacheBytes)
+    : m_glyphs(&glyphs)
+    , m_glyphCache(std::make_unique<detail::GlyphCache>(glyphCacheBytes)) {}
+
+SoftwareRenderBackend::~SoftwareRenderBackend() = default;
 
 using render::DrawList;
 using render::Image;
@@ -89,8 +98,20 @@ Expected<void> SoftwareRenderBackend::submit(RenderTargetId id, const DrawList& 
     if (target == m_targets.end()) {
         return unknownTarget(id);
     }
-    detail::rasterize(frame, target->second.desc.scale, target->second.back);
-    return {};
+    if (m_glyphs == nullptr) {
+        // SPEC-0033 rule 8: refuse text up front, before drawing anything.
+        const bool hasText =
+            std::ranges::any_of(frame.commands(), [](const render::DrawCommand& command) {
+                return std::holds_alternative<render::DrawGlyphRun>(command);
+            });
+        if (hasText) {
+            return makeUnexpected(ErrorCode::Unavailable,
+                                  "this renderer has no FontRasterizer for glyph runs");
+        }
+    }
+    return detail::rasterize(
+        frame, target->second.desc.scale, target->second.back,
+        detail::GlyphSource{.rasterizer = m_glyphs, .cache = m_glyphCache.get()});
 }
 
 Expected<void> SoftwareRenderBackend::present(RenderTargetId id) {

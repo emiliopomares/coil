@@ -85,9 +85,12 @@ void Painter::popClip() {
     --m_clipDepth;
 }
 
-// Red-phase stub (SPEC-0033): records nothing.
-void Painter::drawGlyphRun(Point /*origin*/, const ShapedRun& /*run*/, Color /*color*/) {
-    static_cast<void>(m_target);
+void Painter::drawGlyphRun(Point origin, const ShapedRun& run, Color color) {
+    const bool validSize = std::isfinite(run.size) && run.size > 0.0F;
+    if (run.glyphs.empty() || !validSize || !std::isfinite(origin.x) || !std::isfinite(origin.y)) {
+        return;
+    }
+    m_target->append(DrawGlyphRun{.origin = origin, .run = run, .color = color});
 }
 
 } // namespace coil::render
