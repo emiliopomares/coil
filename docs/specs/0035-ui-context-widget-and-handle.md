@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | In Progress |
+| Status | Done |
 | Author | Claude (for Emilio Pomares) |
 | Date | 2026-12-05 |
 | Module(s) | `coil::core` |
@@ -301,23 +301,23 @@ Resolved 2026-12-05: all as recommended.
   public surface widget authors see.
 
 ## 11. Definition of Done
-- [ ] Red phase: all new tests shown failing on assertions (output recorded in the Change Log)
-- [ ] Green phase: tests unchanged since the Red commit (`git diff <red> HEAD -- ':(glob)**/tests/**'` empty)
-- [ ] Full test suite passes
-- [ ] `clang-format` and `clang-tidy` clean; no new `NOLINT`
-- [ ] Builds with warnings-as-errors (verified locally on macOS arm64: `dev`, `asan`, `tsan`; the other CI targets run on push)
-- [ ] Sanitizer presets pass
-- [ ] Every AC ticked below with its proving test
-- [ ] Public API documented (Doxygen comments on new public declarations)
+- [x] Red phase: all new tests shown failing on assertions (output recorded in the Change Log)
+- [x] Green phase: tests unchanged since the Red commit (`git diff <red> HEAD -- ':(glob)**/tests/**'` empty)
+- [x] Full test suite passes
+- [x] `clang-format` and `clang-tidy` clean; no new `NOLINT`
+- [x] Builds with warnings-as-errors (verified locally on macOS arm64: `dev`, `asan`, `tsan`; the other CI targets run on push)
+- [x] Sanitizer presets pass
+- [x] Every AC ticked below with its proving test
+- [x] Public API documented (Doxygen comments on new public declarations)
 
 ### AC verification
-- [ ] AC-1 → `WidgetRegistry.AC1_NullHandleResolvesToNothing`
-- [ ] AC-2 → `WidgetRegistry.AC2_ConstructionRegisters`
-- [ ] AC-3 → `WidgetRegistry.AC3_HandlesAreDistinctAndCopyable`
-- [ ] AC-4 → `WidgetRegistry.AC4_DestructionUnregisters`
-- [ ] AC-5 → `WidgetRegistry.AC5_ReusedSlotsDontResolveStaleHandles`
-- [ ] AC-6 → `WidgetRegistryDeathTest.AC6_OffThreadUseDies`
-- [ ] AC-7 → `WidgetRegistryDeathTest.AC7_ContextOutlivedByWidgetDies`
+- [x] AC-1 → `WidgetRegistry.AC1_NullHandleResolvesToNothing`
+- [x] AC-2 → `WidgetRegistry.AC2_ConstructionRegisters`
+- [x] AC-3 → `WidgetRegistry.AC3_HandlesAreDistinctAndCopyable`
+- [x] AC-4 → `WidgetRegistry.AC4_DestructionUnregisters`
+- [x] AC-5 → `WidgetRegistry.AC5_ReusedSlotsDontResolveStaleHandles`
+- [x] AC-6 → `WidgetRegistryDeathTest.AC6_OffThreadUseDies`
+- [x] AC-7 → `WidgetRegistryDeathTest.AC7_ContextOutlivedByWidgetDies`
 
 ## 12. Change Log
 | Date | Change | Approved by |
@@ -326,3 +326,5 @@ Resolved 2026-12-05: all as recommended.
 | 2026-12-05 | Spec and Q1–Q6 approved as recommended; implementation plan added | Emilio Pomares |
 | 2026-12-05 | Implementation plan approved | Emilio Pomares |
 | 2026-12-05 | Red: 6 of 7 new tests fail (full suite 310 of 316 pass). AC-2 to AC-5 fail on assertions (handles null, `resolve` empty, count 0); AC-6 and AC-7 "failed to die". AC-1 passes on the stubs, as planned (an empty registry already resolves the null handle to `nullptr`) | |
+| 2026-12-05 | Green (`2781b8b`): 316 of 316 tests pass on `dev`, `asan` and `tsan`, including both death tests; `tools/check.sh` passes; tests unchanged since Red (`cd17d80`). No refactor needed | |
+| 2026-12-05 | Done | |
