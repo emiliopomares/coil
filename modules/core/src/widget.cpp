@@ -1,8 +1,11 @@
 #include <coil/core/ui_context.hpp>
 #include <coil/core/widget.hpp>
 #include <coil/core/widget_handle.hpp>
+#include <coil/foundation/assert.hpp>
 
+#include <algorithm>
 #include <cstddef>
+#include <iterator>
 #include <memory>
 #include <utility>
 
@@ -12,12 +15,16 @@ Widget::Widget(UiContext& context)
     : m_context{&context}
     , m_handle{context.add(*this, WidgetRegistration{})} {}
 
-// Red stub (SPEC-0036): children destroyed first to last, before unregistering.
 Widget::~Widget() {
-    for (std::unique_ptr<Widget>& child : m_children) {
+    // SPEC-0036 rule 6: unregister first, then destroy the children last first, each detached
+    // before it dies, so no destructor can reach a half-destroyed ancestor.
+    m_context->remove(m_handle, WidgetRegistration{});
+    while (!m_children.empty()) {
+        std::unique_ptr<Widget> child = std::move(m_children.back());
+        m_children.pop_back();
+        child->m_parent = nullptr;
         child.reset();
     }
-    m_context->remove(m_handle, WidgetRegistration{});
 }
 
 WidgetHandle Widget::handle() const noexcept {
@@ -28,15 +35,32 @@ UiContext& Widget::context() const noexcept {
     return *m_context;
 }
 
-// Red stubs (SPEC-0036): children are owned but not ordered, parented or checked.
-void Widget::insertOwned(std::size_t /*index*/, std::unique_ptr<Widget> child) {
-    m_children.push_back(std::move(child));
+void Widget::insertOwned(std::size_t index, std::unique_ptr<Widget> child) {
+    COIL_EXPECTS(m_context->isUiThread());
+    COIL_EXPECTS(child->m_context == m_context);
+    COIL_EXPECTS(index <= m_children.size());
+    child->m_parent = this;
+    m_children.insert(std::next(m_children.begin(), static_cast<std::ptrdiff_t>(index)),
+                      std::move(child));
 }
 
-void Widget::removeChild(Widget& /*child*/) {}
+void Widget::removeChild(Widget& child) {
+    std::unique_ptr<Widget> owned = takeChild(child);
+    owned.reset();
+}
 
-std::unique_ptr<Widget> Widget::takeChild(Widget& /*child*/) {
-    return nullptr;
+std::unique_ptr<Widget> Widget::takeChild(Widget& child) {
+    COIL_EXPECTS(m_context->isUiThread());
+    COIL_EXPECTS(child.m_parent == this);
+    const auto found =
+        std::ranges::find_if(m_children, [&child](const std::unique_ptr<Widget>& owned) {
+            return owned.get() == &child;
+        });
+    COIL_EXPECTS(found != m_children.end());
+    std::unique_ptr<Widget> owned = std::move(*found);
+    m_children.erase(found);
+    owned->m_parent = nullptr;
+    return owned;
 }
 
 Widget* Widget::parent() const noexcept {
@@ -44,11 +68,12 @@ Widget* Widget::parent() const noexcept {
 }
 
 std::size_t Widget::childCount() const noexcept {
-    return 0;
+    return m_children.size();
 }
 
-Widget& Widget::childAt(std::size_t /*index*/) const {
-    return *m_context->resolve(m_handle);
+Widget& Widget::childAt(std::size_t index) const {
+    COIL_EXPECTS(index < m_children.size());
+    return **std::next(m_children.begin(), static_cast<std::ptrdiff_t>(index));
 }
 
 } // namespace coil::core

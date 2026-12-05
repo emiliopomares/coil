@@ -63,14 +63,13 @@ void UiContext::remove(WidgetHandle handle, WidgetRegistration /*key*/) {
     }
 }
 
-// Red stub (SPEC-0036).
 bool UiContext::isUiThread() const {
-    return true;
+    return std::this_thread::get_id() == m_uiThread;
 }
 
 void UiContext::expectUiThread() const {
     // Rule 6 (ADR-0010): the registry belongs to the thread that created the context.
-    COIL_EXPECTS(std::this_thread::get_id() == m_uiThread);
+    COIL_EXPECTS(isUiThread());
 }
 
 } // namespace coil::core
