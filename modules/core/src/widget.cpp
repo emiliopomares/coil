@@ -99,8 +99,22 @@ void Widget::arrangeContent(foundation::Rect contentBounds) {
     }
 }
 
-// Red stubs (SPEC-0038): nothing is painted.
-void Widget::paintTree(render::DrawList& /*target*/) const {}
+// SPEC-0038 rule 2: clip, own drawing, children in order, end of clip.
+void Widget::paintTree(render::DrawList& target) const {
+    COIL_EXPECTS(m_context->isUiThread());
+    render::Painter clip{target};
+    clip.pushClip(bounds());
+    {
+        // Rule 3: a painter of its own, so the widget's open clips close here and its extra pops
+        // can't reach the clips around it.
+        render::Painter own{target};
+        paint(own);
+    }
+    for (const std::unique_ptr<Widget>& child : m_children) {
+        child->paintTree(target);
+    }
+    clip.popClip();
+}
 
 void Widget::paint(render::Painter& /*painter*/) const {}
 
