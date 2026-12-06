@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | In Progress |
+| Status | Done |
 | Author | Claude (for Emilio Pomares) |
 | Date | 2026-12-05 |
 | Module(s) | `coil::core` |
@@ -222,23 +222,23 @@ Resolved 2026-12-06: all as recommended.
   only on `Widget`), so inheriting adds no ambiguity.
 
 ## 11. Definition of Done
-- [ ] Red phase: all new tests shown failing on assertions (output recorded in the Change Log)
-- [ ] Green phase: tests unchanged since the Red commit (`git diff <red> HEAD -- ':(glob)**/tests/**'` empty)
-- [ ] Full test suite passes
-- [ ] `clang-format` and `clang-tidy` clean; no new `NOLINT`
-- [ ] Builds with warnings-as-errors (verified locally on macOS arm64: `dev`, `asan`, `tsan`; the other CI targets run on push)
-- [ ] Sanitizer presets pass
-- [ ] Every AC ticked below with its proving test
-- [ ] Public API documented (Doxygen comments on new public declarations)
+- [x] Red phase: all new tests shown failing on assertions (output recorded in the Change Log)
+- [x] Green phase: tests unchanged since the Red commit (`git diff <red> HEAD -- ':(glob)**/tests/**'` empty)
+- [x] Full test suite passes
+- [x] `clang-format` and `clang-tidy` clean; no new `NOLINT`
+- [x] Builds with warnings-as-errors (verified locally on macOS arm64: `dev`, `asan`, `tsan`; the other CI targets run on push)
+- [x] Sanitizer presets pass
+- [x] Every AC ticked below with its proving test
+- [x] Public API documented (Doxygen comments on new public declarations)
 
 ### AC verification
-- [ ] AC-1 → `WidgetLayout.AC1_WidgetIsALayoutRoot`
-- [ ] AC-2 → `WidgetLayout.AC2_ChildlessWidgetTakesItsMinimum`
-- [ ] AC-3 → `WidgetLayout.AC3_LargestChildSizesTheStack`
-- [ ] AC-4 → `WidgetLayout.AC4_ChildrenFillTheContentRect`
-- [ ] AC-5 → `WidgetLayout.AC5_CustomWidgetMeasuresItself`
-- [ ] AC-6 → `WidgetLayout.AC6_StackIgnoresParentData`
-- [ ] AC-7 → `WidgetLayout.AC7_LayoutFollowsTreeChanges`
+- [x] AC-1 → `WidgetLayout.AC1_WidgetIsALayoutRoot`
+- [x] AC-2 → `WidgetLayout.AC2_ChildlessWidgetTakesItsMinimum`
+- [x] AC-3 → `WidgetLayout.AC3_LargestChildSizesTheStack`
+- [x] AC-4 → `WidgetLayout.AC4_ChildrenFillTheContentRect`
+- [x] AC-5 → `WidgetLayout.AC5_CustomWidgetMeasuresItself`
+- [x] AC-6 → `WidgetLayout.AC6_StackIgnoresParentData`
+- [x] AC-7 → `WidgetLayout.AC7_LayoutFollowsTreeChanges`
 
 ## 12. Change Log
 | Date | Change | Approved by |
@@ -247,3 +247,5 @@ Resolved 2026-12-06: all as recommended.
 | 2026-12-06 | Spec and Q1–Q5 approved as recommended; implementation plan added | Emilio Pomares |
 | 2026-12-06 | Implementation plan approved | Emilio Pomares |
 | 2026-12-06 | Red: 6 of 7 new tests fail on assertions (full suite 324 of 330 pass). AC-2, AC-3, AC-7: size is the maximum (200 × 100 or 50 × 100) instead of the children's; AC-4, AC-5: children's bounds all zero; AC-6: its control fails. AC-1 passes on the stubs, as planned (the engine's own behavior). Also adds `coil::layout` to `core`'s CMake dependencies (allowed by `tools/layering.json`, not listed in the plan's files) | |
+| 2026-12-06 | Green (`1c6b647`): 330 of 330 tests pass on `dev`, `asan` and `tsan`; `tools/check.sh` passes; tests unchanged since Red (`bcdd391`). No refactor needed | |
+| 2026-12-06 | Done | |
