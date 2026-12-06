@@ -78,11 +78,23 @@ Widget& Widget::childAt(std::size_t index) const {
     return **std::next(m_children.begin(), static_cast<std::ptrdiff_t>(index));
 }
 
-// Red stubs (SPEC-0037): the largest size allowed, and no children arranged.
+// SPEC-0037 rule 2: every child gets the same constraints; the stack is as big as its largest
+// child (the minimum when there are none).
 foundation::Size Widget::measureContent(const layout::BoxConstraints& constraints) {
-    return foundation::Size{.width = constraints.maxWidth(), .height = constraints.maxHeight()};
+    foundation::Size largest;
+    for (const std::unique_ptr<Widget>& child : m_children) {
+        const foundation::Size size = child->measure(constraints);
+        largest.width = std::max(largest.width, size.width);
+        largest.height = std::max(largest.height, size.height);
+    }
+    return constraints.constrain(largest);
 }
 
-void Widget::arrangeContent(foundation::Rect /*contentBounds*/) {}
+// SPEC-0037 rule 3: every child gets the whole content rectangle; its own modifiers place it.
+void Widget::arrangeContent(foundation::Rect contentBounds) {
+    for (const std::unique_ptr<Widget>& child : m_children) {
+        child->arrange(contentBounds);
+    }
+}
 
 } // namespace coil::core
