@@ -1,1 +1,1 @@
-coil_add_tests(core SOURCES input_mapper_test.cpp widget_registry_test.cpp widget_tree_test.cpp widget_layout_test.cpp)
+coil_add_tests(core SOURCES input_mapper_test.cpp widget_registry_test.cpp widget_tree_test.cpp widget_layout_test.cpp widget_paint_test.cpp)

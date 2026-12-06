@@ -5,6 +5,8 @@
 #include <coil/foundation/geometry.hpp>
 #include <coil/layout/box_constraints.hpp>
 #include <coil/layout/layout_element.hpp>
+#include <coil/render/draw_list.hpp>
+#include <coil/render/painter.hpp>
 
 #include <concepts>
 #include <cstddef>
@@ -68,6 +70,11 @@ public:
     /// The child at `index`, in order. Precondition: `index < childCount()`.
     [[nodiscard]] Widget& childAt(std::size_t index) const;
 
+    /// Appends this widget and its subtree to `target` (SPEC-0038): a clip to bounds(), this
+    /// widget's paint(), its children in order, then the end of the clip. Uses the bounds from the
+    /// last layout. Precondition: on the UI thread.
+    void paintTree(render::DrawList& target) const;
+
 protected:
     /// Registers this widget in `context`. Precondition: called on `context`'s UI thread.
     explicit Widget(UiContext& context);
@@ -78,6 +85,10 @@ protected:
     measureContent(const layout::BoxConstraints& constraints) override;
     /// Default: stack. Arranges every child in the whole `contentBounds`.
     void arrangeContent(foundation::Rect contentBounds) override;
+
+    /// Draws this widget, in root coordinates (DIPs), typically within bounds() or contentBounds().
+    /// Its children are drawn afterwards, on top. Default: draws nothing.
+    virtual void paint(render::Painter& painter) const;
 
 private:
     /// Non-template part of insertChild. Precondition: `child` is not null.

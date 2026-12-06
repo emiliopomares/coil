@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | Approved |
+| Status | In Progress |
 | Author | Claude (for Emilio Pomares) |
 | Date | 2026-12-06 |
 | Module(s) | `coil::core` |
@@ -236,3 +236,5 @@ Resolved 2026-12-06: all as recommended.
 |------|--------|-------------|
 | 2026-12-06 | Spec created (Draft) | |
 | 2026-12-06 | Spec and Q1–Q5 approved as recommended; implementation plan added | Emilio Pomares |
+| 2026-12-06 | Implementation plan approved | Emilio Pomares |
+| 2026-12-06 | Red: 6 of 6 new tests fail on assertions (full suite 330 of 336 pass). AC-1 to AC-5: empty list (AC-1: only the command already there); AC-6: "failed to die" | |

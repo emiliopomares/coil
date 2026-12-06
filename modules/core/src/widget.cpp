@@ -4,6 +4,8 @@
 #include <coil/foundation/assert.hpp>
 #include <coil/foundation/geometry.hpp>
 #include <coil/layout/box_constraints.hpp>
+#include <coil/render/draw_list.hpp>
+#include <coil/render/painter.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -96,5 +98,10 @@ void Widget::arrangeContent(foundation::Rect contentBounds) {
         child->arrange(contentBounds);
     }
 }
+
+// Red stubs (SPEC-0038): nothing is painted.
+void Widget::paintTree(render::DrawList& /*target*/) const {}
+
+void Widget::paint(render::Painter& /*painter*/) const {}
 
 } // namespace coil::core
