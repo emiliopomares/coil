@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | In Progress |
+| Status | Done |
 | Author | Claude (for Emilio Pomares) |
 | Date | 2026-12-06 |
 | Module(s) | `coil::core` |
@@ -214,22 +214,22 @@ Resolved 2026-12-06: all as recommended.
   (`core` → `render`) and needed by every widget that paints.
 
 ## 11. Definition of Done
-- [ ] Red phase: all new tests shown failing on assertions (output recorded in the Change Log)
-- [ ] Green phase: tests unchanged since the Red commit (`git diff <red> HEAD -- ':(glob)**/tests/**'` empty)
-- [ ] Full test suite passes
-- [ ] `clang-format` and `clang-tidy` clean; no new `NOLINT`
-- [ ] Builds with warnings-as-errors (verified locally on macOS arm64: `dev`, `asan`, `tsan`; the other CI targets run on push)
-- [ ] Sanitizer presets pass
-- [ ] Every AC ticked below with its proving test
-- [ ] Public API documented (Doxygen comments on new public declarations)
+- [x] Red phase: all new tests shown failing on assertions (output recorded in the Change Log)
+- [x] Green phase: tests unchanged since the Red commit (`git diff <red> HEAD -- ':(glob)**/tests/**'` empty)
+- [x] Full test suite passes
+- [x] `clang-format` and `clang-tidy` clean; no new `NOLINT`
+- [x] Builds with warnings-as-errors (verified locally on macOS arm64: `dev`, `asan`, `tsan`; the other CI targets run on push)
+- [x] Sanitizer presets pass
+- [x] Every AC ticked below with its proving test
+- [x] Public API documented (Doxygen comments on new public declarations)
 
 ### AC verification
-- [ ] AC-1 → `WidgetPaint.AC1_AppendsAClipPerWidget`
-- [ ] AC-2 → `WidgetPaint.AC2_PaintsInRootCoordinates`
-- [ ] AC-3 → `WidgetPaint.AC3_ChildrenPaintOnTopInOrder`
-- [ ] AC-4 → `WidgetPaint.AC4_OpenClipsAreClosed`
-- [ ] AC-5 → `WidgetPaint.AC5_ExtraPopsAreIgnored`
-- [ ] AC-6 → `WidgetPaintDeathTest.AC6_OffThreadPaintDies`
+- [x] AC-1 → `WidgetPaint.AC1_AppendsAClipPerWidget`
+- [x] AC-2 → `WidgetPaint.AC2_PaintsInRootCoordinates`
+- [x] AC-3 → `WidgetPaint.AC3_ChildrenPaintOnTopInOrder`
+- [x] AC-4 → `WidgetPaint.AC4_OpenClipsAreClosed`
+- [x] AC-5 → `WidgetPaint.AC5_ExtraPopsAreIgnored`
+- [x] AC-6 → `WidgetPaintDeathTest.AC6_OffThreadPaintDies`
 
 ## 12. Change Log
 | Date | Change | Approved by |
@@ -238,3 +238,5 @@ Resolved 2026-12-06: all as recommended.
 | 2026-12-06 | Spec and Q1–Q5 approved as recommended; implementation plan added | Emilio Pomares |
 | 2026-12-06 | Implementation plan approved | Emilio Pomares |
 | 2026-12-06 | Red: 6 of 6 new tests fail on assertions (full suite 330 of 336 pass). AC-1 to AC-5: empty list (AC-1: only the command already there); AC-6: "failed to die" | |
+| 2026-12-06 | Green (`75acb57`): 336 of 336 tests pass on `dev`, `asan` and `tsan`; `tools/check.sh` passes; tests unchanged since Red (`26cc508`). No refactor needed | |
+| 2026-12-06 | Done | |
