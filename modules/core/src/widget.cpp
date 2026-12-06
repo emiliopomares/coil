@@ -2,6 +2,8 @@
 #include <coil/core/widget.hpp>
 #include <coil/core/widget_handle.hpp>
 #include <coil/foundation/assert.hpp>
+#include <coil/foundation/geometry.hpp>
+#include <coil/layout/box_constraints.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -75,5 +77,12 @@ Widget& Widget::childAt(std::size_t index) const {
     COIL_EXPECTS(index < m_children.size());
     return **std::next(m_children.begin(), static_cast<std::ptrdiff_t>(index));
 }
+
+// Red stubs (SPEC-0037): the largest size allowed, and no children arranged.
+foundation::Size Widget::measureContent(const layout::BoxConstraints& constraints) {
+    return foundation::Size{.width = constraints.maxWidth(), .height = constraints.maxHeight()};
+}
+
+void Widget::arrangeContent(foundation::Rect /*contentBounds*/) {}
 
 } // namespace coil::core

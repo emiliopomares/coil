@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | Approved |
+| Status | In Progress |
 | Author | Claude (for Emilio Pomares) |
 | Date | 2026-12-05 |
 | Module(s) | `coil::core` |
@@ -245,3 +245,5 @@ Resolved 2026-12-06: all as recommended.
 |------|--------|-------------|
 | 2026-12-05 | Spec created (Draft) | |
 | 2026-12-06 | Spec and Q1–Q5 approved as recommended; implementation plan added | Emilio Pomares |
+| 2026-12-06 | Implementation plan approved | Emilio Pomares |
+| 2026-12-06 | Red: 6 of 7 new tests fail on assertions (full suite 324 of 330 pass). AC-2, AC-3, AC-7: size is the maximum (200 × 100 or 50 × 100) instead of the children's; AC-4, AC-5: children's bounds all zero; AC-6: its control fails. AC-1 passes on the stubs, as planned (the engine's own behavior). Also adds `coil::layout` to `core`'s CMake dependencies (allowed by `tools/layering.json`, not listed in the plan's files) | |

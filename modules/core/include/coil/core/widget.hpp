@@ -2,6 +2,9 @@
 
 #include <coil/core/widget_handle.hpp>
 #include <coil/foundation/assert.hpp>
+#include <coil/foundation/geometry.hpp>
+#include <coil/layout/box_constraints.hpp>
+#include <coil/layout/layout_element.hpp>
 
 #include <concepts>
 #include <cstddef>
@@ -15,10 +18,11 @@ class UiContext;
 
 /// Base class of every widget, built-in or custom (ADR-0005 Amendment 1, SPEC-0035). Construction
 /// registers the widget in its context; destruction unregisters it and destroys its children
-/// (SPEC-0036). Neither copyable nor movable.
-class Widget {
+/// (SPEC-0036). Every widget is a layout element (ADR-0019 §6, SPEC-0037): it has a modifier chain,
+/// and is measured and arranged by the layout engine. Neither copyable nor movable.
+class Widget : public layout::LayoutElement {
 public:
-    virtual ~Widget();
+    ~Widget() override;
     Widget(const Widget&) = delete;
     Widget& operator=(const Widget&) = delete;
     Widget(Widget&&) = delete;
@@ -67,6 +71,13 @@ public:
 protected:
     /// Registers this widget in `context`. Precondition: called on `context`'s UI thread.
     explicit Widget(UiContext& context);
+
+    /// Default: stack. Measures every child with `constraints` and returns the largest width and
+    /// height among them, constrained; with no children, the smallest size `constraints` allow.
+    [[nodiscard]] foundation::Size
+    measureContent(const layout::BoxConstraints& constraints) override;
+    /// Default: stack. Arranges every child in the whole `contentBounds`.
+    void arrangeContent(foundation::Rect contentBounds) override;
 
 private:
     /// Non-template part of insertChild. Precondition: `child` is not null.
