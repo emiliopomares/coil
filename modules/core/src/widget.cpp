@@ -141,6 +141,11 @@ void Widget::paintTree(render::DrawList& target) const {
 
 void Widget::paint(render::Painter& /*painter*/) const {}
 
+void Widget::setFocusable(bool focusable) {
+    COIL_EXPECTS(m_context->isUiThread());
+    m_focusable = focusable;
+}
+
 Expected<void> Widget::setAutomationId(std::string_view segment) {
     if (segment.empty() || segment.find_first_of("/#") != std::string_view::npos) {
         return makeUnexpected(ErrorCode::InvalidArgument,

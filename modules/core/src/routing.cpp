@@ -195,6 +195,18 @@ void IntentRouter::updateHover(platform::WindowId window, platform::PointerId po
     }
 }
 
+Expected<void> IntentRouter::setFocus(WidgetHandle widget) {
+    static_cast<void>(widget); // Red stub (SPEC-0044): no focus yet.
+    return {};
+}
+
+void IntentRouter::clearFocus() {}
+
+WidgetHandle IntentRouter::focused() const {
+    static_cast<void>(m_focused); // Red stub (SPEC-0044).
+    return {};
+}
+
 WidgetHandle IntentRouter::captor(platform::PointerId pointer) const {
     COIL_EXPECTS(m_context->isUiThread());
     const auto entry = findCapture(m_captures, pointer);

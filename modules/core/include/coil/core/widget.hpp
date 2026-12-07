@@ -85,6 +85,13 @@ public:
     /// keeping the current one, if `segment` is empty or contains '/' or '#'.
     [[nodiscard]] Expected<void> setAutomationId(std::string_view segment);
 
+    /// Sets whether this widget can take focus (SPEC-0044; default false). Precondition: on the UI
+    /// thread.
+    void setFocusable(bool focusable);
+
+    /// Whether this widget can take focus (SPEC-0044).
+    [[nodiscard]] bool isFocusable() const noexcept { return m_focusable; }
+
     /// This widget and its subtree as plain data, with ids relative to this widget as the root
     /// (SPEC-0039 rules 3-5). Precondition: on the UI thread.
     [[nodiscard]] AutomationNode automationSnapshot() const;
@@ -140,6 +147,7 @@ private:
     std::vector<std::unique_ptr<Widget>> m_children;
     /// The explicit automation id segment, if one was set.
     std::optional<std::string> m_automationSegment;
+    bool m_focusable = false;
 };
 
 } // namespace coil::core

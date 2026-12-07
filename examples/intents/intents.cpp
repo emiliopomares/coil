@@ -109,6 +109,12 @@ struct Describer {
                            pointText(intent.position));
     }
 
+    std::string operator()(const coil::core::FocusGained& /*intent*/) const {
+        return "FocusGained";
+    }
+
+    std::string operator()(const coil::core::FocusLost& /*intent*/) const { return "FocusLost"; }
+
     std::string operator()(const coil::core::PointerLeave& intent) const {
         return std::format("PointerLeave {} at {}", intent.pointer.value,
                            pointText(intent.position));

@@ -2,6 +2,7 @@
 
 #include <coil/core/intent.hpp>
 #include <coil/core/widget_handle.hpp>
+#include <coil/foundation/error.hpp>
 #include <coil/platform/input_source.hpp>
 #include <coil/platform/window_system.hpp>
 
@@ -92,6 +93,18 @@ public:
     /// first (SPEC-0043). Precondition: on the UI thread.
     [[nodiscard]] Reply route(const Intent& intent);
 
+    /// Focuses `widget` (SPEC-0044 rule 2). Errors: NotFound if the handle doesn't resolve;
+    /// InvalidArgument if the widget isn't focusable or isn't in this router's tree. Precondition:
+    /// on the UI thread.
+    [[nodiscard]] Expected<void> setFocus(WidgetHandle widget);
+
+    /// Clears focus (SPEC-0044 rule 2). Precondition: on the UI thread.
+    void clearFocus();
+
+    /// The focused widget, or the null handle (SPEC-0044 rules 2, 7). Precondition: on the UI
+    /// thread.
+    [[nodiscard]] WidgetHandle focused() const;
+
     /// The widget that has captured `pointer`, or the null handle (SPEC-0042 rules 2-6). A handle
     /// whose widget has been destroyed is reported as null. Precondition: on the UI thread.
     [[nodiscard]] WidgetHandle captor(platform::PointerId pointer) const;
@@ -117,6 +130,8 @@ private:
     std::vector<std::pair<platform::PointerId, WidgetHandle>> m_captures;
     /// Each pointer over the tree and its hover path, deepest first (SPEC-0043).
     std::vector<std::pair<platform::PointerId, std::vector<WidgetHandle>>> m_hover;
+    /// The focused widget, possibly stale (SPEC-0044).
+    WidgetHandle m_focused;
 };
 
 } // namespace coil::core
