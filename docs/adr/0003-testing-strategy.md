@@ -1,5 +1,5 @@
 # ADR-0003: Testing framework and strategy
-Status: Accepted (2026-11-01)
+Status: Accepted (2026-11-01), including Amendment 1
 
 ## Decision
 - **GoogleTest + GoogleMock**: mature, runs on every target, integrates with CTest
@@ -23,3 +23,9 @@ Status: Accepted (2026-11-01)
 ## Consequences
 + Because the core is entirely behind ports, almost all behavior is unit-testable headlessly.
 − Fakes must be maintained alongside ports. A fake that drifts from real behavior is a bug.
+
+## Amendment 1 (2026-12-07): testing libraries also hold test doubles and builders
+`coil::<m>_testing` may also hold test doubles of extension points that are not ports (for example
+`coil::core::testing::RecordingWidget`, a `Widget` that records the intents it receives) and shared
+builders for test inputs. The rules are unchanged: linked only by tests, deterministic, no
+GoogleTest dependency inside the library, and each double is covered by its own tests (SPEC-0045).
