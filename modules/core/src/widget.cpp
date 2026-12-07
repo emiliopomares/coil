@@ -1,4 +1,5 @@
 #include <coil/core/automation.hpp>
+#include <coil/core/routing.hpp>
 #include <coil/core/ui_context.hpp>
 #include <coil/core/widget.hpp>
 #include <coil/core/widget_handle.hpp>
@@ -215,6 +216,10 @@ Widget* Widget::findWidgetAtUnchecked(foundation::Point position) {
 
 bool Widget::hitTest(foundation::Point position) const {
     return contains(contentBounds(), position);
+}
+
+Reply Widget::onIntent(const RoutedIntent& /*event*/) {
+    return Reply::unhandled();
 }
 
 } // namespace coil::core

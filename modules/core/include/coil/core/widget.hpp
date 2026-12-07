@@ -1,6 +1,7 @@
 #pragma once
 
 #include <coil/core/automation.hpp>
+#include <coil/core/routing.hpp>
 #include <coil/core/widget_handle.hpp>
 #include <coil/foundation/assert.hpp>
 #include <coil/foundation/error.hpp>
@@ -92,6 +93,10 @@ public:
     /// (SPEC-0040). Uses the bounds from the last layout. The pointer is valid only for the current
     /// call (ADR-0005). Precondition: on the UI thread.
     [[nodiscard]] Widget* findWidgetAt(foundation::Point position);
+
+    /// Handles an intent delivered by an IntentRouter (ADR-0007, SPEC-0041): synchronous and fast;
+    /// slow work goes through a command (ADR-0014). Default: unhandled.
+    [[nodiscard]] virtual Reply onIntent(const RoutedIntent& event);
 
 protected:
     /// Registers this widget in `context`. Precondition: called on `context`'s UI thread.
