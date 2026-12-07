@@ -22,6 +22,7 @@
 #include <string_view>
 #include <thread>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace {
@@ -30,6 +31,8 @@ using coil::core::Activate;
 using coil::core::Intent;
 using coil::core::IntentRouter;
 using coil::core::PointerDown;
+using coil::core::PointerEnter;
+using coil::core::PointerLeave;
 using coil::core::PointerMove;
 using coil::core::PointerUp;
 using coil::core::Reply;
@@ -87,6 +90,10 @@ public:
     void setAction(std::function<void()> action) { m_action = std::move(action); }
 
     [[nodiscard]] Reply onIntent(const RoutedIntent& event) override {
+        if (std::holds_alternative<PointerEnter>(event.intent()) ||
+            std::holds_alternative<PointerLeave>(event.intent())) {
+            return Reply::unhandled(); // Hover is SPEC-0043's concern, not this test's.
+        }
         m_log->push_back(
             Delivery{.receiver = m_name, .type = typeOf(event.intent()), .target = event.target()});
         const Reply reply = m_reply;

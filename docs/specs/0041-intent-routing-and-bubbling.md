@@ -284,3 +284,4 @@ Resolved 2026-12-07: all as recommended.
 | 2026-12-07 | Red: 8 of 8 new tests fail on assertions (full suite 352 of 360 pass). AC-1 to AC-4, AC-6: empty logs, unhandled results; AC-5, AC-7: their controls fail; AC-8 "failed to die" | |
 | 2026-12-07 | Green (`57c0f84`): 360 of 360 tests pass on `dev`, `asan` and `tsan` (AC-6 clean under ASan); `tools/check.sh` passes; tests unchanged since Red (`a2b0f76`). No refactor needed | |
 | 2026-12-07 | Done | |
+| 2026-12-07 | Test amendment (SPEC-0043): the `Recorder` in `intent_routing_test.cpp` ignores `PointerEnter` / `PointerLeave` (returns unhandled before logging or acting), since the router now delivers them on every pointer intent. Assertions unchanged; shown failing against SPEC-0043's router before the amendment. | Emilio Pomares |

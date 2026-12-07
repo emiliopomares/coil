@@ -241,7 +241,9 @@ Resolved 2026-12-07: all as recommended.
 - **A root destroyed while paths are stored:** paths are cleared on the next `route` call, without
   leaves (nothing living to receive them).
 - **Existing tests' `typeOf` tables** cover only the first 8 alternatives; appending keeps them
-  valid (the new intents print as "?" there, and those tests never see them).
+  valid. *Corrected in Green:* the SPEC-0041 and SPEC-0042 tests **do** see the new intents (every
+  first pointer intent enters its whole path), so their exact-log assertions failed; their
+  `Recorder`s were amended to ignore hover intents (see Change Log).
 - **Hover state grows with pointer ids:** an entry whose path becomes empty is erased, so only
   pointers currently over the tree are stored.
 
@@ -271,3 +273,4 @@ Resolved 2026-12-07: all as recommended.
 | 2026-12-07 | Spec created (Draft) | |
 | 2026-12-07 | Q1–Q6 resolved as recommended; Status → Approved | Emilio Pomares |
 | 2026-12-07 | Red: 8/8 new tests fail on assertions (`dev`: 367 of 375 pass): every log lacks the expected `PointerEnter` / `PointerLeave` deliveries (AC-5, AC-7 and AC-8 on their controls). | — |
+| 2026-12-07 | Green found 8 SPEC-0041/0042 tests failing on their exact logs (extra `PointerEnter` deliveries; `IntentRouting.AC6`'s action fired on A's enter). Amendment: those tests' `Recorder`s return unhandled for `PointerEnter` / `PointerLeave` before logging or acting; assertions unchanged. §10.3 corrected. | Emilio Pomares |

@@ -20,6 +20,7 @@
 #include <ostream>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace {
@@ -27,6 +28,8 @@ namespace {
 using coil::core::Intent;
 using coil::core::IntentRouter;
 using coil::core::PointerDown;
+using coil::core::PointerEnter;
+using coil::core::PointerLeave;
 using coil::core::PointerMove;
 using coil::core::PointerUp;
 using coil::core::Reply;
@@ -96,6 +99,10 @@ public:
     }
 
     [[nodiscard]] Reply onIntent(const RoutedIntent& event) override {
+        if (std::holds_alternative<PointerEnter>(event.intent()) ||
+            std::holds_alternative<PointerLeave>(event.intent())) {
+            return Reply::unhandled(); // Hover is SPEC-0043's concern, not this test's.
+        }
         const std::string_view type = typeOf(event.intent());
         m_log->push_back(Delivery{.receiver = m_name, .type = type, .target = event.target()});
         for (const auto& entry : m_replies) {
