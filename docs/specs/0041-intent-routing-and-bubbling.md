@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | In Progress |
+| Status | Done |
 | Author | Claude (for Emilio Pomares) |
 | Date | 2026-12-07 |
 | Module(s) | `coil::core` |
@@ -256,24 +256,24 @@ Resolved 2026-12-07: all as recommended.
   widget as its root (the hit test only searches below the root anyway).
 
 ## 11. Definition of Done
-- [ ] Red phase: all new tests shown failing on assertions (output recorded in the Change Log)
-- [ ] Green phase: tests unchanged since the Red commit (`git diff <red> HEAD -- ':(glob)**/tests/**'` empty)
-- [ ] Full test suite passes
-- [ ] `clang-format` and `clang-tidy` clean; no new `NOLINT`
-- [ ] Builds with warnings-as-errors (verified locally on macOS arm64: `dev`, `asan`, `tsan`; the other CI targets run on push)
-- [ ] Sanitizer presets pass
-- [ ] Every AC ticked below with its proving test
-- [ ] Public API documented (Doxygen comments on new public declarations)
+- [x] Red phase: all new tests shown failing on assertions (output recorded in the Change Log)
+- [x] Green phase: tests unchanged since the Red commit (`git diff <red> HEAD -- ':(glob)**/tests/**'` empty)
+- [x] Full test suite passes
+- [x] `clang-format` and `clang-tidy` clean; no new `NOLINT`
+- [x] Builds with warnings-as-errors (verified locally on macOS arm64: `dev`, `asan`, `tsan`; the other CI targets run on push)
+- [x] Sanitizer presets pass
+- [x] Every AC ticked below with its proving test
+- [x] Public API documented (Doxygen comments on new public declarations)
 
 ### AC verification
-- [ ] AC-1 → `IntentRouting.AC1_HitWidgetReceivesIntent`
-- [ ] AC-2 → `IntentRouting.AC2_BubblesUntilHandled`
-- [ ] AC-3 → `IntentRouting.AC3_UnhandledReachesRootOnly`
-- [ ] AC-4 → `IntentRouting.AC4_AllPositionalIntents`
-- [ ] AC-5 → `IntentRouting.AC5_NonPositionalIntentsAreUnhandled`
-- [ ] AC-6 → `IntentRouting.AC6_DestroyedWidgetsAreSkipped`
-- [ ] AC-7 → `IntentRouting.AC7_StaleRootIsUnhandled`
-- [ ] AC-8 → `IntentRoutingDeathTest.AC8_OffThreadRouteDies`
+- [x] AC-1 → `IntentRouting.AC1_HitWidgetReceivesIntent`
+- [x] AC-2 → `IntentRouting.AC2_BubblesUntilHandled`
+- [x] AC-3 → `IntentRouting.AC3_UnhandledReachesRootOnly`
+- [x] AC-4 → `IntentRouting.AC4_AllPositionalIntents`
+- [x] AC-5 → `IntentRouting.AC5_NonPositionalIntentsAreUnhandled`
+- [x] AC-6 → `IntentRouting.AC6_DestroyedWidgetsAreSkipped`
+- [x] AC-7 → `IntentRouting.AC7_StaleRootIsUnhandled`
+- [x] AC-8 → `IntentRoutingDeathTest.AC8_OffThreadRouteDies`
 
 ## 12. Change Log
 | Date | Change | Approved by |
@@ -282,3 +282,5 @@ Resolved 2026-12-07: all as recommended.
 | 2026-12-07 | Spec and Q1–Q6 approved as recommended; implementation plan added | Emilio Pomares |
 | 2026-12-07 | Implementation plan approved | Emilio Pomares |
 | 2026-12-07 | Red: 8 of 8 new tests fail on assertions (full suite 352 of 360 pass). AC-1 to AC-4, AC-6: empty logs, unhandled results; AC-5, AC-7: their controls fail; AC-8 "failed to die" | |
+| 2026-12-07 | Green (`57c0f84`): 360 of 360 tests pass on `dev`, `asan` and `tsan` (AC-6 clean under ASan); `tools/check.sh` passes; tests unchanged since Red (`a2b0f76`). No refactor needed | |
+| 2026-12-07 | Done | |
