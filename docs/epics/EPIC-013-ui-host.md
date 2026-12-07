@@ -14,7 +14,7 @@ presents only when something changed. Examples and applications stop wiring this
 ## Done when
 - A `UiWindow` (in `core`) binds one `WindowSystem` window, one `RenderBackend` target and one root
   widget. A resize or scale change re-lays out the tree and redraws.
-- Raw input from that window goes through the input mapping (EPIC-007) and intent routing (EPIC-008)
+- Raw input from that window goes through the input mapping (EPIC-007) and intent routing (EPIC-016)
   to the widgets, in DIPs.
 - A widget that changes its appearance (for example, hover) or state invalidates itself. The
   invalidation requests a frame from the frame scheduler (EPIC-003 spec 2); nothing repaints while
@@ -34,13 +34,13 @@ presents only when something changed. Examples and applications stop wiring this
 | # | Spec | Status | Depends on |
 |---|------|--------|------------|
 | 1 | `UiWindow`: bind window, render target and root widget; layout and repaint on resize and scale | Planned | EPIC-008 spec 4; EPIC-006 spec 5 |
-| 2 | Input pipeline: the window's raw input → intent mapping → routing into the tree | Planned | 1; EPIC-007 spec 3; EPIC-008 specs 5–6 |
+| 2 | Input pipeline: the window's raw input → intent mapping → routing into the tree | Planned | 1; EPIC-007 spec 3; EPIC-016 specs 2–5 |
 | 3 | Invalidation: widgets request repaints; frames are scheduled, coalesced and skipped when idle | Planned | 1; EPIC-003 spec 2 |
 
 ## Notes
 - No new layering edge: `core` already depends on `platform`, `render` and `tasks`.
 - ADR-0005 (retained tree), ADR-0007 (intents), ADR-0009 (rendering), ADR-0010 (UI thread).
-- EPIC-008 spec 8's example becomes the first user of `UiWindow` instead of wiring things by hand.
+- EPIC-016 spec 6's example (formerly EPIC-008 spec 8) becomes the first user of `UiWindow` instead of wiring things by hand.
 
 ## Change Log
 | Date | Change | Approved by |

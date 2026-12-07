@@ -20,6 +20,7 @@ implemented one at a time. An epic has no code of its own; it is done when all i
 | [EPIC-013](EPIC-013-ui-host.md) | UI host: windows that drive widget trees | Approved |
 | [EPIC-014](EPIC-014-automation-service.md) | In-process automation service | Approved |
 | [EPIC-015](EPIC-015-editor-scale.md) | Editor scale: load-bearing decisions, proven under load | Proposed |
+| [EPIC-016](EPIC-016-widget-input-routing.md) | Widget input routing: hit testing, bubbling, capture, hover and focus | Approved |
 
 Epic numbers are identifiers in order of creation, not a work order. **Current work order** (roadmap
 to a button, 2026-11-01; EPIC-005 done 2026-11-02):
@@ -40,9 +41,9 @@ to a button, 2026-11-01; EPIC-005 done 2026-11-02):
 2. Track A, input: EPIC-007 specs 1–3 (spec 4, the intent-printing example, is optional).
 3. Track B, async: EPIC-009 specs 1–2 (`tasks`, `UiDispatcher`).
 4. Track C, text: EPIC-010 specs 1–4 (ports, FreeType/HarfBuzz, glyph runs, measurement).
-5. EPIC-008 specs 1–7 (widget tree).
+5. EPIC-008 specs 1–4 and 7 (widget tree), then EPIC-016 specs 1–5 (input routing).
 6. EPIC-003 specs 1–2 (app runner, frame scheduler).
-7. EPIC-013 specs 1–3 (UI host), then EPIC-008 spec 8 (hover/focus panels example, on `UiWindow`).
+7. EPIC-013 specs 1–3 (UI host), then EPIC-016 spec 6 (hover/focus panels example, on `UiWindow`).
 8. EPIC-009 specs 3–5 (commands, continuations, properties).
 9. EPIC-010 specs 5–6 (`Label`, labels example).
 10. EPIC-014 specs 1–2 (automation service).
@@ -63,5 +64,5 @@ Every epic is checked against these before its specs are drafted: could someone 
 
 | Use case | What it needs | Where |
 |----------|---------------|-------|
-| Hue/saturation colour wheel | Custom widget; pointer position → value; keyboard/gamepad adjust; sweep and radial gradients (or a computed image); automation value | EPIC-006 (gradients), EPIC-007/008, EPIC-009, EPIC-012 (`drawImage`) |
-| Node-based editor | Free-position custom container; Bézier links; pan and zoom; pointer capture for drags; custom hit shapes for links; virtual automation sub-elements for links | EPIC-004 spec 2, EPIC-012, EPIC-008 specs 5 and 7 |
+| Hue/saturation colour wheel | Custom widget; pointer position → value; keyboard/gamepad adjust; sweep and radial gradients (or a computed image); automation value | EPIC-006 (gradients), EPIC-007/008/016, EPIC-009, EPIC-012 (`drawImage`) |
+| Node-based editor | Free-position custom container; Bézier links; pan and zoom; pointer capture for drags; custom hit shapes for links; virtual automation sub-elements for links | EPIC-004 spec 2, EPIC-012, EPIC-016 specs 1 and 3, EPIC-008 spec 7 |

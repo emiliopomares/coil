@@ -24,7 +24,7 @@ EPIC-006's rectangles and gradients.
 - Rotation and arbitrary affine transforms beyond what pan and zoom need (later, if a use case needs it).
 - Dashed strokes, blur, shadows, shaders (ADR-0009 Amendment 2: shaders need an ADR).
 - Image decoding (PNG, JPEG): images come in as raw RGBA.
-- Hit testing through transforms and on curves (EPIC-008 spec 5 provides custom hit shapes; mapping
+- Hit testing through transforms and on curves (EPIC-016 spec 1 provides custom hit shapes; mapping
   through transforms is specified with the widget that uses them).
 - GPU backends.
 

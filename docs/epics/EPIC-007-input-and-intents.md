@@ -21,7 +21,7 @@ which device was used.
 - An example prints the intents produced by real input (manual check).
 
 ## Out of scope
-- Routing intents to widgets, hit testing and focus (EPIC-008).
+- Routing intents to widgets, hit testing and focus (EPIC-016).
 - Gamepads, touch and pen, IME composition, clipboard, cursor shapes (later epics).
 
 ## Specs (in dependency order)
