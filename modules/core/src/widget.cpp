@@ -11,10 +11,16 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <format>
+#include <functional>
 #include <iterator>
+#include <map>
 #include <memory>
+#include <optional>
+#include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 
 namespace coil::core {
 
@@ -121,17 +127,57 @@ void Widget::paintTree(render::DrawList& target) const {
 
 void Widget::paint(render::Painter& /*painter*/) const {}
 
-// Red stubs (SPEC-0039): nothing stored, empty snapshots.
-Expected<void> Widget::setAutomationId(std::string_view /*segment*/) {
+Expected<void> Widget::setAutomationId(std::string_view segment) {
+    if (segment.empty() || segment.find_first_of("/#") != std::string_view::npos) {
+        return makeUnexpected(ErrorCode::InvalidArgument,
+                              "an automation id segment must be non-empty, without '/' or '#'");
+    }
+    m_automationSegment = std::string{segment};
     return {};
 }
 
 AutomationNode Widget::automationSnapshot() const {
-    return AutomationNode{};
+    COIL_EXPECTS(m_context->isUiThread());
+    return snapshotAs({}, 0, 0);
 }
 
 AutomationInfo Widget::automationInfo() const {
     return AutomationInfo{};
+}
+
+AutomationNode Widget::snapshotAs(std::string_view parentId, std::size_t index,
+                                  std::size_t repeats) const {
+    AutomationInfo info = automationInfo();
+    if (info.state.sensitive) {
+        info.value = std::monostate{}; // Rule 7.
+    }
+    // Rules 3-4: the explicit segment (suffixed #n if an earlier sibling has it), or
+    // <role>#<index>.
+    std::string segment;
+    if (m_automationSegment.has_value()) {
+        segment = repeats == 0 ? *m_automationSegment
+                               : std::format("{}#{}", *m_automationSegment, repeats);
+    } else {
+        segment = std::format("{}#{}", toString(info.role), index);
+    }
+    std::string id =
+        parentId.empty() ? std::move(segment) : std::format("{}/{}", parentId, segment);
+
+    AutomationNode node{.id = AutomationId{std::move(id)},
+                        .info = std::move(info),
+                        .bounds = bounds(),
+                        .widget = m_handle,
+                        .children = {}};
+    node.children.reserve(m_children.size());
+    std::map<std::string, std::size_t, std::less<>> seen;
+    for (std::size_t childIndex = 0; childIndex < m_children.size(); ++childIndex) {
+        const Widget& child =
+            **std::next(m_children.begin(), static_cast<std::ptrdiff_t>(childIndex));
+        const std::size_t childRepeats =
+            child.m_automationSegment.has_value() ? seen[*child.m_automationSegment]++ : 0;
+        node.children.push_back(child.snapshotAs(node.id.value(), childIndex, childRepeats));
+    }
+    return node;
 }
 
 } // namespace coil::core

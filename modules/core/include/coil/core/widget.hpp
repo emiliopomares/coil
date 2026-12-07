@@ -110,11 +110,18 @@ protected:
 private:
     /// Non-template part of insertChild. Precondition: `child` is not null.
     void insertOwned(std::size_t index, std::unique_ptr<Widget> child);
+    /// The snapshot of this subtree (SPEC-0039). `parentId` is empty for the snapshot's root;
+    /// `index` is this widget's position among its siblings; `repeats` is how many earlier siblings
+    /// have the same explicit segment.
+    [[nodiscard]] AutomationNode snapshotAs(std::string_view parentId, std::size_t index,
+                                            std::size_t repeats) const;
 
     UiContext* m_context;
     WidgetHandle m_handle;
     Widget* m_parent = nullptr;
     std::vector<std::unique_ptr<Widget>> m_children;
+    /// The explicit automation id segment, if one was set.
+    std::optional<std::string> m_automationSegment;
 };
 
 } // namespace coil::core
