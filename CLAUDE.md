@@ -23,11 +23,15 @@ Every change to production code goes through these phases in order. Do not skip 
 | 3 | **Red** | Tests for every acceptance criterion + compile-only stubs; tests run and **fail on assertions** | Failing output shown to user; committed as `test(NNNN): …` |
 | 4 | **Green** | Minimal production code that makes the tests pass. **Test files are frozen** (§3) | All tests pass, including the full suite |
 | 5 | **Refactor** | Cleanup with all tests green, lint clean, format clean | `tools/check.sh` passes |
-| 6 | **Close** | Each AC ticked with the test that proves it; spec Status → `Done` | User acknowledges |
+| 6 | **Close** | Each AC ticked with the test that proves it; spec Status → `Done` | Reported to the user with Green; an objection reopens the spec |
 
 Rules:
 - **Never write production code before phases 1 and 2 are approved.** "Approved" means the user said so
   explicitly in this conversation or the spec status was set to `Approved` by the user.
+- **Routine specs** may combine phases 1 and 2: the spec is drafted with its Implementation Plan
+  filled in, and one explicit approval covers both. A spec is routine only if it touches one
+  module, adds no dependency edge, needs no ADR, and changes no existing public behaviour or
+  existing tests. Any doubt → two separate approvals.
 - If a spec turns out to be wrong during implementation, **stop**, explain why, propose an amendment
   to the spec, and wait for approval. Do not implement off-spec behavior.
 - Trivial non-behavioral changes (typos, comments, docs, formatting) may skip phases 1–4, but must
@@ -70,6 +74,8 @@ When a request fails the gate:
 - A spec gets its number **only when its file is created** (next free number). Planned specs are
   referred to by name, never by a guessed number. Adding, removing or reordering specs in an approved
   epic needs user approval.
+- The specs of an approved epic may be drafted together and approved in one review; each still
+  goes through its own Red/Green/Close.
 
 ## 3. TDD integrity: no test trickery
 
