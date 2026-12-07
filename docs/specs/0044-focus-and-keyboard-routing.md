@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | Approved |
+| Status | Done |
 | Author | Claude (for Emilio Pomares) |
 | Date | 2026-12-07 |
 | Module(s) | `coil::core` (plus one `describe` overload pair in `examples/intents`) |
@@ -264,24 +264,24 @@ Resolved 2026-12-07: all as recommended; EPIC-016 spec 7 (directional focus navi
   under the cognitive-complexity threshold.
 
 ## 11. Definition of Done
-- [ ] Red phase: all new tests shown failing on assertions (output recorded in the Change Log)
-- [ ] Green phase: tests unchanged since the Red commit (`git diff <red> HEAD -- ':(glob)**/tests/**'` empty)
-- [ ] Full test suite passes
-- [ ] `clang-format` and `clang-tidy` clean; no new `NOLINT`
-- [ ] Builds with warnings-as-errors (verified locally on macOS arm64: `dev`, `asan`, `tsan`; the other CI targets run on push)
-- [ ] Sanitizer presets pass
-- [ ] Every AC ticked below with its proving test
-- [ ] Public API documented (Doxygen comments on new public declarations)
+- [x] Red phase: all new tests shown failing on assertions (output recorded in the Change Log)
+- [x] Green phase: tests unchanged since the Red commit (`git diff <red> HEAD -- ':(glob)**/tests/**'` empty)
+- [x] Full test suite passes
+- [x] `clang-format` and `clang-tidy` clean; no new `NOLINT`
+- [x] Builds with warnings-as-errors (verified locally on macOS arm64: `dev`, `asan`, `tsan`; the other CI targets run on push)
+- [x] Sanitizer presets pass
+- [x] Every AC ticked below with its proving test
+- [x] Public API documented (Doxygen comments on new public declarations)
 
 ### AC verification
-- [ ] AC-1 → `Focus.AC1_FocusChangesNotifyLoserThenGainer`
-- [ ] AC-2 → `Focus.AC2_InvalidSetFocusChangesNothing`
-- [ ] AC-3 → `Focus.AC3_KeyboardIntentsBubbleFromFocused`
-- [ ] AC-4 → `Focus.AC4_NoFocusDeliversNothing`
-- [ ] AC-5 → `Focus.AC5_NavigateMovesThroughTabOrder`
-- [ ] AC-6 → `Focus.AC6_HandledNavigateKeepsFocus`
-- [ ] AC-7 → `Focus.AC7_PointerDownFocusesFirstFocusableOnRoute`
-- [ ] AC-8 → `Focus.AC8_DestroyedFocusAndInjectedFocusIntents`
+- [x] AC-1 → `Focus.AC1_FocusChangesNotifyLoserThenGainer`
+- [x] AC-2 → `Focus.AC2_InvalidSetFocusChangesNothing`
+- [x] AC-3 → `Focus.AC3_KeyboardIntentsBubbleFromFocused`
+- [x] AC-4 → `Focus.AC4_NoFocusDeliversNothing`
+- [x] AC-5 → `Focus.AC5_NavigateMovesThroughTabOrder`
+- [x] AC-6 → `Focus.AC6_HandledNavigateKeepsFocus`
+- [x] AC-7 → `Focus.AC7_PointerDownFocusesFirstFocusableOnRoute`
+- [x] AC-8 → `Focus.AC8_DestroyedFocusAndInjectedFocusIntents`
 
 ## 12. Change Log
 | Date | Change | Approved by |
@@ -290,3 +290,4 @@ Resolved 2026-12-07: all as recommended; EPIC-016 spec 7 (directional focus navi
 | 2026-12-07 | Q1–Q8 resolved as recommended (EPIC-016 spec 7 added for Q5); Status → Approved | Emilio Pomares |
 | 2026-12-07 | Red: 8/8 new tests fail on assertions (`dev`: 375 of 383 pass; no earlier test is affected by the new intents). AC-1/3/6/7: empty focus logs; AC-2: `setFocus` succeeds where errors are expected; AC-4 on its control; AC-5: `focused()` null and `Navigate Next` unhandled; AC-8 on its control. | — |
 | 2026-12-07 | Green: 383 of 383 pass on `dev`, `asan` and `tsan`; `tools/check.sh` passes; tests unchanged since the Red commit. Refactor: delivery along a route is one `deliverAlong` (pointer and keyboard), direct deliveries one `deliverTo` (hover and focus); tab order is an iterative pre-order walk. | — |
+| 2026-12-07 | Close: every AC ticked with its test; Status → Done | — |
