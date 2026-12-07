@@ -6,9 +6,11 @@
 #include <coil/foundation/assert.hpp>
 #include <coil/foundation/geometry.hpp>
 #include <coil/platform/input_source.hpp>
+#include <coil/platform/window_system.hpp>
 
 #include <algorithm>
 #include <optional>
+#include <ranges>
 #include <type_traits>
 #include <variant>
 #include <vector>
@@ -32,14 +34,22 @@ std::optional<Point> positionOf(const Intent& intent) {
         intent);
 }
 
-/// The pointer of a pointer intent (SPEC-0042 rule 1), or nothing for the others.
-std::optional<platform::PointerId> pointerOf(const Intent& intent) {
+/// The window, pointer and position of a pointer intent (SPEC-0042 rule 1, SPEC-0043 rule 1).
+struct PointerContext {
+    platform::WindowId window;
+    platform::PointerId pointer;
+    Point position;
+};
+
+/// The context of a pointer intent, or nothing for the others.
+std::optional<PointerContext> pointerContext(const Intent& intent) {
     return std::visit(
-        [](const auto& value) -> std::optional<platform::PointerId> {
+        [](const auto& value) -> std::optional<PointerContext> {
             using T = std::decay_t<decltype(value)>;
             if constexpr (std::is_same_v<T, PointerMove> || std::is_same_v<T, PointerDown> ||
                           std::is_same_v<T, PointerUp>) {
-                return value.pointer;
+                return PointerContext{
+                    .window = value.window, .pointer = value.pointer, .position = value.position};
             } else {
                 return std::nullopt;
             }
@@ -47,11 +57,28 @@ std::optional<platform::PointerId> pointerOf(const Intent& intent) {
         intent);
 }
 
-/// The entry of `captures` for `pointer`, or `captures.end()`.
+/// Whether `path` holds `handle`.
+bool holds(const std::vector<WidgetHandle>& path, WidgetHandle handle) {
+    return std::ranges::find(path, handle) != path.end();
+}
+
+/// The entry of a per-pointer table for `pointer`, or its end.
 template <typename Captures>
 auto findCapture(Captures& captures, platform::PointerId pointer) {
     return std::ranges::find_if(captures,
                                 [pointer](const auto& entry) { return entry.first == pointer; });
+}
+
+/// `start` and its ancestors up to `root` (or the top), as handles.
+std::vector<WidgetHandle> pathFrom(const Widget& start, const Widget& root) {
+    std::vector<WidgetHandle> path;
+    for (const Widget* widget = &start; widget != nullptr; widget = widget->parent()) {
+        path.push_back(widget->handle());
+        if (widget == &root) {
+            break;
+        }
+    }
+    return path;
 }
 
 } // namespace
@@ -60,55 +87,62 @@ Reply IntentRouter::route(const Intent& intent) {
     COIL_EXPECTS(m_context->isUiThread());
     Widget* const root = m_context->resolve(m_root);
     const std::optional<Point> position = positionOf(intent);
+    if (root == nullptr) {
+        m_hover.clear(); // SPEC-0043 §4.3: nothing living to hover.
+    }
     if (root == nullptr || !position.has_value()) {
-        return Reply::unhandled(); // SPEC-0041 rules 6, 7.
+        return Reply::unhandled(); // SPEC-0041 rules 6, 7; SPEC-0043 rule 7.
     }
-    const std::optional<platform::PointerId> pointer = pointerOf(intent);
-    const auto capture = pointer.has_value() ? findCapture(m_captures, *pointer) : m_captures.end();
-    const bool captured = capture != m_captures.end();
-
-    // SPEC-0042 rule 3: a living captor replaces the hit test; rule 6: a dead one ends the capture.
-    const Widget* start = nullptr;
-    if (captured) {
-        start = m_context->resolve(capture->second);
-        if (start == nullptr) {
-            m_captures.erase(capture);
-        }
-    }
-    const bool viaCaptor = start != nullptr;
-    if (!viaCaptor) {
+    const std::optional<PointerContext> context = pointerContext(intent);
+    // SPEC-0042 rule 3: a living captor replaces the hit test.
+    const Widget* start = context.has_value() ? livingCaptor(context->pointer) : nullptr;
+    if (start == nullptr) {
         start = root->findWidgetAt(*position);
-        if (start == nullptr) {
-            return Reply::unhandled(); // SPEC-0041 rule 2.
+    }
+    if (start == nullptr) {
+        if (context.has_value()) {
+            updateHover(context->window, context->pointer, context->position, {});
         }
+        return Reply::unhandled(); // SPEC-0041 rule 2.
     }
     // SPEC-0041 rule 3: the route, fixed as handles before anything is delivered.
-    std::vector<WidgetHandle> route;
-    for (const Widget* widget = start; widget != nullptr; widget = widget->parent()) {
-        route.push_back(widget->handle());
-        if (widget == root) {
-            break;
-        }
+    const std::vector<WidgetHandle> route = pathFrom(*start, *root);
+    // Taken now: hover handlers below may destroy `start`.
+    const RoutedIntent event{intent, start->handle()};
+    if (context.has_value()) {
+        // SPEC-0043 rules 1-2: the route is the new hover path.
+        updateHover(context->window, context->pointer, context->position, route);
     }
     // SPEC-0041 rules 4-5: deliver in order, skipping widgets destroyed on the way.
-    const RoutedIntent event{intent, start->handle()};
     for (const WidgetHandle handle : route) {
         Widget* const receiver = m_context->resolve(handle);
         if (receiver == nullptr) {
             continue;
         }
         if (const Reply reply = receiver->onIntent(event); reply.isHandled()) {
-            if (pointer.has_value()) {
-                updateCapture(*pointer, handle, reply.captureRequest(),
+            if (context.has_value()) {
+                updateCapture(context->pointer, handle, reply.captureRequest(),
                               std::holds_alternative<PointerUp>(intent));
             }
             return reply;
         }
     }
-    if (pointer.has_value() && std::holds_alternative<PointerUp>(intent)) {
-        updateCapture(*pointer, {}, CaptureRequest::None, true); // SPEC-0042 rule 5.
+    if (context.has_value() && std::holds_alternative<PointerUp>(intent)) {
+        updateCapture(context->pointer, {}, CaptureRequest::None, true); // SPEC-0042 rule 5.
     }
     return Reply::unhandled();
+}
+
+const Widget* IntentRouter::livingCaptor(platform::PointerId pointer) {
+    const auto capture = findCapture(m_captures, pointer);
+    if (capture == m_captures.end()) {
+        return nullptr;
+    }
+    const Widget* const captor = m_context->resolve(capture->second);
+    if (captor == nullptr) {
+        m_captures.erase(capture); // SPEC-0042 rule 6: a dead captor ends the capture.
+    }
+    return captor;
 }
 
 void IntentRouter::updateCapture(platform::PointerId pointer, WidgetHandle receiver,
@@ -125,8 +159,43 @@ void IntentRouter::updateCapture(platform::PointerId pointer, WidgetHandle recei
     }
 }
 
+void IntentRouter::updateHover(platform::WindowId window, platform::PointerId pointer,
+                               Point position, const std::vector<WidgetHandle>& path) {
+    const auto entry = findCapture(m_hover, pointer);
+    const std::vector<WidgetHandle> old =
+        entry != m_hover.end() ? entry->second : std::vector<WidgetHandle>{};
+    // Rules 3, 6: each to its one living receiver, reply ignored.
+    const auto deliver = [this](WidgetHandle handle, const Intent& hoverIntent) {
+        if (Widget* const receiver = m_context->resolve(handle); receiver != nullptr) {
+            static_cast<void>(receiver->onIntent(RoutedIntent{hoverIntent, handle}));
+        }
+    };
+    // Rule 2: leaves deepest first, then enters outermost first.
+    const Intent leave = PointerLeave{.window = window, .pointer = pointer, .position = position};
+    for (const WidgetHandle handle : old) {
+        if (!holds(path, handle)) {
+            deliver(handle, leave);
+        }
+    }
+    const Intent enter = PointerEnter{.window = window, .pointer = pointer, .position = position};
+    for (const WidgetHandle handle : std::views::reverse(path)) {
+        if (!holds(old, handle)) {
+            deliver(handle, enter);
+        }
+    }
+    // Looked up again: the table is not touched by handlers, but stays correct if it were.
+    if (const auto stored = findCapture(m_hover, pointer); stored != m_hover.end()) {
+        if (path.empty()) {
+            m_hover.erase(stored);
+        } else {
+            stored->second = path;
+        }
+    } else if (!path.empty()) {
+        m_hover.emplace_back(pointer, path);
+    }
+}
+
 WidgetHandle IntentRouter::captor(platform::PointerId pointer) const {
-    static_cast<void>(m_hover); // Red stub (SPEC-0043): no hover yet.
     COIL_EXPECTS(m_context->isUiThread());
     const auto entry = findCapture(m_captures, pointer);
     if (entry == m_captures.end() || m_context->resolve(entry->second) == nullptr) {

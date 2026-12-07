@@ -3,6 +3,7 @@
 #include <coil/core/intent.hpp>
 #include <coil/core/widget_handle.hpp>
 #include <coil/platform/input_source.hpp>
+#include <coil/platform/window_system.hpp>
 
 #include <cstdint>
 #include <utility>
@@ -11,6 +12,7 @@
 namespace coil::core {
 
 class UiContext;
+class Widget;
 
 /// What a reply asks of the pointer that produced its intent (SPEC-0042).
 enum class CaptureRequest : std::uint8_t { None, Capture, Release };
@@ -95,10 +97,19 @@ public:
     [[nodiscard]] WidgetHandle captor(platform::PointerId pointer) const;
 
 private:
+    /// The living captor of `pointer`, or null; erases a capture whose captor has been destroyed
+    /// (SPEC-0042 rules 3, 6).
+    [[nodiscard]] const Widget* livingCaptor(platform::PointerId pointer);
+
     /// Applies the capture request of the reply that stopped an intent of `pointer` at `receiver`
     /// (SPEC-0042 rules 2, 4, 5).
     void updateCapture(platform::PointerId pointer, WidgetHandle receiver, CaptureRequest request,
                        bool pointerUp);
+
+    /// Delivers the leaves and enters between `pointer`'s stored hover path and `path` (deepest
+    /// first), then stores `path` (SPEC-0043 rules 2, 3, 6).
+    void updateHover(platform::WindowId window, platform::PointerId pointer, Point position,
+                     const std::vector<WidgetHandle>& path);
 
     UiContext* m_context;
     WidgetHandle m_root;
