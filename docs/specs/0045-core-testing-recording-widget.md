@@ -261,3 +261,4 @@ Resolved 2026-12-07: all as recommended; ADR-0003 Amendment 1 written (Q2).
 |------|--------|-------------|
 | 2026-12-07 | Spec created (Draft) | |
 | 2026-12-07 | Q1–Q5 resolved as recommended; ADR-0003 Amendment 1; Status → Approved | Emilio Pomares |
+| 2026-12-07 | Red: 7/7 new tests fail on assertions (`dev`: 383 of 390 pass; layering gate passes with `core/testing`). AC-1 to AC-4: empty logs and unhandled results (AC-4 on R's expected log entry); AC-5: empty names; AC-6: builders return `Activate`; AC-7: empty stream. | — |
