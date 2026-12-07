@@ -20,7 +20,7 @@ implemented one at a time. An epic has no code of its own; it is done when all i
 | [EPIC-013](EPIC-013-ui-host.md) | UI host: windows that drive widget trees | Approved |
 | [EPIC-014](EPIC-014-automation-service.md) | In-process automation service | Approved |
 | [EPIC-015](EPIC-015-editor-scale.md) | Editor scale: load-bearing decisions, proven under load | Proposed |
-| [EPIC-016](EPIC-016-widget-input-routing.md) | Widget input routing: hit testing, bubbling, capture, hover and focus | Approved |
+| [EPIC-016](EPIC-016-widget-input-routing.md) | Widget input routing: hit testing, bubbling, capture, hover and focus | In Progress |
 
 Epic numbers are identifiers in order of creation, not a work order. **Current work order** (roadmap
 to a button, 2026-11-01; EPIC-005 done 2026-11-02):

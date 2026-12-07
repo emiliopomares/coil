@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | In Progress |
+| Status | Done |
 | Author | Claude (for Emilio Pomares) |
 | Date | 2026-12-07 |
 | Module(s) | `coil::core` |
@@ -211,24 +211,24 @@ Resolved 2026-12-07: all as recommended.
   (200, 100), where the comparison is exact.
 
 ## 11. Definition of Done
-- [ ] Red phase: all new tests shown failing on assertions (output recorded in the Change Log)
-- [ ] Green phase: tests unchanged since the Red commit (`git diff <red> HEAD -- ':(glob)**/tests/**'` empty)
-- [ ] Full test suite passes
-- [ ] `clang-format` and `clang-tidy` clean; no new `NOLINT`
-- [ ] Builds with warnings-as-errors (verified locally on macOS arm64: `dev`, `asan`, `tsan`; the other CI targets run on push)
-- [ ] Sanitizer presets pass
-- [ ] Every AC ticked below with its proving test
-- [ ] Public API documented (Doxygen comments on new public declarations)
+- [x] Red phase: all new tests shown failing on assertions (output recorded in the Change Log)
+- [x] Green phase: tests unchanged since the Red commit (`git diff <red> HEAD -- ':(glob)**/tests/**'` empty)
+- [x] Full test suite passes
+- [x] `clang-format` and `clang-tidy` clean; no new `NOLINT`
+- [x] Builds with warnings-as-errors (verified locally on macOS arm64: `dev`, `asan`, `tsan`; the other CI targets run on push)
+- [x] Sanitizer presets pass
+- [x] Every AC ticked below with its proving test
+- [x] Public API documented (Doxygen comments on new public declarations)
 
 ### AC verification
-- [ ] AC-1 → `HitTest.AC1_BoundsAreHalfOpen`
-- [ ] AC-2 → `HitTest.AC2_LaterChildIsOnTop`
-- [ ] AC-3 → `HitTest.AC3_DeepestWidgetWins`
-- [ ] AC-4 → `HitTest.AC4_CustomHitShape`
-- [ ] AC-5 → `HitTest.AC5_PassThroughWidget`
-- [ ] AC-6 → `HitTest.AC6_ClippedByAncestors`
-- [ ] AC-7 → `HitTest.AC7_InvalidPointsAndUnlaidWidgets`
-- [ ] AC-8 → `HitTestDeathTest.AC8_OffThreadHitTestDies`
+- [x] AC-1 → `HitTest.AC1_BoundsAreHalfOpen`
+- [x] AC-2 → `HitTest.AC2_LaterChildIsOnTop`
+- [x] AC-3 → `HitTest.AC3_DeepestWidgetWins`
+- [x] AC-4 → `HitTest.AC4_CustomHitShape`
+- [x] AC-5 → `HitTest.AC5_PassThroughWidget`
+- [x] AC-6 → `HitTest.AC6_ClippedByAncestors`
+- [x] AC-7 → `HitTest.AC7_InvalidPointsAndUnlaidWidgets`
+- [x] AC-8 → `HitTestDeathTest.AC8_OffThreadHitTestDies`
 
 ## 12. Change Log
 | Date | Change | Approved by |
@@ -237,3 +237,5 @@ Resolved 2026-12-07: all as recommended.
 | 2026-12-07 | Spec and Q1–Q6 approved as recommended; implementation plan added | Emilio Pomares |
 | 2026-12-07 | Implementation plan approved | Emilio Pomares |
 | 2026-12-07 | Red: 8 of 8 new tests fail on assertions (full suite 344 of 352 pass). AC-1 to AC-7: every expected hit is `nullptr` (AC-7 on its control); AC-8 "failed to die" | |
+| 2026-12-07 | Green (`b2d213e`): 352 of 352 tests pass on `dev`, `asan` and `tsan`; `tools/check.sh` passes; tests unchanged since Red (`bdcadb0`). No refactor needed | |
+| 2026-12-07 | Done | |
