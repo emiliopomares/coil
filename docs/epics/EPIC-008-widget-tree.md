@@ -34,8 +34,9 @@ data (ADR-0015). Routing intents to widgets is [EPIC-016](EPIC-016-widget-input-
 | 4 | [SPEC-0038](../specs/0038-widget-paint-traversal.md): Paint traversal into a `DrawList`, with clipping | Done | 3; EPIC-006 spec 1 |
 | 5 | Hit testing, pointer-intent routing and pointer capture | Moved to EPIC-016 (specs 1–4) | — |
 | 6 | Focus and keyboard-intent routing (`Navigate`) | Moved to EPIC-016 (spec 5) | — |
-| 7 | `AutomationNode` per widget, virtual sub-elements, and tree snapshot | Planned | 2 |
+| 7 | [SPEC-0039](../specs/0039-automation-nodes-and-snapshot.md): `AutomationNode` per widget and tree snapshot | Approved | 2 |
 | 8 | Example: hover- and focus-aware panels | Moved to EPIC-016 (spec 6) | — |
+| 9 | Virtual automation sub-elements (parts that aren't widgets, such as a node editor's links); after Milestone 2 | Planned | 7 |
 
 ## Notes
 - ADR-0005 (incl. Amendment 1: built-ins are ordinary clients), ADR-0006/0019, ADR-0007, ADR-0010 (UI thread), ADR-0015.
@@ -55,4 +56,5 @@ data (ADR-0015). Routing intents to widgets is [EPIC-016](EPIC-016-widget-input-
 | 2026-11-02 | Custom hit shapes and pointer capture (spec 5) and virtual automation sub-elements (spec 7), for the node-editor use case | Emilio Pomares |
 | 2026-11-07 | Epic approved (roadmap to Milestone 2) | Emilio Pomares |
 | 2026-12-05 | Type registry left to its first user's epic (SPEC-0035 Q1) | Emilio Pomares |
+| 2026-12-07 | Spec 9 added: virtual sub-elements split from spec 7 (SPEC-0039 Q1), after Milestone 2 | Emilio Pomares |
 | 2026-12-07 | Specs 5, 6 and 8, and the routing, focus and example done-when items, moved to EPIC-016 (spec 5 split into hit testing, routing, capture and hover) | Emilio Pomares |
