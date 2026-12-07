@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | Approved |
+| Status | Done |
 | Author | Claude (for Emilio Pomares) |
 | Date | 2026-12-07 |
 | Module(s) | `coil::core` (plus one `describe` overload pair in `examples/intents`) |
@@ -248,24 +248,24 @@ Resolved 2026-12-07: all as recommended.
   pointers currently over the tree are stored.
 
 ## 11. Definition of Done
-- [ ] Red phase: all new tests shown failing on assertions (output recorded in the Change Log)
-- [ ] Green phase: tests unchanged since the Red commit (`git diff <red> HEAD -- ':(glob)**/tests/**'` empty)
-- [ ] Full test suite passes
-- [ ] `clang-format` and `clang-tidy` clean; no new `NOLINT`
-- [ ] Builds with warnings-as-errors (verified locally on macOS arm64: `dev`, `asan`, `tsan`; the other CI targets run on push)
-- [ ] Sanitizer presets pass
-- [ ] Every AC ticked below with its proving test
-- [ ] Public API documented (Doxygen comments on new public declarations)
+- [x] Red phase: all new tests shown failing on assertions (output recorded in the Change Log)
+- [x] Green phase: tests unchanged since the Red commit (since the approved amendment `ba44d12`; `git diff <red> HEAD -- ':(glob)**/tests/**'` empty)
+- [x] Full test suite passes
+- [x] `clang-format` and `clang-tidy` clean; no new `NOLINT`
+- [x] Builds with warnings-as-errors (verified locally on macOS arm64: `dev`, `asan`, `tsan`; the other CI targets run on push)
+- [x] Sanitizer presets pass
+- [x] Every AC ticked below with its proving test
+- [x] Public API documented (Doxygen comments on new public declarations)
 
 ### AC verification
-- [ ] AC-1 → `Hover.AC1_EntersOutermostFirstBeforeTheMove`
-- [ ] AC-2 → `Hover.AC2_OnlyChangedWidgetsLeaveAndEnter`
-- [ ] AC-3 → `Hover.AC3_LeavingTheRootLeavesEverything`
-- [ ] AC-4 → `Hover.AC4_EnterAndLeaveDoNotBubble`
-- [ ] AC-5 → `Hover.AC5_CaptureHoldsHoverOnTheCaptor`
-- [ ] AC-6 → `Hover.AC6_PointersHoverIndependently`
-- [ ] AC-7 → `Hover.AC7_DestroyedWidgetsGetNoHoverIntents`
-- [ ] AC-8 → `Hover.AC8_ScrollAndInjectedHoverIntentsChangeNothing`
+- [x] AC-1 → `Hover.AC1_EntersOutermostFirstBeforeTheMove`
+- [x] AC-2 → `Hover.AC2_OnlyChangedWidgetsLeaveAndEnter`
+- [x] AC-3 → `Hover.AC3_LeavingTheRootLeavesEverything`
+- [x] AC-4 → `Hover.AC4_EnterAndLeaveDoNotBubble`
+- [x] AC-5 → `Hover.AC5_CaptureHoldsHoverOnTheCaptor`
+- [x] AC-6 → `Hover.AC6_PointersHoverIndependently`
+- [x] AC-7 → `Hover.AC7_DestroyedWidgetsGetNoHoverIntents`
+- [x] AC-8 → `Hover.AC8_ScrollAndInjectedHoverIntentsChangeNothing`
 
 ## 12. Change Log
 | Date | Change | Approved by |
@@ -275,3 +275,4 @@ Resolved 2026-12-07: all as recommended.
 | 2026-12-07 | Red: 8/8 new tests fail on assertions (`dev`: 367 of 375 pass): every log lacks the expected `PointerEnter` / `PointerLeave` deliveries (AC-5, AC-7 and AC-8 on their controls). | — |
 | 2026-12-07 | Green found 8 SPEC-0041/0042 tests failing on their exact logs (extra `PointerEnter` deliveries; `IntentRouting.AC6`'s action fired on A's enter). Amendment: those tests' `Recorder`s return unhandled for `PointerEnter` / `PointerLeave` before logging or acting; assertions unchanged. §10.3 corrected. | Emilio Pomares |
 | 2026-12-07 | Green: 375 of 375 pass on `dev`, `asan` and `tsan`; `tools/check.sh` passes; tests unchanged since the amendment commit `ba44d12`. Refactor: `route` split (`livingCaptor`, `pathFrom`) to meet `readability-function-cognitive-complexity`; the target handle is taken before hover deliveries, which may destroy the hit widget. | — |
+| 2026-12-07 | Close: every AC ticked with its test; Status → Done | — |
