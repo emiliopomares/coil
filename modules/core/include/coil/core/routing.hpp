@@ -110,6 +110,25 @@ public:
     [[nodiscard]] WidgetHandle captor(platform::PointerId pointer) const;
 
 private:
+    /// Routes a keyboard intent along the focus route, then moves focus on an unhandled
+    /// Navigate Next/Previous (SPEC-0044 rules 3-5).
+    [[nodiscard]] Reply routeKeyboard(const Intent& intent, const Widget& root);
+
+    /// Focuses the first living focusable widget of `route`, if any (SPEC-0044 rule 6).
+    void focusOnRoute(const std::vector<WidgetHandle>& route, platform::WindowId window);
+
+    /// Moves focus to `to` (null clears it), notifying the loser then the gainer (SPEC-0044
+    /// rule 2).
+    void changeFocus(WidgetHandle to, platform::WindowId window);
+
+    /// Delivers `event` along `route` until handled (SPEC-0041 rules 4-5): the stopping reply and
+    /// its receiver, or unhandled and the null handle.
+    [[nodiscard]] std::pair<Reply, WidgetHandle>
+    deliverAlong(const RoutedIntent& event, const std::vector<WidgetHandle>& route);
+
+    /// Delivers `intent` to `handle`'s widget alone, if it lives, ignoring the reply.
+    void deliverTo(WidgetHandle handle, const Intent& intent);
+
     /// The living captor of `pointer`, or null; erases a capture whose captor has been destroyed
     /// (SPEC-0042 rules 3, 6).
     [[nodiscard]] const Widget* livingCaptor(platform::PointerId pointer);

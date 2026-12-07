@@ -289,3 +289,4 @@ Resolved 2026-12-07: all as recommended; EPIC-016 spec 7 (directional focus navi
 | 2026-12-07 | Spec created (Draft) | |
 | 2026-12-07 | Q1–Q8 resolved as recommended (EPIC-016 spec 7 added for Q5); Status → Approved | Emilio Pomares |
 | 2026-12-07 | Red: 8/8 new tests fail on assertions (`dev`: 375 of 383 pass; no earlier test is affected by the new intents). AC-1/3/6/7: empty focus logs; AC-2: `setFocus` succeeds where errors are expected; AC-4 on its control; AC-5: `focused()` null and `Navigate Next` unhandled; AC-8 on its control. | — |
+| 2026-12-07 | Green: 383 of 383 pass on `dev`, `asan` and `tsan`; `tools/check.sh` passes; tests unchanged since the Red commit. Refactor: delivery along a route is one `deliverAlong` (pointer and keyboard), direct deliveries one `deliverTo` (hover and focus); tab order is an iterative pre-order walk. | — |

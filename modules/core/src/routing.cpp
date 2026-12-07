@@ -4,14 +4,18 @@
 #include <coil/core/widget.hpp>
 #include <coil/core/widget_handle.hpp>
 #include <coil/foundation/assert.hpp>
+#include <coil/foundation/error.hpp>
 #include <coil/foundation/geometry.hpp>
 #include <coil/platform/input_source.hpp>
 #include <coil/platform/window_system.hpp>
 
 #include <algorithm>
+#include <cstddef>
+#include <iterator>
 #include <optional>
 #include <ranges>
 #include <type_traits>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -81,6 +85,43 @@ std::vector<WidgetHandle> pathFrom(const Widget& start, const Widget& root) {
     return path;
 }
 
+/// Whether `intent` is a keyboard intent (SPEC-0044 rule 1).
+bool isKeyboard(const Intent& intent) {
+    return std::holds_alternative<Activate>(intent) || std::holds_alternative<Cancel>(intent) ||
+           std::holds_alternative<Navigate>(intent) || std::holds_alternative<TextInput>(intent);
+}
+
+/// The tab order of `root`'s tree: its focusable widgets in depth-first pre-order (SPEC-0044
+/// rule 1).
+std::vector<WidgetHandle> tabOrder(const Widget& root) {
+    std::vector<WidgetHandle> order;
+    std::vector<const Widget*> pending{&root};
+    while (!pending.empty()) {
+        const Widget* const widget = pending.back();
+        pending.pop_back();
+        if (widget->isFocusable()) {
+            order.push_back(widget->handle());
+        }
+        for (std::size_t index = widget->childCount(); index > 0; --index) {
+            pending.push_back(&widget->childAt(index - 1));
+        }
+    }
+    return order;
+}
+
+/// The widget after (or before) `current` in `order`, wrapping; the first (or last) when
+/// `current` isn't in it (SPEC-0044 rule 5). Precondition: `order` is not empty.
+WidgetHandle neighbour(const std::vector<WidgetHandle>& order, WidgetHandle current, bool forward) {
+    const auto at = std::ranges::find(order, current);
+    if (at == order.end()) {
+        return forward ? order.front() : order.back();
+    }
+    if (forward) {
+        return std::next(at) == order.end() ? order.front() : *std::next(at);
+    }
+    return at == order.begin() ? order.back() : *std::prev(at);
+}
+
 } // namespace
 
 Reply IntentRouter::route(const Intent& intent) {
@@ -88,10 +129,14 @@ Reply IntentRouter::route(const Intent& intent) {
     Widget* const root = m_context->resolve(m_root);
     const std::optional<Point> position = positionOf(intent);
     if (root == nullptr) {
-        m_hover.clear(); // SPEC-0043 §4.3: nothing living to hover.
+        m_hover.clear();           // SPEC-0043 §4.3: nothing living to hover.
+        return Reply::unhandled(); // SPEC-0041 rule 7.
     }
-    if (root == nullptr || !position.has_value()) {
-        return Reply::unhandled(); // SPEC-0041 rules 6, 7; SPEC-0043 rule 7.
+    if (isKeyboard(intent)) {
+        return routeKeyboard(intent, *root); // SPEC-0044 rules 3-5.
+    }
+    if (!position.has_value()) {
+        return Reply::unhandled(); // SPEC-0043 rule 7, SPEC-0044 rule 8.
     }
     const std::optional<PointerContext> context = pointerContext(intent);
     // SPEC-0042 rule 3: a living captor replaces the hit test.
@@ -113,19 +158,15 @@ Reply IntentRouter::route(const Intent& intent) {
         // SPEC-0043 rules 1-2: the route is the new hover path.
         updateHover(context->window, context->pointer, context->position, route);
     }
-    // SPEC-0041 rules 4-5: deliver in order, skipping widgets destroyed on the way.
-    for (const WidgetHandle handle : route) {
-        Widget* const receiver = m_context->resolve(handle);
-        if (receiver == nullptr) {
-            continue;
+    if (const auto* const pressed = std::get_if<PointerDown>(&intent); pressed != nullptr) {
+        focusOnRoute(route, pressed->window); // SPEC-0044 rule 6.
+    }
+    if (const auto [reply, receiver] = deliverAlong(event, route); reply.isHandled()) {
+        if (context.has_value()) {
+            updateCapture(context->pointer, receiver, reply.captureRequest(),
+                          std::holds_alternative<PointerUp>(intent));
         }
-        if (const Reply reply = receiver->onIntent(event); reply.isHandled()) {
-            if (context.has_value()) {
-                updateCapture(context->pointer, handle, reply.captureRequest(),
-                              std::holds_alternative<PointerUp>(intent));
-            }
-            return reply;
-        }
+        return reply;
     }
     if (context.has_value() && std::holds_alternative<PointerUp>(intent)) {
         updateCapture(context->pointer, {}, CaptureRequest::None, true); // SPEC-0042 rule 5.
@@ -164,23 +205,17 @@ void IntentRouter::updateHover(platform::WindowId window, platform::PointerId po
     const auto entry = findCapture(m_hover, pointer);
     const std::vector<WidgetHandle> old =
         entry != m_hover.end() ? entry->second : std::vector<WidgetHandle>{};
-    // Rules 3, 6: each to its one living receiver, reply ignored.
-    const auto deliver = [this](WidgetHandle handle, const Intent& hoverIntent) {
-        if (Widget* const receiver = m_context->resolve(handle); receiver != nullptr) {
-            static_cast<void>(receiver->onIntent(RoutedIntent{hoverIntent, handle}));
-        }
-    };
     // Rule 2: leaves deepest first, then enters outermost first.
     const Intent leave = PointerLeave{.window = window, .pointer = pointer, .position = position};
     for (const WidgetHandle handle : old) {
         if (!holds(path, handle)) {
-            deliver(handle, leave);
+            deliverTo(handle, leave);
         }
     }
     const Intent enter = PointerEnter{.window = window, .pointer = pointer, .position = position};
     for (const WidgetHandle handle : std::views::reverse(path)) {
         if (!holds(old, handle)) {
-            deliver(handle, enter);
+            deliverTo(handle, enter);
         }
     }
     // Looked up again: the table is not touched by handlers, but stays correct if it were.
@@ -196,15 +231,104 @@ void IntentRouter::updateHover(platform::WindowId window, platform::PointerId po
 }
 
 Expected<void> IntentRouter::setFocus(WidgetHandle widget) {
-    static_cast<void>(widget); // Red stub (SPEC-0044): no focus yet.
+    COIL_EXPECTS(m_context->isUiThread());
+    const Widget* const target = m_context->resolve(widget);
+    if (target == nullptr) {
+        return makeUnexpected(ErrorCode::NotFound, "setFocus: the widget does not exist");
+    }
+    const Widget* const root = m_context->resolve(m_root);
+    bool inTree = false;
+    for (const Widget* ancestor = target; ancestor != nullptr && !inTree;
+         ancestor = ancestor->parent()) {
+        inTree = ancestor == root;
+    }
+    if (!target->isFocusable() || !inTree) {
+        return makeUnexpected(ErrorCode::InvalidArgument,
+                              "setFocus: the widget is not focusable or not in this tree");
+    }
+    changeFocus(widget, {});
     return {};
 }
 
-void IntentRouter::clearFocus() {}
+void IntentRouter::clearFocus() {
+    COIL_EXPECTS(m_context->isUiThread());
+    changeFocus({}, {});
+}
 
 WidgetHandle IntentRouter::focused() const {
-    static_cast<void>(m_focused); // Red stub (SPEC-0044).
-    return {};
+    COIL_EXPECTS(m_context->isUiThread());
+    return m_context->resolve(m_focused) != nullptr ? m_focused : WidgetHandle{}; // Rule 7.
+}
+
+Reply IntentRouter::routeKeyboard(const Intent& intent, const Widget& root) {
+    if (const Widget* const focus = m_context->resolve(m_focused); focus != nullptr) {
+        // Rule 3: the focus route, as for pointer intents.
+        const RoutedIntent event{intent, m_focused};
+        if (const auto [reply, receiver] = deliverAlong(event, pathFrom(*focus, root));
+            reply.isHandled()) {
+            return reply;
+        }
+    }
+    // Rule 5: an unhandled Next/Previous moves focus through the tab order.
+    const auto* const navigate = std::get_if<Navigate>(&intent);
+    if (navigate == nullptr || (navigate->direction != NavigationDirection::Next &&
+                                navigate->direction != NavigationDirection::Previous)) {
+        return Reply::unhandled();
+    }
+    const Widget* const liveRoot = m_context->resolve(m_root); // Handlers may have destroyed it.
+    const std::vector<WidgetHandle> order =
+        liveRoot != nullptr ? tabOrder(*liveRoot) : std::vector<WidgetHandle>{};
+    if (order.empty()) {
+        return Reply::unhandled();
+    }
+    changeFocus(neighbour(order, focused(), navigate->direction == NavigationDirection::Next),
+                navigate->window);
+    return Reply::handled();
+}
+
+void IntentRouter::focusOnRoute(const std::vector<WidgetHandle>& route, platform::WindowId window) {
+    for (const WidgetHandle handle : route) {
+        if (const Widget* const widget = m_context->resolve(handle);
+            widget != nullptr && widget->isFocusable()) {
+            changeFocus(handle, window);
+            return;
+        }
+    }
+}
+
+void IntentRouter::changeFocus(WidgetHandle to, platform::WindowId window) {
+    const WidgetHandle from = focused(); // Rule 7: a destroyed focus is no focus.
+    if (from == to) {
+        return;
+    }
+    m_focused = to;
+    // Rule 2: the loser, then the gainer.
+    const Intent lost = FocusLost{.window = window};
+    deliverTo(from, lost);
+    const Intent gained = FocusGained{.window = window};
+    deliverTo(to, gained);
+}
+
+std::pair<Reply, WidgetHandle> IntentRouter::deliverAlong(const RoutedIntent& event,
+                                                          const std::vector<WidgetHandle>& route) {
+    // SPEC-0041 rules 4-5: in order, skipping widgets destroyed on the way.
+    for (const WidgetHandle handle : route) {
+        Widget* const receiver = m_context->resolve(handle);
+        if (receiver == nullptr) {
+            continue;
+        }
+        if (const Reply reply = receiver->onIntent(event); reply.isHandled()) {
+            return {reply, handle};
+        }
+    }
+    return {Reply::unhandled(), WidgetHandle{}};
+}
+
+void IntentRouter::deliverTo(WidgetHandle handle, const Intent& intent) {
+    // SPEC-0043 rule 3, SPEC-0044 rule 2: one living receiver, reply ignored.
+    if (Widget* const receiver = m_context->resolve(handle); receiver != nullptr) {
+        static_cast<void>(receiver->onIntent(RoutedIntent{intent, handle}));
+    }
 }
 
 WidgetHandle IntentRouter::captor(platform::PointerId pointer) const {
