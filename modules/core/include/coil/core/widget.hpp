@@ -124,6 +124,8 @@ private:
     /// The snapshot of this subtree (SPEC-0039). `parentId` is empty for the snapshot's root;
     /// `index` is this widget's position among its siblings; `repeats` is how many earlier siblings
     /// have the same explicit segment.
+    /// findWidgetAt without the thread check (rules 2-4 of SPEC-0040).
+    [[nodiscard]] Widget* findWidgetAtUnchecked(foundation::Point position);
     [[nodiscard]] AutomationNode snapshotAs(std::string_view parentId, std::size_t index,
                                             std::size_t repeats) const;
 

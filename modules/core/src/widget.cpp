@@ -10,6 +10,7 @@
 #include <coil/render/painter.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <format>
 #include <functional>
@@ -17,12 +18,24 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <variant>
 
 namespace coil::core {
+
+namespace {
+
+/// SPEC-0040 rule 1: half-open, so neighbours sharing an edge never both contain a point. False for
+/// non-finite coordinates (every comparison with NaN is false; infinities fall outside).
+bool contains(foundation::Rect rect, foundation::Point point) {
+    return std::isfinite(point.x) && std::isfinite(point.y) && point.x >= rect.left() &&
+           point.x < rect.right() && point.y >= rect.top() && point.y < rect.bottom();
+}
+
+} // namespace
 
 Widget::Widget(UiContext& context)
     : m_context{&context}
@@ -180,13 +193,28 @@ AutomationNode Widget::snapshotAs(std::string_view parentId, std::size_t index,
     return node;
 }
 
-// Red stubs (SPEC-0040): nothing is ever hit.
-Widget* Widget::findWidgetAt(foundation::Point /*position*/) {
-    return nullptr;
+Widget* Widget::findWidgetAt(foundation::Point position) {
+    COIL_EXPECTS(m_context->isUiThread());
+    return findWidgetAtUnchecked(position);
 }
 
-bool Widget::hitTest(foundation::Point /*position*/) const {
-    return false;
+Widget* Widget::findWidgetAtUnchecked(foundation::Point position) {
+    // Rule 2: nothing outside this widget's bounds can be hit, its subtree included.
+    if (!contains(bounds(), position)) {
+        return nullptr;
+    }
+    // Rule 3: topmost first, the reverse of paint order.
+    for (const std::unique_ptr<Widget>& child : std::views::reverse(m_children)) {
+        if (Widget* const hit = child->findWidgetAtUnchecked(position); hit != nullptr) {
+            return hit;
+        }
+    }
+    // Rule 4.
+    return hitTest(position) ? this : nullptr;
+}
+
+bool Widget::hitTest(foundation::Point position) const {
+    return contains(contentBounds(), position);
 }
 
 } // namespace coil::core
