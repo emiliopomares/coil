@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | Approved |
+| Status | Done |
 | Author | Claude (for Emilio Pomares) |
 | Date | 2026-12-07 |
 | Module(s) | `coil::core` (its test-support library `modules/core/testing/`) |
@@ -238,23 +238,23 @@ Resolved 2026-12-07: all as recommended; ADR-0003 Amendment 1 written (Q2).
   include-cleaner); the stubs are linted in Red so Green starts clean.
 
 ## 11. Definition of Done
-- [ ] Red phase: all new tests shown failing on assertions (output recorded in the Change Log)
-- [ ] Green phase: tests unchanged since the Red commit (`git diff <red> HEAD -- ':(glob)**/tests/**'` empty)
-- [ ] Full test suite passes
-- [ ] `clang-format` and `clang-tidy` clean; no new `NOLINT`
-- [ ] Builds with warnings-as-errors (verified locally on macOS arm64: `dev`, `asan`; no threaded code, so no `tsan` run (§6); the other CI targets run on push)
-- [ ] Sanitizer presets pass
-- [ ] Every AC ticked below with its proving test
-- [ ] Public API documented (Doxygen comments on new public declarations)
+- [x] Red phase: all new tests shown failing on assertions (output recorded in the Change Log)
+- [x] Green phase: tests unchanged since the Red commit (`git diff <red> HEAD -- ':(glob)**/tests/**'` empty)
+- [x] Full test suite passes
+- [x] `clang-format` and `clang-tidy` clean; no new `NOLINT`
+- [x] Builds with warnings-as-errors (verified locally on macOS arm64: `dev`, `asan`; no threaded code, so no `tsan` run (§6); the other CI targets run on push)
+- [x] Sanitizer presets pass
+- [x] Every AC ticked below with its proving test
+- [x] Public API documented (Doxygen comments on new public declarations)
 
 ### AC verification
-- [ ] AC-1 → `RecordingWidget.AC1_LogsEachDelivery`
-- [ ] AC-2 → `RecordingWidget.AC2_DefaultAndPerTypeReplies`
-- [ ] AC-3 → `RecordingWidget.AC3_ActionMayDestroyTheWidget`
-- [ ] AC-4 → `RecordingWidget.AC4_IgnoredTypesAreInvisible`
-- [ ] AC-5 → `RecordingWidget.AC5_EveryIntentHasAName`
-- [ ] AC-6 → `RecordingWidget.AC6_IntentBuilders`
-- [ ] AC-7 → `RecordingWidget.AC7_DeliveryPrintsReadably`
+- [x] AC-1 → `RecordingWidget.AC1_LogsEachDelivery`
+- [x] AC-2 → `RecordingWidget.AC2_DefaultAndPerTypeReplies`
+- [x] AC-3 → `RecordingWidget.AC3_ActionMayDestroyTheWidget`
+- [x] AC-4 → `RecordingWidget.AC4_IgnoredTypesAreInvisible`
+- [x] AC-5 → `RecordingWidget.AC5_EveryIntentHasAName`
+- [x] AC-6 → `RecordingWidget.AC6_IntentBuilders`
+- [x] AC-7 → `RecordingWidget.AC7_DeliveryPrintsReadably`
 
 ## 12. Change Log
 | Date | Change | Approved by |
@@ -262,3 +262,4 @@ Resolved 2026-12-07: all as recommended; ADR-0003 Amendment 1 written (Q2).
 | 2026-12-07 | Spec created (Draft) | |
 | 2026-12-07 | Q1–Q5 resolved as recommended; ADR-0003 Amendment 1; Status → Approved | Emilio Pomares |
 | 2026-12-07 | Red: 7/7 new tests fail on assertions (`dev`: 383 of 390 pass; layering gate passes with `core/testing`). AC-1 to AC-4: empty logs and unhandled results (AC-4 on R's expected log entry); AC-5: empty names; AC-6: builders return `Activate`; AC-7: empty stream. | — |
+| 2026-12-07 | Green: 390 of 390 pass on `dev` and `asan` (no threaded code, no `tsan`, §6); `tools/check.sh` passes; tests unchanged since the Red commit. Close: every AC ticked; Status → Done (reported with Green, CLAUDE.md §1). | — |
