@@ -5,6 +5,7 @@
 #include <coil/core/widget_handle.hpp>
 #include <coil/foundation/assert.hpp>
 #include <coil/foundation/geometry.hpp>
+#include <coil/platform/input_source.hpp>
 
 #include <optional>
 #include <type_traits>
@@ -63,6 +64,13 @@ Reply IntentRouter::route(const Intent& intent) {
         }
     }
     return Reply::unhandled();
+}
+
+WidgetHandle IntentRouter::captor(platform::PointerId pointer) const {
+    // Red stub (SPEC-0042): no capture yet.
+    static_cast<void>(pointer);
+    static_cast<void>(m_captures);
+    return {};
 }
 
 } // namespace coil::core

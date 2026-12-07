@@ -2,13 +2,21 @@
 
 #include <coil/core/intent.hpp>
 #include <coil/core/widget_handle.hpp>
+#include <coil/platform/input_source.hpp>
+
+#include <cstdint>
+#include <utility>
+#include <vector>
 
 namespace coil::core {
 
 class UiContext;
 
-/// A widget's answer to an intent (ADR-0007, SPEC-0041). Spec 3 of EPIC-016 adds pointer capture
-/// requests.
+/// What a reply asks of the pointer that produced its intent (SPEC-0042).
+enum class CaptureRequest : std::uint8_t { None, Capture, Release };
+
+/// A widget's answer to an intent (ADR-0007, SPEC-0041), optionally carrying a pointer capture
+/// request (SPEC-0042).
 class Reply {
 public:
     [[nodiscard]] static constexpr Reply handled() noexcept { return Reply{true}; }
@@ -17,13 +25,30 @@ public:
 
     [[nodiscard]] constexpr bool isHandled() const noexcept { return m_handled; }
 
+    /// This reply, also asking the router to capture the intent's pointer for the widget that
+    /// returns it (SPEC-0042 rule 2). Replaces any earlier request on the reply.
+    [[nodiscard]] constexpr Reply capturePointer() const noexcept {
+        return Reply{m_handled, CaptureRequest::Capture};
+    }
+
+    /// This reply, also asking the router to end the capture of the intent's pointer (SPEC-0042
+    /// rule 4). Replaces any earlier request on the reply.
+    [[nodiscard]] constexpr Reply releasePointer() const noexcept {
+        return Reply{m_handled, CaptureRequest::Release};
+    }
+
+    /// The capture request this reply carries.
+    [[nodiscard]] constexpr CaptureRequest captureRequest() const noexcept { return m_capture; }
+
     friend constexpr bool operator==(Reply, Reply) noexcept = default;
 
 private:
-    explicit constexpr Reply(bool handled) noexcept
-        : m_handled{handled} {}
+    explicit constexpr Reply(bool handled, CaptureRequest capture = CaptureRequest::None) noexcept
+        : m_handled{handled}
+        , m_capture{capture} {}
 
     bool m_handled;
+    CaptureRequest m_capture;
 };
 
 /// An intent on its way through the tree (SPEC-0041).
@@ -61,12 +86,18 @@ public:
     ~IntentRouter() = default;
 
     /// Delivers `intent` and returns the reply that stopped it, or unhandled (SPEC-0041 rules
-    /// 2-7). Precondition: on the UI thread.
+    /// 2-7), honoring pointer capture (SPEC-0042). Precondition: on the UI thread.
     [[nodiscard]] Reply route(const Intent& intent);
+
+    /// The widget that has captured `pointer`, or the null handle (SPEC-0042 rules 2-6). A handle
+    /// whose widget has been destroyed is reported as null. Precondition: on the UI thread.
+    [[nodiscard]] WidgetHandle captor(platform::PointerId pointer) const;
 
 private:
     UiContext* m_context;
     WidgetHandle m_root;
+    /// Each captured pointer and its captor (SPEC-0042).
+    std::vector<std::pair<platform::PointerId, WidgetHandle>> m_captures;
 };
 
 } // namespace coil::core

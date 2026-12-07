@@ -255,3 +255,4 @@ Resolved 2026-12-07: all as recommended.
 |------|--------|-------------|
 | 2026-12-07 | Spec created (Draft) | |
 | 2026-12-07 | Q1–Q6 resolved as recommended; Status → Approved | Emilio Pomares |
+| 2026-12-07 | Red: 7/7 new tests fail on assertions (`dev`: 360 of 367 pass). AC-1 fails on `captor(P1)` (null, expected C) and on the log (`{R, PointerMove}` instead of two moves to C); AC-2 to AC-7 fail on their `captor(P1) == C` control. | — |
