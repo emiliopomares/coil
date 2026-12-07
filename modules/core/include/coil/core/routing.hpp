@@ -86,7 +86,8 @@ public:
     ~IntentRouter() = default;
 
     /// Delivers `intent` and returns the reply that stopped it, or unhandled (SPEC-0041 rules
-    /// 2-7), honoring pointer capture (SPEC-0042). Precondition: on the UI thread.
+    /// 2-7), honoring pointer capture (SPEC-0042) and delivering hover changes
+    /// first (SPEC-0043). Precondition: on the UI thread.
     [[nodiscard]] Reply route(const Intent& intent);
 
     /// The widget that has captured `pointer`, or the null handle (SPEC-0042 rules 2-6). A handle
@@ -103,6 +104,8 @@ private:
     WidgetHandle m_root;
     /// Each captured pointer and its captor (SPEC-0042).
     std::vector<std::pair<platform::PointerId, WidgetHandle>> m_captures;
+    /// Each pointer over the tree and its hover path, deepest first (SPEC-0043).
+    std::vector<std::pair<platform::PointerId, std::vector<WidgetHandle>>> m_hover;
 };
 
 } // namespace coil::core

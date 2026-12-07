@@ -102,6 +102,17 @@ struct Describer {
     std::string operator()(const coil::core::TextInput& intent) const {
         return std::format("TextInput \"{}\"", intent.text);
     }
+
+    // The router generates these (SPEC-0043); the mapper never does, so they are never printed.
+    std::string operator()(const coil::core::PointerEnter& intent) const {
+        return std::format("PointerEnter {} at {}", intent.pointer.value,
+                           pointText(intent.position));
+    }
+
+    std::string operator()(const coil::core::PointerLeave& intent) const {
+        return std::format("PointerLeave {} at {}", intent.pointer.value,
+                           pointText(intent.position));
+    }
 };
 
 /// Fills the window with kBackground at its pixel size and writes the window line (rules 1, 3).

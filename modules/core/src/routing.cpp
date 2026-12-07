@@ -126,6 +126,7 @@ void IntentRouter::updateCapture(platform::PointerId pointer, WidgetHandle recei
 }
 
 WidgetHandle IntentRouter::captor(platform::PointerId pointer) const {
+    static_cast<void>(m_hover); // Red stub (SPEC-0043): no hover yet.
     COIL_EXPECTS(m_context->isUiThread());
     const auto entry = findCapture(m_captures, pointer);
     if (entry == m_captures.end() || m_context->resolve(entry->second) == nullptr) {

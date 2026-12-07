@@ -270,3 +270,4 @@ Resolved 2026-12-07: all as recommended.
 |------|--------|-------------|
 | 2026-12-07 | Spec created (Draft) | |
 | 2026-12-07 | Q1–Q6 resolved as recommended; Status → Approved | Emilio Pomares |
+| 2026-12-07 | Red: 8/8 new tests fail on assertions (`dev`: 367 of 375 pass): every log lacks the expected `PointerEnter` / `PointerLeave` deliveries (AC-5, AC-7 and AC-8 on their controls). | — |
