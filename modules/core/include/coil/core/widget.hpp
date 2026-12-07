@@ -1,7 +1,9 @@
 #pragma once
 
+#include <coil/core/automation.hpp>
 #include <coil/core/widget_handle.hpp>
 #include <coil/foundation/assert.hpp>
+#include <coil/foundation/error.hpp>
 #include <coil/foundation/geometry.hpp>
 #include <coil/layout/box_constraints.hpp>
 #include <coil/layout/layout_element.hpp>
@@ -11,6 +13,9 @@
 #include <concepts>
 #include <cstddef>
 #include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -75,6 +80,14 @@ public:
     /// last layout. Precondition: on the UI thread.
     void paintTree(render::DrawList& target) const;
 
+    /// Sets this widget's own automation id segment (SPEC-0039 rule 3). Fails with InvalidArgument,
+    /// keeping the current one, if `segment` is empty or contains '/' or '#'.
+    [[nodiscard]] Expected<void> setAutomationId(std::string_view segment);
+
+    /// This widget and its subtree as plain data, with ids relative to this widget as the root
+    /// (SPEC-0039 rules 3-5). Precondition: on the UI thread.
+    [[nodiscard]] AutomationNode automationSnapshot() const;
+
 protected:
     /// Registers this widget in `context`. Precondition: called on `context`'s UI thread.
     explicit Widget(UiContext& context);
@@ -89,6 +102,10 @@ protected:
     /// Draws this widget, in root coordinates (DIPs), typically within bounds() or contentBounds().
     /// Its children are drawn afterwards, on top. Default: draws nothing.
     virtual void paint(render::Painter& painter) const;
+
+    /// What this widget is (ADR-0015, SPEC-0039). Default: role Group, everything else empty or
+    /// default. Every widget that shows or does something overrides it.
+    [[nodiscard]] virtual AutomationInfo automationInfo() const;
 
 private:
     /// Non-template part of insertChild. Precondition: `child` is not null.

@@ -1,7 +1,9 @@
+#include <coil/core/automation.hpp>
 #include <coil/core/ui_context.hpp>
 #include <coil/core/widget.hpp>
 #include <coil/core/widget_handle.hpp>
 #include <coil/foundation/assert.hpp>
+#include <coil/foundation/error.hpp>
 #include <coil/foundation/geometry.hpp>
 #include <coil/layout/box_constraints.hpp>
 #include <coil/render/draw_list.hpp>
@@ -11,6 +13,7 @@
 #include <cstddef>
 #include <iterator>
 #include <memory>
+#include <string_view>
 #include <utility>
 
 namespace coil::core {
@@ -117,5 +120,18 @@ void Widget::paintTree(render::DrawList& target) const {
 }
 
 void Widget::paint(render::Painter& /*painter*/) const {}
+
+// Red stubs (SPEC-0039): nothing stored, empty snapshots.
+Expected<void> Widget::setAutomationId(std::string_view /*segment*/) {
+    return {};
+}
+
+AutomationNode Widget::automationSnapshot() const {
+    return AutomationNode{};
+}
+
+AutomationInfo Widget::automationInfo() const {
+    return AutomationInfo{};
+}
 
 } // namespace coil::core

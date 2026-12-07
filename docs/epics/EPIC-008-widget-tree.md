@@ -34,7 +34,7 @@ data (ADR-0015). Routing intents to widgets is [EPIC-016](EPIC-016-widget-input-
 | 4 | [SPEC-0038](../specs/0038-widget-paint-traversal.md): Paint traversal into a `DrawList`, with clipping | Done | 3; EPIC-006 spec 1 |
 | 5 | Hit testing, pointer-intent routing and pointer capture | Moved to EPIC-016 (specs 1–4) | — |
 | 6 | Focus and keyboard-intent routing (`Navigate`) | Moved to EPIC-016 (spec 5) | — |
-| 7 | [SPEC-0039](../specs/0039-automation-nodes-and-snapshot.md): `AutomationNode` per widget and tree snapshot | Approved | 2 |
+| 7 | [SPEC-0039](../specs/0039-automation-nodes-and-snapshot.md): `AutomationNode` per widget and tree snapshot | In Progress | 2 |
 | 8 | Example: hover- and focus-aware panels | Moved to EPIC-016 (spec 6) | — |
 | 9 | Virtual automation sub-elements (parts that aren't widgets, such as a node editor's links); after Milestone 2 | Planned | 7 |
 

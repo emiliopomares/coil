@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | Approved |
+| Status | In Progress |
 | Author | Claude (for Emilio Pomares) |
 | Date | 2026-12-07 |
 | Module(s) | `coil::core` |
@@ -329,3 +329,5 @@ Resolved 2026-12-07: all as recommended. Virtual sub-elements are EPIC-008 spec 
 |------|--------|-------------|
 | 2026-12-07 | Spec created (Draft) | |
 | 2026-12-07 | Spec and Q1–Q7 approved as recommended; implementation plan added | Emilio Pomares |
+| 2026-12-07 | Implementation plan approved | Emilio Pomares |
+| 2026-12-07 | Red: 8 of 8 new tests fail on assertions (full suite 336 of 344 pass). AC-1 to AC-7: ids empty, info default, bounds zero, handle null, no children; AC-5's invalid segments accepted; AC-6 and AC-7 fail on their controls; AC-8 "failed to die" | |
