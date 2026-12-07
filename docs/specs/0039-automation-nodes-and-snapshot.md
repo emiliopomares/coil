@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | In Progress |
+| Status | Done |
 | Author | Claude (for Emilio Pomares) |
 | Date | 2026-12-07 |
 | Module(s) | `coil::core` |
@@ -305,24 +305,24 @@ Resolved 2026-12-07: all as recommended. Virtual sub-elements are EPIC-008 spec 
   tens of levels deep at most.
 
 ## 11. Definition of Done
-- [ ] Red phase: all new tests shown failing on assertions (output recorded in the Change Log)
-- [ ] Green phase: tests unchanged since the Red commit (`git diff <red> HEAD -- ':(glob)**/tests/**'` empty)
-- [ ] Full test suite passes
-- [ ] `clang-format` and `clang-tidy` clean; no new `NOLINT`
-- [ ] Builds with warnings-as-errors (verified locally on macOS arm64: `dev`, `asan`, `tsan`; the other CI targets run on push)
-- [ ] Sanitizer presets pass
-- [ ] Every AC ticked below with its proving test
-- [ ] Public API documented (Doxygen comments on new public declarations)
+- [x] Red phase: all new tests shown failing on assertions (output recorded in the Change Log)
+- [x] Green phase: tests unchanged since the Red commit (`git diff <red> HEAD -- ':(glob)**/tests/**'` empty)
+- [x] Full test suite passes
+- [x] `clang-format` and `clang-tidy` clean; no new `NOLINT`
+- [x] Builds with warnings-as-errors (verified locally on macOS arm64: `dev`, `asan`, `tsan`; the other CI targets run on push)
+- [x] Sanitizer presets pass
+- [x] Every AC ticked below with its proving test
+- [x] Public API documented (Doxygen comments on new public declarations)
 
 ### AC verification
-- [ ] AC-1 → `AutomationSnapshot.AC1_DefaultNode`
-- [ ] AC-2 → `AutomationSnapshot.AC2_WidgetDescribesItself`
-- [ ] AC-3 → `AutomationSnapshot.AC3_ExplicitIdsFormAPath`
-- [ ] AC-4 → `AutomationSnapshot.AC4_DerivedSegments`
-- [ ] AC-5 → `AutomationSnapshot.AC5_IdsAreUniqueAndValidated`
-- [ ] AC-6 → `AutomationSnapshot.AC6_IdsSurviveLayoutAndSnapshotsAreValues`
-- [ ] AC-7 → `AutomationSnapshot.AC7_SensitiveValueIsHidden`
-- [ ] AC-8 → `AutomationSnapshotDeathTest.AC8_OffThreadSnapshotDies`
+- [x] AC-1 → `AutomationSnapshot.AC1_DefaultNode`
+- [x] AC-2 → `AutomationSnapshot.AC2_WidgetDescribesItself`
+- [x] AC-3 → `AutomationSnapshot.AC3_ExplicitIdsFormAPath`
+- [x] AC-4 → `AutomationSnapshot.AC4_DerivedSegments`
+- [x] AC-5 → `AutomationSnapshot.AC5_IdsAreUniqueAndValidated`
+- [x] AC-6 → `AutomationSnapshot.AC6_IdsSurviveLayoutAndSnapshotsAreValues`
+- [x] AC-7 → `AutomationSnapshot.AC7_SensitiveValueIsHidden`
+- [x] AC-8 → `AutomationSnapshotDeathTest.AC8_OffThreadSnapshotDies`
 
 ## 12. Change Log
 | Date | Change | Approved by |
@@ -331,3 +331,5 @@ Resolved 2026-12-07: all as recommended. Virtual sub-elements are EPIC-008 spec 
 | 2026-12-07 | Spec and Q1–Q7 approved as recommended; implementation plan added | Emilio Pomares |
 | 2026-12-07 | Implementation plan approved | Emilio Pomares |
 | 2026-12-07 | Red: 8 of 8 new tests fail on assertions (full suite 336 of 344 pass). AC-1 to AC-7: ids empty, info default, bounds zero, handle null, no children; AC-5's invalid segments accepted; AC-6 and AC-7 fail on their controls; AC-8 "failed to die" | |
+| 2026-12-07 | Green (`0e7a26e`): 344 of 344 tests pass on `dev`, `asan` and `tsan`; `tools/check.sh` passes; tests unchanged since Red (`06cd16c`). Each widget computes its own segment, so `automationInfo()` is called once per widget (§7) | |
+| 2026-12-07 | Done | |
