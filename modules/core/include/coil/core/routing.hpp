@@ -94,6 +94,11 @@ public:
     [[nodiscard]] WidgetHandle captor(platform::PointerId pointer) const;
 
 private:
+    /// Applies the capture request of the reply that stopped an intent of `pointer` at `receiver`
+    /// (SPEC-0042 rules 2, 4, 5).
+    void updateCapture(platform::PointerId pointer, WidgetHandle receiver, CaptureRequest request,
+                       bool pointerUp);
+
     UiContext* m_context;
     WidgetHandle m_root;
     /// Each captured pointer and its captor (SPEC-0042).
