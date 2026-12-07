@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | Approved |
+| Status | Done |
 | Author | Claude (for Emilio Pomares) |
 | Date | 2026-12-07 |
 | Module(s) | `coil::core` |
@@ -232,28 +232,29 @@ Resolved 2026-12-07: all as recommended.
   destroyed captor (the common case) is handled by rule 6.
 
 ## 11. Definition of Done
-- [ ] Red phase: all new tests shown failing on assertions (output recorded in the Change Log)
-- [ ] Green phase: tests unchanged since the Red commit (`git diff <red> HEAD -- ':(glob)**/tests/**'` empty)
-- [ ] Full test suite passes
-- [ ] `clang-format` and `clang-tidy` clean; no new `NOLINT`
-- [ ] Builds with warnings-as-errors (verified locally on macOS arm64: `dev`, `asan`, `tsan`; the other CI targets run on push)
-- [ ] Sanitizer presets pass
-- [ ] Every AC ticked below with its proving test
-- [ ] Public API documented (Doxygen comments on new public declarations)
+- [x] Red phase: all new tests shown failing on assertions (output recorded in the Change Log)
+- [x] Green phase: tests unchanged since the Red commit (`git diff <red> HEAD -- ':(glob)**/tests/**'` empty)
+- [x] Full test suite passes
+- [x] `clang-format` and `clang-tidy` clean; no new `NOLINT`
+- [x] Builds with warnings-as-errors (verified locally on macOS arm64: `dev`, `asan`, `tsan`; the other CI targets run on push)
+- [x] Sanitizer presets pass
+- [x] Every AC ticked below with its proving test
+- [x] Public API documented (Doxygen comments on new public declarations)
 
 ### AC verification
-- [ ] AC-1 → `PointerCapture.AC1_CaptorReceivesMovesAnywhere`
-- [ ] AC-2 → `PointerCapture.AC2_CapturedIntentsBubbleFromCaptor`
-- [ ] AC-3 → `PointerCapture.AC3_PointerUpEndsCapture`
-- [ ] AC-4 → `PointerCapture.AC4_ReleasePointerEndsCapture`
-- [ ] AC-5 → `PointerCapture.AC5_DestroyedCaptorEndsCapture`
-- [ ] AC-6 → `PointerCapture.AC6_OtherPointersAndScrollAreNotCaptured`
-- [ ] AC-7 → `PointerCapture.AC7_IgnoredCaptureRequests`
+- [x] AC-1 → `PointerCapture.AC1_CaptorReceivesMovesAnywhere`
+- [x] AC-2 → `PointerCapture.AC2_CapturedIntentsBubbleFromCaptor`
+- [x] AC-3 → `PointerCapture.AC3_PointerUpEndsCapture`
+- [x] AC-4 → `PointerCapture.AC4_ReleasePointerEndsCapture`
+- [x] AC-5 → `PointerCapture.AC5_DestroyedCaptorEndsCapture`
+- [x] AC-6 → `PointerCapture.AC6_OtherPointersAndScrollAreNotCaptured`
+- [x] AC-7 → `PointerCapture.AC7_IgnoredCaptureRequests`
 
 ## 12. Change Log
 | Date | Change | Approved by |
 |------|--------|-------------|
 | 2026-12-07 | Spec created (Draft) | |
 | 2026-12-07 | Q1–Q6 resolved as recommended; Status → Approved | Emilio Pomares |
-| 2026-12-07 | Green: 367 of 367 pass on `dev`, `asan` and `tsan`; `tools/check.sh` passes; tests unchanged since the Red commit. Refactor: the capture lookup is one `findCapture` helper; an unhandled `PointerUp` ends capture through the same `updateCapture` path (tested by `pointer.has_value()`, which also satisfies `bugprone-unchecked-optional-access`). | — |
 | 2026-12-07 | Red: 7/7 new tests fail on assertions (`dev`: 360 of 367 pass). AC-1 fails on `captor(P1)` (null, expected C) and on the log (`{R, PointerMove}` instead of two moves to C); AC-2 to AC-7 fail on their `captor(P1) == C` control. | — |
+| 2026-12-07 | Green: 367 of 367 pass on `dev`, `asan` and `tsan`; `tools/check.sh` passes; tests unchanged since the Red commit. Refactor: the capture lookup is one `findCapture` helper; an unhandled `PointerUp` ends capture through the same `updateCapture` path (tested by `pointer.has_value()`, which also satisfies `bugprone-unchecked-optional-access`). | — |
+| 2026-12-07 | Close: every AC ticked with its test; Status → Done | — |
