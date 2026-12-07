@@ -180,4 +180,13 @@ AutomationNode Widget::snapshotAs(std::string_view parentId, std::size_t index,
     return node;
 }
 
+// Red stubs (SPEC-0040): nothing is ever hit.
+Widget* Widget::findWidgetAt(foundation::Point /*position*/) {
+    return nullptr;
+}
+
+bool Widget::hitTest(foundation::Point /*position*/) const {
+    return false;
+}
+
 } // namespace coil::core

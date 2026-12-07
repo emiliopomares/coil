@@ -88,6 +88,11 @@ public:
     /// (SPEC-0039 rules 3-5). Precondition: on the UI thread.
     [[nodiscard]] AutomationNode automationSnapshot() const;
 
+    /// The topmost widget under `position` (root coordinates, DIPs) in this subtree, or nullptr
+    /// (SPEC-0040). Uses the bounds from the last layout. The pointer is valid only for the current
+    /// call (ADR-0005). Precondition: on the UI thread.
+    [[nodiscard]] Widget* findWidgetAt(foundation::Point position);
+
 protected:
     /// Registers this widget in `context`. Precondition: called on `context`'s UI thread.
     explicit Widget(UiContext& context);
@@ -106,6 +111,12 @@ protected:
     /// What this widget is (ADR-0015, SPEC-0039). Default: role Group, everything else empty or
     /// default. Every widget that shows or does something overrides it.
     [[nodiscard]] virtual AutomationInfo automationInfo() const;
+
+    /// Whether `position`, which is inside bounds(), is part of this widget's hit shape
+    /// (SPEC-0040). Default: whether it is inside contentBounds(). Override for non-rectangular
+    /// widgets, or return false to let points through to whatever is behind (children are still
+    /// tested first).
+    [[nodiscard]] virtual bool hitTest(foundation::Point position) const;
 
 private:
     /// Non-template part of insertChild. Precondition: `child` is not null.

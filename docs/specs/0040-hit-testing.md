@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | Approved |
+| Status | In Progress |
 | Author | Claude (for Emilio Pomares) |
 | Date | 2026-12-07 |
 | Module(s) | `coil::core` |
@@ -235,3 +235,5 @@ Resolved 2026-12-07: all as recommended.
 |------|--------|-------------|
 | 2026-12-07 | Spec created (Draft) | |
 | 2026-12-07 | Spec and Q1–Q6 approved as recommended; implementation plan added | Emilio Pomares |
+| 2026-12-07 | Implementation plan approved | Emilio Pomares |
+| 2026-12-07 | Red: 8 of 8 new tests fail on assertions (full suite 344 of 352 pass). AC-1 to AC-7: every expected hit is `nullptr` (AC-7 on its control); AC-8 "failed to die" | |
