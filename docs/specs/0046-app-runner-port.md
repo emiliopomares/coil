@@ -243,3 +243,4 @@ Resolved 2026-12-07: all as recommended.
 |------|--------|-------------|
 | 2026-12-07 | Spec created (Draft) | |
 | 2026-12-07 | Q1–Q5 resolved as recommended; EPIC-003 table corrected to `coil::platform`; EPIC-003 spec 5 added; Status → Approved | Emilio Pomares |
+| 2026-12-08 | Red: 6/6 new tests fail on assertions (`dev`: 390 of 396 pass): AC-1 to AC-5 see no iterations (AC-5 also no returned error); AC-6 "failed to die". | — |
