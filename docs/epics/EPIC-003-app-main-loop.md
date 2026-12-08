@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | Approved |
+| Status | In Progress |
 | Date | 2026-11-01 |
 | Origin | Pacing discussion for `hello_window` (EPIC-002): "this combination of B, D and E is the right way to go" |
 
@@ -27,7 +27,7 @@ application) owns the loop.
 ## Specs (in dependency order)
 | # | Spec | Status | Depends on |
 |---|------|--------|------------|
-| 1 | [SPEC-0046](../specs/0046-app-runner-port.md): App runner port: own-loop vs callback-driven (`coil::platform`; SPEC-0046 Q1) | Approved | EPIC-002 (`waitEvents`, `Clock`) |
+| 1 | [SPEC-0046](../specs/0046-app-runner-port.md): App runner port: own-loop vs callback-driven (`coil::platform`; SPEC-0046 Q1) | Done | EPIC-002 (`waitEvents`, `Clock`) |
 | 2 | [SPEC-0047](../specs/0047-frame-scheduler.md): Frame scheduler: idle-wait vs continuous mode, frame requests | Approved | 1 |
 | 3 | SDL3 main-callbacks runner adapter | Planned | 1 |
 | 4 | VSync-paced continuous mode | Planned | 2; first render backend |
