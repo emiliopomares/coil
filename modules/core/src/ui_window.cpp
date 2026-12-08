@@ -1,4 +1,5 @@
 #include <coil/core/input_mapper.hpp>
+#include <coil/core/intent.hpp>
 #include <coil/core/routing.hpp>
 #include <coil/core/ui_context.hpp>
 #include <coil/core/ui_window.hpp>
@@ -113,10 +114,17 @@ void UiWindow::handleWindowEvent(const platform::WindowEvent& event) {
     }
 }
 
-// Red stub (SPEC-0049): routes nothing.
 void UiWindow::handleInput(const platform::RawInputEvent& event) {
-    static_cast<void>(event);
-    static_cast<void>(m_mapper);
+    COIL_EXPECTS(m_context->isUiThread());
+    const platform::WindowId target = std::visit([](const auto& raw) { return raw.window; }, event);
+    if (target != m_window) {
+        return; // SPEC-0049 rule 1
+    }
+    for (const Intent& intent : m_mapper.map(event)) {
+        // Rule 2 (Q3): replies are not reported; the router's state is observable via router().
+        const Reply reply = m_router.route(intent);
+        static_cast<void>(reply);
+    }
 }
 
 InputMapper& UiWindow::inputMapper() noexcept {

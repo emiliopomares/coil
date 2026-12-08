@@ -34,7 +34,7 @@ presents only when something changed. Examples and applications stop wiring this
 | # | Spec | Status | Depends on |
 |---|------|--------|------------|
 | 1 | [SPEC-0048](../specs/0048-ui-window.md): `UiWindow`: bind window, render target and root widget; layout and repaint on resize and scale | Done | EPIC-008 spec 4; EPIC-006 spec 5 |
-| 2 | [SPEC-0049](../specs/0049-ui-window-input.md): Input pipeline: the window's raw input → intent mapping → routing into the tree | Approved | 1; EPIC-007 spec 3; EPIC-016 specs 2–5 |
+| 2 | [SPEC-0049](../specs/0049-ui-window-input.md): Input pipeline: the window's raw input → intent mapping → routing into the tree | Done | 1; EPIC-007 spec 3; EPIC-016 specs 2–5 |
 | 3 | [SPEC-0050](../specs/0050-widget-invalidation.md): Invalidation: widgets request repaints; frames are scheduled, coalesced and skipped when idle | Approved | 1; EPIC-003 spec 2 |
 
 ## Notes
