@@ -47,11 +47,9 @@ Expected<void> OwnLoopRunner::run(AppDelegate& delegate) {
         }
         const std::optional<Clock::Duration> wait = result->wait;
         if (!wait.has_value()) {
-            // Rule 3: wait in slices until something arrives.
+            // Rule 3 (Amendment 1): one wait; every wake-up, even an empty one, runs an iteration,
+            // since input can arrive without window events.
             events = m_windows->waitEvents(kIdleWait);
-            while (events.empty()) {
-                events = m_windows->waitEvents(kIdleWait);
-            }
         } else if (*wait <= Clock::Duration::zero()) {
             events = m_windows->pollEvents(); // Rule 4.
         } else {

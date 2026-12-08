@@ -67,8 +67,9 @@ public:
     /// after each pixel-size change. Fails with NotFound for an unknown window.
     [[nodiscard]] Expected<Image> framebuffer(WindowId id) const;
 
-    /// Test control: runs each time waitEvents would block (no pending events, timeout > 0), before
-    /// time advances. If it queues events, waitEvents returns them without advancing time.
+    /// Test control: runs each time waitEvents would block (no pending events or input, timeout >
+    /// 0), before time advances. If it queues events or injects input, waitEvents returns (the
+    /// events, if any) without advancing time (SPEC-0046 fake rule F1).
     void setWaitHook(std::function<void()> hook);
 
     /// The clock that waits advance.

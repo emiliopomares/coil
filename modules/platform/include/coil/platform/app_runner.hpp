@@ -62,7 +62,8 @@ protected:
 /// Runs its own blocking loop on WindowSystem::waitEvents (SPEC-0046 rules 1-6).
 class OwnLoopRunner final : public AppRunner {
 public:
-    /// The longest single wait when an iteration asks to wait for events (rule 3).
+    /// The wait when an iteration asks to wait for events; the next iteration runs when it ends,
+    /// with or without events (rule 3, Amendment 1).
     static constexpr Clock::Duration kIdleWait = std::chrono::seconds{60};
 
     /// `windows` must outlive the runner.

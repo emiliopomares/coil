@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | Approved (Amendment 1, reopened 2026-12-08) |
+| Status | Done |
 | Author | Claude (for Emilio Pomares) |
 | Date | 2026-12-07 |
 | Module(s) | `coil::platform` |
@@ -284,12 +284,12 @@ Red run of the full suite confirms both.
 ### AC verification
 - [x] AC-1 → `OwnLoopRunner.AC1_FirstIterationDoesNotWait`
 - [x] AC-2 → `OwnLoopRunner.AC2_TimedWaitThenIterate`
-- [ ] AC-3 → `OwnLoopRunner.AC3_EveryIdleWakeIterates`
+- [x] AC-3 → `OwnLoopRunner.AC3_EveryIdleWakeIterates`
 - [x] AC-4 → `OwnLoopRunner.AC4_ZeroWaitPolls`
 - [x] AC-5 → `OwnLoopRunner.AC5_QuitAndErrorEndTheLoop`
 - [x] AC-6 → `OwnLoopRunnerDeathTest.AC6_NestedRunDies`
-- [ ] AC-7 → `OwnLoopRunner.AC7_InputWakesTheIdleLoop`
-- [ ] AC-8 → `FakeWindowSystem.AM1_PendingInputEndsTheWait`
+- [x] AC-7 → `OwnLoopRunner.AC7_InputWakesTheIdleLoop`
+- [x] AC-8 → `FakeWindowSystem.AM1_PendingInputEndsTheWait`
 
 ## 12. Change Log
 | Date | Change | Approved by |
@@ -299,3 +299,5 @@ Red run of the full suite confirms both.
 | 2026-12-08 | Red: 6/6 new tests fail on assertions (`dev`: 390 of 396 pass): AC-1 to AC-5 see no iterations (AC-5 also no returned error); AC-6 "failed to die". | — |
 | 2026-12-08 | Green: 396 of 396 pass on `dev` and `asan` (single-threaded, no `tsan`, §6); `tools/check.sh` passes; tests unchanged since the Red commit. Refactor: the idle wait is a `while` loop (`cppcoreguidelines-avoid-do-while`). Close: every AC ticked; Status → Done. | — |
 | 2026-12-08 | Amendment 1: every idle wake-up runs an iteration (rule 3); fake rule F1, pending input ends a wait; AC-3 rewritten, AC-7 and AC-8 added; Status → Approved (reopened) | Emilio Pomares |
+| 2026-12-08 | Amendment 1 Red: 3/3 new tests fail on assertions (`dev`: 416 of 419 pass): AC-3 and AC-7 iterate at 4 × `kIdleWait` with the safety event; AC-8's clock advances and its hook runs with input pending. Deviation from §10.4 (test authoring, before the Red commit): the safety stop is a close request on every wait from the 5th on, not a resize on the 5th, since a lone stop or a repeated same-size resize left the old runner waiting forever. | — |
+| 2026-12-08 | Amendment 1 Green: 419 of 419 pass on `dev` and `asan` (single-threaded, no `tsan`); `tools/check.sh` passes; tests unchanged since the Red commit. Close: AC-3, AC-7, AC-8 ticked; Status → Done. | — |
