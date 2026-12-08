@@ -129,7 +129,27 @@ nothing is due. AC-5 uses the SPEC-0048 fixture with an `OwnLoopRunner`.
 ---
 
 ## 10. Implementation Plan
-*Filled in after the spec is approved.*
+**Files**
+- `modules/core/include/coil/core/widget.hpp`, `src/widget.cpp`: `invalidate()`
+  (`COIL_EXPECTS` the UI thread; `requestFrame()` on `context().frameScheduler()` if set), called
+  at the end of `insertOwned` (so `addChild`/`insertChild`), `removeChild` and `takeChild`.
+- New `modules/core/tests/invalidation_test.cpp`: AC-1–4 on a `UiContext` + `FrameScheduler` +
+  `FakeClock`; AC-5 with `FakeWindowSystem`, `CaptureBackend` (SPEC-0048), `OwnLoopRunner`, a
+  `Toggle` test widget and an `AppDelegate` loop body written in the test.
+
+**Notes**
+- The widget destructor tears down its children directly, not through `removeChild`, so destroying
+  a tree doesn't invalidate (and doesn't touch a scheduler that may already be gone).
+- AC-5's loop body: on `CloseRequested`, quit; pass every window event to
+  `UiWindow::handleWindowEvent`; pass every `pollInput()` event to `handleInput`; if `frameDue()`,
+  `renderFrame()`; return `waitBudget()`. The wait hook injects the press on its first call and
+  requests the close on a later one, with a cap that ends a broken loop.
+
+**Red**: `invalidate()` is an empty stub and the tree functions don't call it. Expected failures:
+AC-1, AC-3, AC-4 on assertions; AC-2 on its control; AC-5 because only the first frame renders.
+
+**Risks**: existing tree tests use contexts without a scheduler, so they're unaffected; the Red
+run of the full suite confirms it.
 
 ## 11. Definition of Done
 - [ ] Red phase: all new tests shown failing on assertions (output recorded in the Change Log)
@@ -153,3 +173,4 @@ nothing is due. AC-5 uses the SPEC-0048 fixture with an `OwnLoopRunner`.
 |------|--------|-------------|
 | 2026-12-08 | Spec created (Draft) | |
 | 2026-12-08 | Approved, all Open Questions resolved as recommended | Emilio Pomares |
+| 2026-12-08 | Implementation Plan approved | Emilio Pomares |

@@ -184,7 +184,42 @@ window is 200 × 100 at scale 1 unless stated; the root is a `RecordingWidget`.
 ---
 
 ## 10. Implementation Plan
-*Filled in after the spec is approved.*
+**Files**
+- `modules/core/include/coil/core/ui_context.hpp`, `src/ui_context.cpp`: forward-declare
+  `platform::FrameScheduler`; add `m_frameScheduler` (nullptr) with `setFrameScheduler` (checks the
+  UI thread) and `frameScheduler()`.
+- New `modules/core/include/coil/core/ui_window.hpp`, `src/ui_window.cpp`; `ui_window.cpp` added to
+  core's `SOURCES`.
+- New `modules/core/tests/capture_backend.hpp` (test-only): `CaptureBackend`, a `RenderBackend`
+  that delegates to a `RecordingRenderBackend`, records every created target id, and returns from
+  `capture` an opaque red image of the target's pixel size, or a pending `AsyncResult` (from
+  `makeAsync`, promise kept) after `setCapturesPending(true)`. SPEC-0049 and SPEC-0050 reuse it.
+- New `modules/core/tests/ui_window_test.cpp`; core's test target adds `coil::render_testing` and
+  `coil::platform_testing` to `DEPENDS`.
+
+**`UiWindow` design**
+- Constructed only by `create`, through a private passkey constructor so `std::make_unique` works
+  without a naked `new`. Members: `UiContext*`, `WindowSystem*`, `RenderBackend*`, `WindowId`,
+  `RenderTargetId`, the target's current `RenderTargetDesc`, `std::unique_ptr<Widget> m_root`.
+- A free helper `currentDesc(windows, id) -> Expected<RenderTargetDesc>` (size as DIPs, display
+  scale), used by `create` and `renderFrame`.
+- `create`: `COIL_EXPECTS` the UI thread, `root` not null and in `context`, and a scheduler set;
+  query the desc → `createTarget` → construct → `requestFrame()`.
+- `renderFrame`, split into private helpers to stay under the complexity limit: `syncTarget()`
+  (query, then `resizeTarget` only if the desc changed), `drawFrame()` (`layoutRoot(root, size)`,
+  `paintTree` into a fresh `DrawList`, `submit`, `present`), `showCapture()` (`capture`; if not
+  `isReady()`, cancel it and return `Unavailable`; otherwise `take()` and `presentImage`); then
+  `frameRendered()`. Each step returns its error at once (rule 4).
+- Destructor: `destroyTarget`, whose error is discarded as rule 6 and §4.1 specify (a destructor
+  can't report it), then `m_root.reset()`.
+
+**Red**: stubs: `create` builds the window without creating a target or requesting a frame;
+`handleWindowEvent` does nothing; `renderFrame` returns `Unavailable` without a thread check; the
+destructor only resets the root. Expected failures: AC-1–5 and AC-7 on assertions; AC-6 on its
+control (a first frame must render with ready captures before captures are made pending); AC-8
+because the stub doesn't die. The `UiContext` scheduler accessors are written in full (plumbing).
+
+**Risks**: none for existing behaviour (new API only).
 
 ## 11. Definition of Done
 - [ ] Red phase: all new tests shown failing on assertions (output recorded in the Change Log)
@@ -211,3 +246,4 @@ window is 200 × 100 at scale 1 unless stated; the root is a `RecordingWidget`.
 |------|--------|-------------|
 | 2026-12-08 | Spec created (Draft) | |
 | 2026-12-08 | Approved, all Open Questions resolved as recommended | Emilio Pomares |
+| 2026-12-08 | Implementation Plan approved | Emilio Pomares |

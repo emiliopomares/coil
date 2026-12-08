@@ -130,7 +130,25 @@ and B at the top-left 20 × 20 (focusable); hover intents are ignored by the rec
 ---
 
 ## 10. Implementation Plan
-*Filled in after the spec is approved.*
+**Files**
+- `modules/core/include/coil/core/ui_window.hpp`, `src/ui_window.cpp`: members
+  `InputMapper m_mapper` (default bindings) and `IntentRouter m_router`, built in the constructor
+  after `m_root` (`IntentRouter{context, m_root->handle()}`; it is neither copyable nor movable,
+  which `UiWindow` already isn't).
+- New `modules/core/tests/ui_window_input_test.cpp`, using `capture_backend.hpp` from SPEC-0048.
+
+**Design**
+- `handleInput`: `COIL_EXPECTS` the UI thread; read the event's window with `std::visit` (every
+  `RawInputEvent` alternative has a `window` field); return if it isn't this window; otherwise
+  route each intent of `m_mapper.map(event)` in order. `route`'s `Reply` is discarded on purpose
+  (rule 2, Q3), with a comment saying so.
+- `inputMapper()` and `router()` return the members.
+
+**Red**: `handleInput` is a stub that does nothing; `inputMapper()`/`router()` are written in full
+(plumbing). Expected failures: AC-1–4 on assertions; AC-5 on its control (the same press for this
+window must log); AC-6 on its control (with the default bindings, Tab must move focus).
+
+**Risks**: none for existing behaviour (new API only).
 
 ## 11. Definition of Done
 - [ ] Red phase: all new tests shown failing on assertions (output recorded in the Change Log)
@@ -155,3 +173,4 @@ and B at the top-left 20 × 20 (focusable); hover intents are ignored by the rec
 |------|--------|-------------|
 | 2026-12-08 | Spec created (Draft) | |
 | 2026-12-08 | Approved, all Open Questions resolved as recommended | Emilio Pomares |
+| 2026-12-08 | Implementation Plan approved | Emilio Pomares |
