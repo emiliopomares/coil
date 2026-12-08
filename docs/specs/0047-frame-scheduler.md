@@ -235,3 +235,4 @@ Resolved 2026-12-07: all as recommended.
 |------|--------|-------------|
 | 2026-12-07 | Spec created (Draft) | |
 | 2026-12-07 | Q1–Q4 resolved as recommended; Status → Approved | Emilio Pomares |
+| 2026-12-08 | Red: 7/7 new tests fail on assertions (`dev`: 396 of 403 pass): AC-1 on its control; AC-2 to AC-5 never due / never continuous / no budget; AC-6 renders no frame (its wait-hook cap ends the loop); AC-7 "failed to die" twice. | — |
