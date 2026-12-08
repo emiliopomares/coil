@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | Done |
+| Status | Approved (Amendment 1, reopened 2026-12-08) |
 | Author | Claude (for Emilio Pomares) |
 | Date | 2026-12-07 |
 | Module(s) | `coil::platform` |
@@ -97,8 +97,10 @@ public:
    waiting.
 2. After an iteration whose `wait` is a positive duration *d*, the runner calls `waitEvents(d)` and
    runs the next iteration with what it returns, even if that is no events (the wait elapsed).
-3. After an iteration whose `wait` is empty, the runner waits for events in slices of `kIdleWait`
-   (`waitEvents(kIdleWait)`), running no iteration until a wait returns at least one event.
+3. After an iteration whose `wait` is empty, the runner calls `waitEvents(kIdleWait)` and runs the
+   next iteration with what it returns, even if that is no events: any wake-up (a window event,
+   pending input, or the slice elapsing) reaches the delegate, which polls input itself
+   (Amendment 1).
 4. After an iteration whose `wait` is zero or negative, the runner takes pending events with
    `pollEvents` and runs the next iteration without waiting.
 5. An iteration with `quit` set is the last: `run` returns success without waiting again. An
@@ -110,7 +112,7 @@ public:
 |-----------|--------|
 | Delegate returns an error | `run` returns it (rule 5) |
 | `quit` together with a `wait` | `quit` wins; no wait (rule 5) |
-| `waitEvents` returns early with no events while idle | The runner keeps waiting (rule 3) |
+| `waitEvents` returns early with no events while idle (e.g. input arrived) | The next iteration runs at once (rule 3) |
 | Nested `run` on the same runner | Precondition violation (rule 6) |
 
 ### 4.4 Threading and lifetime
@@ -133,9 +135,9 @@ and returns a scripted sequence of results.
 - **AC-2** — Given the first iteration returns `wait = 16 ms` and the second `quit`, with no events,
   then the second iteration runs at t = 16 ms with no events; and if the wait hook queues a resize
   during that wait, the second iteration runs at t = 0 with the resize (rule 2).
-- **AC-3** — Given the first iteration returns `wait = nothing` and the wait hook queues a resize on
-  its third call, then the second iteration sees the resize at t = 2 × `kIdleWait`, and no iteration
-  ran in between (rule 3).
+- **AC-3** — Given every iteration returns `wait = nothing` until the third, which quits, and the
+  wait hook queues nothing, then the iterations run at t = 0, `kIdleWait` and 2 × `kIdleWait`, each
+  after the first with no events (rule 3, Amendment 1).
 - **AC-4** — Given the first iteration returns `wait = 0` and the second `wait = −5 ms`, then three
   iterations run at t = 0 and the hook never runs (rule 4).
 - **AC-5** — Given the second iteration returns `quit` with `wait = 16 ms`, then `run` succeeds after
@@ -143,19 +145,27 @@ and returns a scripted sequence of results.
   `Unavailable` error, `run` returns that error after one iteration (rule 5).
 - **AC-6** — A delegate that calls `run` on the same runner from its iteration dies with
   "precondition failed" (rule 6).
+- **AC-7** — Given the first iteration returns `wait = nothing` and the wait hook injects a raw
+  pointer move, then the second iteration runs at t = 0 with no window events, and the move is
+  pending in `pollInput()` when it runs (rule 3, fake rule F1; Amendment 1).
+- **AC-8** — `FakeWindowSystem`: given input is pending, `waitEvents(100 ms)` returns no events at
+  once, without advancing the clock or calling the wait hook; given the wait hook injects input,
+  likewise without advancing the clock (fake rule F1; Amendment 1).
 
 ## 6. Test Plan
 | AC | Test name | Type | Fakes/adapters used | Notes |
 |----|-----------|------|---------------------|-------|
 | AC-1 | `OwnLoopRunner.AC1_FirstIterationDoesNotWait` | unit | FakeWindowSystem, FakeClock | |
 | AC-2 | `OwnLoopRunner.AC2_TimedWaitThenIterate` | unit | FakeWindowSystem, FakeClock | |
-| AC-3 | `OwnLoopRunner.AC3_IdleWaitsUntilAnEvent` | unit | FakeWindowSystem, FakeClock | |
+| AC-3 | `OwnLoopRunner.AC3_EveryIdleWakeIterates` | unit | FakeWindowSystem, FakeClock | Amendment 1 (replaces `AC3_IdleWaitsUntilAnEvent`) |
 | AC-4 | `OwnLoopRunner.AC4_ZeroWaitPolls` | unit | FakeWindowSystem, FakeClock | |
 | AC-5 | `OwnLoopRunner.AC5_QuitAndErrorEndTheLoop` | unit | FakeWindowSystem, FakeClock | |
 | AC-6 | `OwnLoopRunnerDeathTest.AC6_NestedRunDies` | unit | FakeWindowSystem | death test |
+| AC-7 | `OwnLoopRunner.AC7_InputWakesTheIdleLoop` | unit | FakeWindowSystem, FakeClock | Amendment 1 |
+| AC-8 | `FakeWindowSystem.AM1_PendingInputEndsTheWait` | unit | FakeWindowSystem, FakeClock | Amendment 1 |
 
 ## 7. Non-Functional Requirements
-- Idle costs one wake-up per `kIdleWait` (a minute): effectively 0 % CPU.
+- Idle costs one wake-up, and one delegate iteration, per `kIdleWait` (a minute): effectively 0 % CPU.
 
 ## 8. Architectural Impact
 - Modules: `platform` only (`app_runner.hpp`, `app_runner.cpp`, `own_loop_runner.cpp`, tests).
@@ -185,6 +195,25 @@ Resolved 2026-12-07: all as recommended.
   synchronous, so it isn't needed yet. *Recommended:* add EPIC-003 **spec 5, "Wake the loop from
   other threads"** (a `WindowSystem` wake call, used by a thread-safe `UiDispatcher`), planned after
   spec 2 (adding a spec needs your approval).
+
+### Amendment 1 (2026-12-08): every idle wake-up reaches the delegate
+**Why.** Found while preparing SPEC-0050: under the original rule 3, an idle application never
+reacted to input. `waitEvents` returns window events only; input is polled separately
+(`InputSource`). The SDL3 backend's `waitEvents` returns early, with no window events, when input
+is pending (SPEC-0026 rule 7), and the runner went back to waiting without running the delegate,
+which is the only code that polls input. The input stayed pending, so every later wait returned at
+once: a busy loop that never handled the click. `FakeWindowSystem` hid this: its `waitEvents`
+ignored pending input.
+
+**Changes.**
+- Rule 3 (above): after an idle iteration, the runner waits one `kIdleWait` slice and always runs
+  the next iteration with whatever it returned. Rejected alternative: give the runner the
+  `InputSource` so it can check for pending input, which couples it to input and needs a new
+  "peek" on the port.
+- **Fake rule F1** (`FakeWindowSystem::waitEvents`, matching the SDL3 backend and SPEC-0026 rule 7):
+  pending input ends a wait with no window events, without advancing the clock; input queued by
+  the wait hook does too.
+- AC-3 is rewritten; AC-7 and AC-8 are new. The other ACs and their tests are unchanged.
 
 ---
 
@@ -220,6 +249,28 @@ Resolved 2026-12-07: all as recommended.
   out, and the fake's waits always return (they advance the clock).
 - **`m_running` must be reset on every exit path** (error, quit): a scope guard in `run`.
 
+### 10.4 Amendment 1 plan
+1. **Red** (commit `test(0046): …`). The current code is the "stub": no production change.
+   - `own_loop_runner_test.cpp`: `AC3_IdleWaitsUntilAnEvent` is replaced by
+     `AC3_EveryIdleWakeIterates`; `AC7_InputWakesTheIdleLoop` is added, with a delegate that
+     records, on each call, whether `pollInput()` has the move. Both wait hooks queue a resize on
+     their 5th call as a safety stop, so the old runner, which ignores empty wakes, ends instead
+     of looping forever, and fails on assertions.
+   - `fake_window_system_test.cpp`: `AM1_PendingInputEndsTheWait` (AC-8).
+   - **Expected Red:** AC-3 and AC-7 fail on assertions (the second iteration comes at
+     5 × `kIdleWait` with the safety resize); AC-8 fails on the clock check. Every other test
+     passes (full suite run).
+2. **Green:**
+   - `own_loop_runner.cpp`: the idle branch becomes a single `waitEvents(kIdleWait)`.
+   - `fake_window_system.cpp`: `waitEvents` returns at once, without advancing the clock, when
+     input is pending before the hook runs or after it.
+   - Doc comments: `OwnLoopRunner::kIdleWait` and the fake's `waitEvents`/`setWaitHook`.
+3. **Refactor/Close:** `tools/check.sh`, `asan`; Status → Done; EPIC-003 row back to Done.
+
+**Other users of the old behaviour:** `FrameScheduler.AC6_DrivesTheOwnLoop` closes the window from
+the wait hook, so it ends the same way; `examples/intents` runs its own loop, not the runner. The
+Red run of the full suite confirms both.
+
 ## 11. Definition of Done
 - [x] Red phase: all new tests shown failing on assertions (output recorded in the Change Log)
 - [x] Green phase: tests unchanged since the Red commit (`git diff <red> HEAD -- ':(glob)**/tests/**'` empty)
@@ -233,10 +284,12 @@ Resolved 2026-12-07: all as recommended.
 ### AC verification
 - [x] AC-1 → `OwnLoopRunner.AC1_FirstIterationDoesNotWait`
 - [x] AC-2 → `OwnLoopRunner.AC2_TimedWaitThenIterate`
-- [x] AC-3 → `OwnLoopRunner.AC3_IdleWaitsUntilAnEvent`
+- [ ] AC-3 → `OwnLoopRunner.AC3_EveryIdleWakeIterates`
 - [x] AC-4 → `OwnLoopRunner.AC4_ZeroWaitPolls`
 - [x] AC-5 → `OwnLoopRunner.AC5_QuitAndErrorEndTheLoop`
 - [x] AC-6 → `OwnLoopRunnerDeathTest.AC6_NestedRunDies`
+- [ ] AC-7 → `OwnLoopRunner.AC7_InputWakesTheIdleLoop`
+- [ ] AC-8 → `FakeWindowSystem.AM1_PendingInputEndsTheWait`
 
 ## 12. Change Log
 | Date | Change | Approved by |
@@ -245,3 +298,4 @@ Resolved 2026-12-07: all as recommended.
 | 2026-12-07 | Q1–Q5 resolved as recommended; EPIC-003 table corrected to `coil::platform`; EPIC-003 spec 5 added; Status → Approved | Emilio Pomares |
 | 2026-12-08 | Red: 6/6 new tests fail on assertions (`dev`: 390 of 396 pass): AC-1 to AC-5 see no iterations (AC-5 also no returned error); AC-6 "failed to die". | — |
 | 2026-12-08 | Green: 396 of 396 pass on `dev` and `asan` (single-threaded, no `tsan`, §6); `tools/check.sh` passes; tests unchanged since the Red commit. Refactor: the idle wait is a `while` loop (`cppcoreguidelines-avoid-do-while`). Close: every AC ticked; Status → Done. | — |
+| 2026-12-08 | Amendment 1: every idle wake-up runs an iteration (rule 3); fake rule F1, pending input ends a wait; AC-3 rewritten, AC-7 and AC-8 added; Status → Approved (reopened) | Emilio Pomares |
