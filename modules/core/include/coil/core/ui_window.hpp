@@ -1,0 +1,72 @@
+#pragma once
+
+#include <coil/core/ui_context.hpp>
+#include <coil/core/widget.hpp>
+#include <coil/foundation/error.hpp>
+#include <coil/platform/window_system.hpp>
+#include <coil/render/render_backend.hpp>
+
+#include <memory>
+
+namespace coil::core {
+
+/// One window, its render target and its widget tree (EPIC-013, SPEC-0048): lays the tree out at
+/// the window's size, paints it and presents it on request, and asks the context's frame scheduler
+/// for a frame when the window's size or display scale changes. Owns the root widget and the render
+/// target; borrows the window system and the renderer. Neither copyable nor movable. UI thread
+/// only.
+class UiWindow {
+    struct ConstructionKey {
+        explicit ConstructionKey() = default;
+    };
+
+public:
+    /// Binds `window` to a new render target of `renderer` with the window's size (DIPs) and
+    /// display scale, adopts `root`, and requests a frame (rule 1). Errors: those of the window
+    /// queries (e.g. NotFound) and of createTarget. Preconditions: on the UI thread; `root` is not
+    /// null and belongs to `context`; `context` has a frame scheduler; `windows` and `renderer`
+    /// outlive the UiWindow.
+    [[nodiscard]] static Expected<std::unique_ptr<UiWindow>>
+    create(UiContext& context, platform::WindowSystem& windows, render::RenderBackend& renderer,
+           platform::WindowId window, std::unique_ptr<Widget> root);
+
+    /// For create() only (passkey).
+    UiWindow(ConstructionKey key, UiContext& context, platform::WindowSystem& windows,
+             render::RenderBackend& renderer, platform::WindowId window,
+             render::RenderTargetId target, render::RenderTargetDesc desc,
+             std::unique_ptr<Widget> root);
+
+    /// Destroys the render target (an error is ignored) and the tree (rule 6). Precondition: on the
+    /// UI thread.
+    ~UiWindow();
+    UiWindow(const UiWindow&) = delete;
+    UiWindow& operator=(const UiWindow&) = delete;
+    UiWindow(UiWindow&&) = delete;
+    UiWindow& operator=(UiWindow&&) = delete;
+
+    /// The window this UiWindow presents to.
+    [[nodiscard]] platform::WindowId window() const noexcept;
+    /// The root of the tree.
+    [[nodiscard]] Widget& root() const noexcept;
+
+    /// A Resized or ScaleChanged event of this window requests a frame; anything else is ignored
+    /// (rule 2). Precondition: on the UI thread.
+    void handleWindowEvent(const platform::WindowEvent& event);
+
+    /// Renders and presents one frame: lays out, paints, submits, presents, captures, shows the
+    /// capture in the window and tells the scheduler (rule 3). Returns the first failing step's
+    /// error, leaving the frame due (rule 4); Unavailable if the capture is not complete at once
+    /// (rule 5). Precondition: on the UI thread.
+    [[nodiscard]] Expected<void> renderFrame();
+
+private:
+    UiContext* m_context;
+    platform::WindowSystem* m_windows;
+    render::RenderBackend* m_renderer;
+    platform::WindowId m_window;
+    render::RenderTargetId m_target;
+    render::RenderTargetDesc m_desc;
+    std::unique_ptr<Widget> m_root;
+};
+
+} // namespace coil::core

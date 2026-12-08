@@ -1,5 +1,5 @@
 coil_add_module(core
-    SOURCES src/automation.cpp src/input_mapper.cpp src/routing.cpp src/ui_context.cpp src/widget.cpp
+    SOURCES src/automation.cpp src/input_mapper.cpp src/routing.cpp src/ui_context.cpp src/ui_window.cpp src/widget.cpp
     DEPENDS coil::foundation coil::layout coil::platform coil::render)
 
 # Test-support library: RecordingWidget and intent builders (ADR-0003 Amendment 1, SPEC-0045).

@@ -7,6 +7,10 @@
 #include <thread>
 #include <vector>
 
+namespace coil::platform {
+class FrameScheduler;
+} // namespace coil::platform
+
 namespace coil::core {
 
 class Widget;
@@ -39,6 +43,12 @@ public:
     /// The number of live widgets registered in this context. Precondition: on the UI thread.
     [[nodiscard]] std::size_t widgetCount() const;
 
+    /// Sets the frame scheduler that windows and widgets of this context request frames from
+    /// (SPEC-0048), or none (nullptr). It must outlive its use. Precondition: on the UI thread.
+    void setFrameScheduler(platform::FrameScheduler* scheduler);
+    /// The frame scheduler set by setFrameScheduler, or nullptr.
+    [[nodiscard]] platform::FrameScheduler* frameScheduler() const noexcept;
+
     /// True when called on this context's UI thread, the thread that created it (ADR-0010).
     [[nodiscard]] bool isUiThread() const;
 
@@ -64,6 +74,7 @@ private:
     std::vector<std::uint32_t> m_freeSlots;
     std::size_t m_liveCount = 0;
     std::thread::id m_uiThread;
+    platform::FrameScheduler* m_frameScheduler = nullptr;
 };
 
 } // namespace coil::core

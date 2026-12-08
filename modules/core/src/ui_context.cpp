@@ -63,6 +63,15 @@ void UiContext::remove(WidgetHandle handle, WidgetRegistration /*key*/) {
     }
 }
 
+void UiContext::setFrameScheduler(platform::FrameScheduler* scheduler) {
+    expectUiThread();
+    m_frameScheduler = scheduler;
+}
+
+platform::FrameScheduler* UiContext::frameScheduler() const noexcept {
+    return m_frameScheduler;
+}
+
 bool UiContext::isUiThread() const {
     return std::this_thread::get_id() == m_uiThread;
 }

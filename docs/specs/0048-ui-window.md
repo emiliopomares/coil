@@ -222,7 +222,7 @@ because the stub doesn't die. The `UiContext` scheduler accessors are written in
 **Risks**: none for existing behaviour (new API only).
 
 ## 11. Definition of Done
-- [ ] Red phase: all new tests shown failing on assertions (output recorded in the Change Log)
+- [x] Red phase: all new tests shown failing on assertions (output recorded in the Change Log)
 - [ ] Green phase: tests unchanged since the Red commit (`git diff <red> HEAD -- ':(glob)**/tests/**'` empty)
 - [ ] Full test suite passes
 - [ ] `clang-format` and `clang-tidy` clean; no new `NOLINT`
@@ -247,3 +247,4 @@ because the stub doesn't die. The `UiContext` scheduler accessors are written in
 | 2026-12-08 | Spec created (Draft) | |
 | 2026-12-08 | Approved, all Open Questions resolved as recommended | Emilio Pomares |
 | 2026-12-08 | Implementation Plan approved | Emilio Pomares |
+| 2026-12-08 | Red: the 8 new tests fail on assertions against stubs (create makes no target and requests no frame, renderFrame returns Unavailable without a thread check); AC-6 fails on its control frame, AC-8 because the stub doesn't die; 403 other tests pass | — |
