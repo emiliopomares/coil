@@ -1,24 +1,77 @@
 #include <coil/core/ui_context.hpp>
 #include <coil/core/ui_window.hpp>
 #include <coil/core/widget.hpp>
+#include <coil/foundation/assert.hpp>
 #include <coil/foundation/error.hpp>
+#include <coil/foundation/geometry.hpp>
+#include <coil/layout/layout_element.hpp>
+#include <coil/platform/frame_scheduler.hpp>
 #include <coil/platform/window_system.hpp>
+#include <coil/render/draw_list.hpp>
 #include <coil/render/render_backend.hpp>
+#include <coil/tasks/async_result.hpp>
 
+#include <expected>
 #include <memory>
+#include <optional>
 #include <utility>
+#include <variant>
 
 namespace coil::core {
 
-// Red stub (SPEC-0048): creates no target and requests no frame.
+namespace {
+
+/// The render target description matching `window`: its size in DIPs and its display scale.
+Expected<render::RenderTargetDesc> currentDesc(const platform::WindowSystem& windows,
+                                               platform::WindowId window) {
+    const Expected<platform::WindowSize> size = windows.size(window);
+    if (!size) {
+        return std::unexpected{size.error()};
+    }
+    const Expected<float> scale = windows.displayScale(window);
+    if (!scale) {
+        return std::unexpected{scale.error()};
+    }
+    return render::RenderTargetDesc{
+        .size = foundation::Size{.width = static_cast<float>(size->width),
+                                 .height = static_cast<float>(size->height)},
+        .scale = *scale};
+}
+
+/// Whether `event` is a Resized or ScaleChanged event of `window` (rule 2).
+bool changesLook(const platform::WindowEvent& event, platform::WindowId window) {
+    if (const auto* resized = std::get_if<platform::Resized>(&event)) {
+        return resized->window == window;
+    }
+    if (const auto* scaled = std::get_if<platform::ScaleChanged>(&event)) {
+        return scaled->window == window;
+    }
+    return false;
+}
+
+} // namespace
+
 Expected<std::unique_ptr<UiWindow>> UiWindow::create(UiContext& context,
                                                      platform::WindowSystem& windows,
                                                      render::RenderBackend& renderer,
                                                      platform::WindowId window,
                                                      std::unique_ptr<Widget> root) {
-    return std::make_unique<UiWindow>(ConstructionKey{}, context, windows, renderer, window,
-                                      render::RenderTargetId{}, render::RenderTargetDesc{},
-                                      std::move(root));
+    COIL_EXPECTS(context.isUiThread());
+    COIL_EXPECTS(root != nullptr);
+    COIL_EXPECTS(&root->context() == &context);
+    COIL_EXPECTS(context.frameScheduler() != nullptr);
+    const Expected<render::RenderTargetDesc> desc = currentDesc(windows, window);
+    if (!desc) {
+        return std::unexpected{desc.error()};
+    }
+    const Expected<render::RenderTargetId> target = renderer.createTarget(*desc);
+    if (!target) {
+        return std::unexpected{target.error()};
+    }
+    auto created = std::make_unique<UiWindow>(ConstructionKey{}, context, windows, renderer, window,
+                                              *target, *desc, std::move(root));
+    context.frameScheduler()->requestFrame();
+    return created;
 }
 
 UiWindow::UiWindow(ConstructionKey /*key*/, UiContext& context, platform::WindowSystem& windows,
@@ -34,6 +87,10 @@ UiWindow::UiWindow(ConstructionKey /*key*/, UiContext& context, platform::Window
     , m_root{std::move(root)} {}
 
 UiWindow::~UiWindow() {
+    COIL_EXPECTS(m_context->isUiThread());
+    // Rule 6: a destructor can't report the error; the target is gone either way for the caller.
+    const bool destroyed = m_renderer->destroyTarget(m_target).has_value();
+    static_cast<void>(destroyed);
     m_root.reset();
 }
 
@@ -46,16 +103,66 @@ Widget& UiWindow::root() const noexcept {
 }
 
 void UiWindow::handleWindowEvent(const platform::WindowEvent& event) {
-    static_cast<void>(event);
-    static_cast<void>(m_context);
+    COIL_EXPECTS(m_context->isUiThread());
+    if (changesLook(event, m_window)) {
+        m_context->frameScheduler()->requestFrame();
+    }
 }
 
 Expected<void> UiWindow::renderFrame() {
-    static_cast<void>(m_windows);
-    static_cast<void>(m_renderer);
-    static_cast<void>(m_target);
-    static_cast<void>(m_desc);
-    return makeUnexpected(ErrorCode::Unavailable, "not implemented");
+    COIL_EXPECTS(m_context->isUiThread());
+    if (Expected<void> synced = syncTarget(); !synced) {
+        return synced;
+    }
+    if (Expected<void> drawn = drawFrame(); !drawn) {
+        return drawn;
+    }
+    if (Expected<void> shown = showCapture(); !shown) {
+        return shown;
+    }
+    m_context->frameScheduler()->frameRendered();
+    return {};
+}
+
+Expected<void> UiWindow::syncTarget() {
+    const Expected<render::RenderTargetDesc> desc = currentDesc(*m_windows, m_window);
+    if (!desc) {
+        return std::unexpected{desc.error()};
+    }
+    if (*desc != m_desc) {
+        if (Expected<void> resized = m_renderer->resizeTarget(m_target, *desc); !resized) {
+            return resized;
+        }
+        m_desc = *desc;
+    }
+    return {};
+}
+
+Expected<void> UiWindow::drawFrame() {
+    if (Expected<void> laidOut = layout::layoutRoot(*m_root, m_desc.size); !laidOut) {
+        return laidOut;
+    }
+    render::DrawList frame;
+    m_root->paintTree(frame);
+    if (Expected<void> submitted = m_renderer->submit(m_target, frame); !submitted) {
+        return submitted;
+    }
+    return m_renderer->present(m_target);
+}
+
+Expected<void> UiWindow::showCapture() {
+    tasks::AsyncResult<render::CapturedFrame> capture = m_renderer->capture(m_target);
+    if (!capture.isReady()) {
+        // Rule 5: presenting a capture that completes later needs a UI dispatcher (Q3).
+        capture.cancel();
+        return makeUnexpected(ErrorCode::Unavailable, "the frame capture is not complete");
+    }
+    std::optional<Expected<render::CapturedFrame>> outcome = capture.take();
+    COIL_EXPECTS(outcome.has_value()); // a ready result's outcome is taken once, here
+    if (!outcome->has_value()) {
+        return std::unexpected{outcome->error()};
+    }
+    return m_windows->presentImage(m_window, (*outcome)->image);
 }
 
 } // namespace coil::core

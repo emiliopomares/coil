@@ -60,6 +60,13 @@ public:
     [[nodiscard]] Expected<void> renderFrame();
 
 private:
+    /// Resizes the target if the window's size or scale changed (rule 3).
+    [[nodiscard]] Expected<void> syncTarget();
+    /// Lays out and paints the tree, then submits and presents it (rule 3).
+    [[nodiscard]] Expected<void> drawFrame();
+    /// Captures the target and shows the image in the window (rules 3, 5).
+    [[nodiscard]] Expected<void> showCapture();
+
     UiContext* m_context;
     platform::WindowSystem* m_windows;
     render::RenderBackend* m_renderer;

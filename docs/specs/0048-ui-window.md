@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | Approved |
+| Status | Done |
 | Author | Claude (for Emilio Pomares) |
 | Date | 2026-12-08 |
 | Module(s) | `coil::core` |
@@ -223,23 +223,23 @@ because the stub doesn't die. The `UiContext` scheduler accessors are written in
 
 ## 11. Definition of Done
 - [x] Red phase: all new tests shown failing on assertions (output recorded in the Change Log)
-- [ ] Green phase: tests unchanged since the Red commit (`git diff <red> HEAD -- ':(glob)**/tests/**'` empty)
-- [ ] Full test suite passes
-- [ ] `clang-format` and `clang-tidy` clean; no new `NOLINT`
-- [ ] Builds with warnings-as-errors (verified locally on macOS arm64: `dev`, `asan`; single-threaded, so no `tsan` run (§6); the other CI targets run on push)
-- [ ] Sanitizer presets pass
-- [ ] Every AC ticked below with its proving test
-- [ ] Public API documented (Doxygen comments on new public declarations)
+- [x] Green phase: tests unchanged since the Red commit (`git diff <red> HEAD -- ':(glob)**/tests/**'` empty)
+- [x] Full test suite passes
+- [x] `clang-format` and `clang-tidy` clean; no new `NOLINT`
+- [x] Builds with warnings-as-errors (verified locally on macOS arm64: `dev`, `asan`; single-threaded, so no `tsan` run (§6); the other CI targets run on push)
+- [x] Sanitizer presets pass
+- [x] Every AC ticked below with its proving test
+- [x] Public API documented (Doxygen comments on new public declarations)
 
 ### AC verification
-- [ ] AC-1 → `UiWindow.AC1_CreateBindsATargetAndRequestsAFrame`
-- [ ] AC-2 → `UiWindow.AC2_UnknownWindowFails`
-- [ ] AC-3 → `UiWindow.AC3_RenderFrameLaysOutPaintsAndPresents`
-- [ ] AC-4 → `UiWindow.AC4_ResizeAndScaleRequestAFrame`
-- [ ] AC-5 → `UiWindow.AC5_OtherEventsChangeNothing`
-- [ ] AC-6 → `UiWindow.AC6_PendingCaptureIsUnavailable`
-- [ ] AC-7 → `UiWindow.AC7_DestroyReleasesTargetAndTree`
-- [ ] AC-8 → `UiWindowDeathTest.AC8_OffThreadRenderDies`
+- [x] AC-1 → `UiWindow.AC1_CreateBindsATargetAndRequestsAFrame`
+- [x] AC-2 → `UiWindow.AC2_UnknownWindowFails`
+- [x] AC-3 → `UiWindow.AC3_RenderFrameLaysOutPaintsAndPresents`
+- [x] AC-4 → `UiWindow.AC4_ResizeAndScaleRequestAFrame`
+- [x] AC-5 → `UiWindow.AC5_OtherEventsChangeNothing`
+- [x] AC-6 → `UiWindow.AC6_PendingCaptureIsUnavailable`
+- [x] AC-7 → `UiWindow.AC7_DestroyReleasesTargetAndTree`
+- [x] AC-8 → `UiWindowDeathTest.AC8_OffThreadRenderDies`
 
 ## 12. Change Log
 | Date | Change | Approved by |
@@ -248,3 +248,4 @@ because the stub doesn't die. The `UiContext` scheduler accessors are written in
 | 2026-12-08 | Approved, all Open Questions resolved as recommended | Emilio Pomares |
 | 2026-12-08 | Implementation Plan approved | Emilio Pomares |
 | 2026-12-08 | Red: the 8 new tests fail on assertions against stubs (create makes no target and requests no frame, renderFrame returns Unavailable without a thread check); AC-6 fails on its control frame, AC-8 because the stub doesn't die; 403 other tests pass | — |
+| 2026-12-08 | Green: UiWindow implemented as planned; tests unchanged since the Red commit; 411/411 on `dev` and `asan`, all gates pass. Done | — |
