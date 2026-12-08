@@ -287,6 +287,41 @@ TEST(FakeWindowSystem, AC7_WaitHookCanDeliverAnEvent) {
     EXPECT_EQ(hookCalls, 1);
 }
 
+TEST(FakeWindowSystem, AM1_PendingInputEndsTheWait) {
+    {
+        testing::FakeClock clock;
+        testing::FakeWindowSystem windows{clock};
+        int hookCalls = 0;
+        windows.setWaitHook([&hookCalls] { ++hookCalls; });
+        const Expected<WindowId> id = windows.createWindow(windowDesc());
+        ASSERT_TRUE(succeeds(id));
+        static_cast<void>(windows.pollEvents());
+        ASSERT_TRUE(succeeds(windows.injectInput(PointerMoved{.window = *id})));
+        const Clock::TimePoint start = clock.now();
+
+        EXPECT_EQ(windows.waitEvents(milliseconds{100}), std::vector<WindowEvent>{});
+        EXPECT_EQ(clock.now(), start);
+        EXPECT_EQ(hookCalls, 0);
+    }
+    {
+        testing::FakeClock clock;
+        testing::FakeWindowSystem windows{clock};
+        const Expected<WindowId> id = windows.createWindow(windowDesc());
+        ASSERT_TRUE(succeeds(id));
+        static_cast<void>(windows.pollEvents());
+        int hookCalls = 0;
+        windows.setWaitHook([&] {
+            ++hookCalls;
+            EXPECT_TRUE(succeeds(windows.injectInput(PointerMoved{.window = *id})));
+        });
+        const Clock::TimePoint start = clock.now();
+
+        EXPECT_EQ(windows.waitEvents(milliseconds{100}), std::vector<WindowEvent>{});
+        EXPECT_EQ(clock.now(), start);
+        EXPECT_EQ(hookCalls, 1);
+    }
+}
+
 TEST(FakeWindowSystem, AC8_UsesInjectedOrOwnClock) {
     testing::FakeClock external{Clock::TimePoint{} + seconds{1}};
     testing::FakeWindowSystem withExternal{external};

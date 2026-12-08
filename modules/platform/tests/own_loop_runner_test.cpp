@@ -2,12 +2,14 @@
 #include <coil/foundation/error.hpp>
 #include <coil/platform/app_runner.hpp>
 #include <coil/platform/clock.hpp>
+#include <coil/platform/input_source.hpp>
 #include <coil/platform/testing/fake_clock.hpp>
 #include <coil/platform/testing/fake_window_system.hpp>
 #include <coil/platform/window_system.hpp>
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <optional>
@@ -25,6 +27,8 @@ using coil::platform::AppDelegate;
 using coil::platform::Clock;
 using coil::platform::IterationResult;
 using coil::platform::OwnLoopRunner;
+using coil::platform::PointerMoved;
+using coil::platform::RawInputEvent;
 using coil::platform::Resized;
 using coil::platform::WindowEvent;
 using coil::platform::WindowId;
@@ -34,6 +38,9 @@ using coil::platform::testing::FakeWindowSystem;
 
 /// Durations used by the tests.
 constexpr Clock::Duration k16Ms = std::chrono::milliseconds{16};
+/// From this wait-hook call on, the idle tests queue a close request on every wait, so a faulty
+/// runner still ends.
+constexpr int kSafetyWait = 5;
 
 /// One call to the delegate: when it happened and what it saw.
 struct Call {
@@ -82,6 +89,12 @@ struct Fixture {
         const Expected<void> resized =
             windows.userResize(window, WindowSize{.width = 120, .height = 80});
         EXPECT_TRUE(resized.has_value()) << "userResize failed";
+    }
+
+    /// Queues a close request for the window (an event on every call, unlike a repeated resize).
+    void requestClose() {
+        const Expected<void> requested = windows.requestClose(window);
+        EXPECT_TRUE(requested.has_value()) << "requestClose failed";
     }
 
     FakeClock clock;
@@ -146,21 +159,24 @@ TEST(OwnLoopRunner, AC2_TimedWaitThenIterate) {
     }
 }
 
-TEST(OwnLoopRunner, AC3_IdleWaitsUntilAnEvent) {
+TEST(OwnLoopRunner, AC3_EveryIdleWakeIterates) {
     Fixture fx;
     int waits = 0;
     fx.windows.setWaitHook([&fx, &waits] {
-        if (++waits == 3) {
-            fx.resize();
+        if (++waits >= kSafetyWait) {
+            fx.requestClose(); // Safety stop: a runner that ignores empty wakes still ends.
         }
     });
-    ScriptedDelegate delegate{fx.clock, {waitForEvents(), quit()}};
+    ScriptedDelegate delegate{fx.clock, {waitForEvents(), waitForEvents(), quit()}};
     OwnLoopRunner runner{fx.windows};
 
     EXPECT_TRUE(runner.run(delegate).has_value());
-    ASSERT_EQ(delegate.calls().size(), 2U);
-    EXPECT_EQ(delegate.calls().at(1).time, fx.start + 2 * OwnLoopRunner::kIdleWait);
-    EXPECT_TRUE(isOneResize(delegate.calls().at(1).events));
+    ASSERT_EQ(delegate.calls().size(), 3U);
+    EXPECT_EQ(delegate.calls().at(0).time, fx.start);
+    EXPECT_EQ(delegate.calls().at(1).time, fx.start + OwnLoopRunner::kIdleWait);
+    EXPECT_EQ(delegate.calls().at(2).time, fx.start + 2 * OwnLoopRunner::kIdleWait);
+    EXPECT_TRUE(delegate.calls().at(1).events.empty());
+    EXPECT_TRUE(delegate.calls().at(2).events.empty());
 }
 
 TEST(OwnLoopRunner, AC4_ZeroWaitPolls) {
@@ -200,6 +216,57 @@ TEST(OwnLoopRunner, AC5_QuitAndErrorEndTheLoop) {
         EXPECT_EQ(result.error().code(), ErrorCode::Unavailable);
         EXPECT_EQ(delegate.calls().size(), 1U);
     }
+}
+
+/// Waits for events on its first iteration and quits on its second; records, on each call, the
+/// time, the window events and whether the raw input pending in `windows` holds a pointer move.
+class InputDelegate final : public AppDelegate {
+public:
+    explicit InputDelegate(FakeWindowSystem& windows)
+        : m_windows{&windows} {}
+
+    [[nodiscard]] Expected<IterationResult> iterate(std::span<const WindowEvent> events) override {
+        m_calls.push_back(
+            Call{.time = m_windows->clock().now(), .events = {events.begin(), events.end()}});
+        const std::vector<RawInputEvent> input = m_windows->pollInput();
+        m_sawMove.push_back(std::ranges::any_of(input, [](const RawInputEvent& raw) {
+            return std::holds_alternative<PointerMoved>(raw);
+        }));
+        return m_calls.size() == 1 ? waitForEvents() : quit();
+    }
+
+    [[nodiscard]] const std::vector<Call>& calls() const { return m_calls; }
+
+    [[nodiscard]] const std::vector<bool>& sawMove() const { return m_sawMove; }
+
+private:
+    FakeWindowSystem* m_windows;
+    std::vector<Call> m_calls;
+    std::vector<bool> m_sawMove;
+};
+
+TEST(OwnLoopRunner, AC7_InputWakesTheIdleLoop) {
+    Fixture fx;
+    int waits = 0;
+    fx.windows.setWaitHook([&fx, &waits] {
+        ++waits;
+        if (waits == 1) {
+            const Expected<void> injected = fx.windows.injectInput(
+                PointerMoved{.window = fx.window, .position = {.x = 1.0F, .y = 2.0F}});
+            EXPECT_TRUE(injected.has_value()) << "injectInput failed";
+        }
+        if (waits >= kSafetyWait) {
+            fx.requestClose(); // Safety stop: a runner that ignores input wakes still ends.
+        }
+    });
+    InputDelegate delegate{fx.windows};
+    OwnLoopRunner runner{fx.windows};
+
+    EXPECT_TRUE(runner.run(delegate).has_value());
+    ASSERT_EQ(delegate.calls().size(), 2U);
+    EXPECT_EQ(delegate.calls().at(1).time, fx.start);
+    EXPECT_TRUE(delegate.calls().at(1).events.empty());
+    EXPECT_EQ(delegate.sawMove(), (std::vector<bool>{false, true}));
 }
 
 /// Calls run() on its own runner from inside an iteration.
