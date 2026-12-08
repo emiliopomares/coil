@@ -175,3 +175,4 @@ window must log); AC-6 on its control (with the default bindings, Tab must move 
 | 2026-12-08 | Approved, all Open Questions resolved as recommended | Emilio Pomares |
 | 2026-12-08 | Implementation Plan approved | Emilio Pomares |
 | 2026-12-08 | Red: the 6 new tests fail on assertions against a `handleInput` stub that routes nothing; AC-5 and AC-6 fail on their controls; 411 other tests pass | — |
+| 2026-12-08 | Test fix: the AC-3 harness made A and B handle every intent, so A swallowed the second Tab's Navigate and focus could not move (SPEC-0044 moves focus only when Navigate is unhandled). The recorders now also ignore Navigate; no assertion or AC changed. Shown failing again against the stub (6 tests fail on assertions) | Emilio Pomares |

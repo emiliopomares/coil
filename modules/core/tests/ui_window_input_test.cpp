@@ -33,6 +33,7 @@ namespace {
 using coil::core::Bindings;
 using coil::core::FocusGained;
 using coil::core::FocusLost;
+using coil::core::Navigate;
 using coil::core::PointerEnter;
 using coil::core::PointerLeave;
 using coil::core::Reply;
@@ -79,8 +80,9 @@ Delivery delivery(std::string_view receiver, std::string_view type, const Record
 }
 
 /// A 200 x 100 window whose root R holds A (centred 100 x 50) and B (top-left 20 x 20), both
-/// focusable and handling every intent they log. Focus intents are ignored by every recorder;
-/// hover intents too, unless `logHover`. A first frame is rendered, so the tree is laid out.
+/// focusable and handling every intent they log. Focus and Navigate intents are ignored by every
+/// recorder (so Tab bubbles up unhandled and moves focus); hover intents too, unless `logHover`.
+/// A first frame is rendered, so the tree is laid out.
 struct Harness {
     explicit Harness(bool logHover = false) {
         context.setFrameScheduler(&scheduler);
@@ -103,7 +105,7 @@ struct Harness {
                 .then(align(Alignment::topStart()))
                 .then(coil::layout::size(Size{.width = 20.0F, .height = 20.0F})));
         for (RecordingWidget* recorder : {root, a, b}) {
-            recorder->ignore<FocusGained, FocusLost>();
+            recorder->ignore<FocusGained, FocusLost, Navigate>();
             if (!logHover) {
                 recorder->ignore<PointerEnter, PointerLeave>();
             }
