@@ -28,7 +28,7 @@ application) owns the loop.
 | # | Spec | Status | Depends on |
 |---|------|--------|------------|
 | 1 | [SPEC-0046](../specs/0046-app-runner-port.md): App runner port: own-loop vs callback-driven (`coil::platform`; SPEC-0046 Q1) | Done | EPIC-002 (`waitEvents`, `Clock`) |
-| 2 | [SPEC-0047](../specs/0047-frame-scheduler.md): Frame scheduler: idle-wait vs continuous mode, frame requests | Approved | 1 |
+| 2 | [SPEC-0047](../specs/0047-frame-scheduler.md): Frame scheduler: idle-wait vs continuous mode, frame requests | Done | 1 |
 | 3 | SDL3 main-callbacks runner adapter | Planned | 1 |
 | 4 | VSync-paced continuous mode | Planned | 2; first render backend |
 | 5 | Wake the loop from other threads: a `WindowSystem` wake call, used by a thread-safe `UiDispatcher` (not needed for Milestone 2) | Planned | 2 |

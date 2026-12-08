@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | Approved |
+| Status | Done |
 | Author | Claude (for Emilio Pomares) |
 | Date | 2026-12-07 |
 | Module(s) | `coil::platform` |
@@ -212,23 +212,23 @@ Resolved 2026-12-07: all as recommended.
   a crash; continuous-mode *behaviour* (`isContinuous`, `frameDue`) stays stubbed.
 
 ## 11. Definition of Done
-- [ ] Red phase: all new tests shown failing on assertions (output recorded in the Change Log)
-- [ ] Green phase: tests unchanged since the Red commit (`git diff <red> HEAD -- ':(glob)**/tests/**'` empty)
-- [ ] Full test suite passes
-- [ ] `clang-format` and `clang-tidy` clean; no new `NOLINT`
-- [ ] Builds with warnings-as-errors (verified locally on macOS arm64: `dev`, `asan`; single-threaded, so no `tsan` run (§6); the other CI targets run on push)
-- [ ] Sanitizer presets pass
-- [ ] Every AC ticked below with its proving test
-- [ ] Public API documented (Doxygen comments on new public declarations)
+- [x] Red phase: all new tests shown failing on assertions (output recorded in the Change Log)
+- [x] Green phase: tests unchanged since the Red commit (`git diff <red> HEAD -- ':(glob)**/tests/**'` empty)
+- [x] Full test suite passes
+- [x] `clang-format` and `clang-tidy` clean; no new `NOLINT`
+- [x] Builds with warnings-as-errors (verified locally on macOS arm64: `dev`, `asan`; single-threaded, so no `tsan` run (§6); the other CI targets run on push)
+- [x] Sanitizer presets pass
+- [x] Every AC ticked below with its proving test
+- [x] Public API documented (Doxygen comments on new public declarations)
 
 ### AC verification
-- [ ] AC-1 → `FrameScheduler.AC1_IdleByDefault`
-- [ ] AC-2 → `FrameScheduler.AC2_RequestsCoalesceIntoOneFrame`
-- [ ] AC-3 → `FrameScheduler.AC3_FramesArePaced`
-- [ ] AC-4 → `FrameScheduler.AC4_ContinuousWhileTokenLives`
-- [ ] AC-5 → `FrameScheduler.AC5_TokensCountAndMove`
-- [ ] AC-6 → `FrameScheduler.AC6_DrivesTheOwnLoop`
-- [ ] AC-7 → `FrameSchedulerDeathTest.AC7_Preconditions`
+- [x] AC-1 → `FrameScheduler.AC1_IdleByDefault`
+- [x] AC-2 → `FrameScheduler.AC2_RequestsCoalesceIntoOneFrame`
+- [x] AC-3 → `FrameScheduler.AC3_FramesArePaced`
+- [x] AC-4 → `FrameScheduler.AC4_ContinuousWhileTokenLives`
+- [x] AC-5 → `FrameScheduler.AC5_TokensCountAndMove`
+- [x] AC-6 → `FrameScheduler.AC6_DrivesTheOwnLoop`
+- [x] AC-7 → `FrameSchedulerDeathTest.AC7_Preconditions`
 
 ## 12. Change Log
 | Date | Change | Approved by |
@@ -236,3 +236,4 @@ Resolved 2026-12-07: all as recommended.
 | 2026-12-07 | Spec created (Draft) | |
 | 2026-12-07 | Q1–Q4 resolved as recommended; Status → Approved | Emilio Pomares |
 | 2026-12-08 | Red: 7/7 new tests fail on assertions (`dev`: 396 of 403 pass): AC-1 on its control; AC-2 to AC-5 never due / never continuous / no budget; AC-6 renders no frame (its wait-hook cap ends the loop); AC-7 "failed to die" twice. | — |
+| 2026-12-08 | Green: 403 of 403 pass on `dev` and `asan` (single-threaded, no `tsan`, §6); `tools/check.sh` passes; tests unchanged since the Red commit. `frameDue()` is defined as `waitBudget() == 0`, so the two never disagree. Close: every AC ticked; Status → Done. | — |

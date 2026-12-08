@@ -1,6 +1,8 @@
+#include <coil/foundation/assert.hpp>
 #include <coil/platform/clock.hpp>
 #include <coil/platform/frame_scheduler.hpp>
 
+#include <algorithm>
 #include <optional>
 
 namespace coil::platform {
@@ -35,42 +37,45 @@ void ContinuousFrames::release() noexcept {
     }
 }
 
-// Red stubs (SPEC-0047): the scheduler decides nothing and checks no precondition.
-
 FrameScheduler::FrameScheduler(const Clock& clock, Clock::Duration frameInterval)
     : m_clock{&clock}
-    , m_interval{frameInterval} {}
+    , m_interval{frameInterval} {
+    COIL_EXPECTS(frameInterval > Clock::Duration::zero());
+}
 
 FrameScheduler::~FrameScheduler() {
-    static_cast<void>(m_tokens);
+    COIL_EXPECTS(m_tokens == 0);
 }
 
 void FrameScheduler::requestFrame() {
-    static_cast<void>(m_requested);
+    m_requested = true; // Rule 2.
 }
 
 ContinuousFrames FrameScheduler::requestContinuous() {
-    return ContinuousFrames{*this};
+    return ContinuousFrames{*this}; // Rule 4.
 }
 
 bool FrameScheduler::isContinuous() const noexcept {
-    static_cast<void>(m_tokens);
-    return false;
+    return m_tokens > 0;
 }
 
 bool FrameScheduler::frameDue() const {
-    static_cast<void>(m_clock);
-    static_cast<void>(m_interval);
-    return false;
+    return waitBudget() == Clock::Duration::zero(); // Rule 3.
 }
 
 void FrameScheduler::frameRendered() {
-    static_cast<void>(m_lastFrame);
+    m_lastFrame = m_clock->now(); // Rule 5.
+    m_requested = false;
 }
 
 std::optional<Clock::Duration> FrameScheduler::waitBudget() const {
-    static_cast<void>(m_lastFrame);
-    return std::nullopt;
+    if (!m_requested && m_tokens == 0) {
+        return std::nullopt; // Rule 6: no frame wanted.
+    }
+    if (!m_lastFrame.has_value()) {
+        return Clock::Duration::zero(); // Rule 1: nothing rendered yet.
+    }
+    return std::max(Clock::Duration::zero(), *m_lastFrame + m_interval - m_clock->now());
 }
 
 } // namespace coil::platform
