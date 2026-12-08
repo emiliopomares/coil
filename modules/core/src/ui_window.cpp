@@ -1,3 +1,5 @@
+#include <coil/core/input_mapper.hpp>
+#include <coil/core/routing.hpp>
 #include <coil/core/ui_context.hpp>
 #include <coil/core/ui_window.hpp>
 #include <coil/core/widget.hpp>
@@ -6,6 +8,7 @@
 #include <coil/foundation/geometry.hpp>
 #include <coil/layout/layout_element.hpp>
 #include <coil/platform/frame_scheduler.hpp>
+#include <coil/platform/input_source.hpp>
 #include <coil/platform/window_system.hpp>
 #include <coil/render/draw_list.hpp>
 #include <coil/render/render_backend.hpp>
@@ -84,7 +87,8 @@ UiWindow::UiWindow(ConstructionKey /*key*/, UiContext& context, platform::Window
     , m_window{window}
     , m_target{target}
     , m_desc{desc}
-    , m_root{std::move(root)} {}
+    , m_root{std::move(root)}
+    , m_router{context, m_root->handle()} {}
 
 UiWindow::~UiWindow() {
     COIL_EXPECTS(m_context->isUiThread());
@@ -107,6 +111,20 @@ void UiWindow::handleWindowEvent(const platform::WindowEvent& event) {
     if (changesLook(event, m_window)) {
         m_context->frameScheduler()->requestFrame();
     }
+}
+
+// Red stub (SPEC-0049): routes nothing.
+void UiWindow::handleInput(const platform::RawInputEvent& event) {
+    static_cast<void>(event);
+    static_cast<void>(m_mapper);
+}
+
+InputMapper& UiWindow::inputMapper() noexcept {
+    return m_mapper;
+}
+
+IntentRouter& UiWindow::router() noexcept {
+    return m_router;
 }
 
 Expected<void> UiWindow::renderFrame() {

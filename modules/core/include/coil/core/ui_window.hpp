@@ -1,8 +1,11 @@
 #pragma once
 
+#include <coil/core/input_mapper.hpp>
+#include <coil/core/routing.hpp>
 #include <coil/core/ui_context.hpp>
 #include <coil/core/widget.hpp>
 #include <coil/foundation/error.hpp>
+#include <coil/platform/input_source.hpp>
 #include <coil/platform/window_system.hpp>
 #include <coil/render/render_backend.hpp>
 
@@ -59,6 +62,15 @@ public:
     /// (rule 5). Precondition: on the UI thread.
     [[nodiscard]] Expected<void> renderFrame();
 
+    /// Maps `event`, if it belongs to this window, and routes each resulting intent into the tree,
+    /// in order (SPEC-0049 rules 1-3). Replies are not reported. Precondition: on the UI thread.
+    void handleInput(const platform::RawInputEvent& event);
+    /// The window's input mapper (default bindings at creation), e.g. to change bindings
+    /// (SPEC-0049 rule 4).
+    [[nodiscard]] InputMapper& inputMapper() noexcept;
+    /// The window's intent router, rooted at root(): focus and pointer captors (SPEC-0049).
+    [[nodiscard]] IntentRouter& router() noexcept;
+
 private:
     /// Resizes the target if the window's size or scale changed (rule 3).
     [[nodiscard]] Expected<void> syncTarget();
@@ -74,6 +86,9 @@ private:
     render::RenderTargetId m_target;
     render::RenderTargetDesc m_desc;
     std::unique_ptr<Widget> m_root;
+    InputMapper m_mapper;
+    /// Rooted at m_root, so declared after it.
+    IntentRouter m_router;
 };
 
 } // namespace coil::core

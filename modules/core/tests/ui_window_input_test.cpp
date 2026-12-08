@@ -1,0 +1,209 @@
+// SPEC-0049: UiWindow input: the window's raw input becomes intents routed into its tree.
+#include "capture_backend.hpp"
+
+#include <coil/core/input_mapper.hpp>
+#include <coil/core/intent.hpp>
+#include <coil/core/routing.hpp>
+#include <coil/core/testing/recording_widget.hpp>
+#include <coil/core/ui_context.hpp>
+#include <coil/core/ui_window.hpp>
+#include <coil/core/widget_handle.hpp>
+#include <coil/foundation/error.hpp>
+#include <coil/foundation/geometry.hpp>
+#include <coil/layout/alignment.hpp>
+#include <coil/layout/modifier.hpp>
+#include <coil/platform/clock.hpp>
+#include <coil/platform/frame_scheduler.hpp>
+#include <coil/platform/input_source.hpp>
+#include <coil/platform/testing/fake_clock.hpp>
+#include <coil/platform/testing/fake_window_system.hpp>
+#include <coil/platform/window_system.hpp>
+
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <utility>
+
+namespace {
+
+using coil::core::Bindings;
+using coil::core::FocusGained;
+using coil::core::FocusLost;
+using coil::core::PointerEnter;
+using coil::core::PointerLeave;
+using coil::core::Reply;
+using coil::core::UiContext;
+using coil::core::UiWindow;
+using coil::core::WidgetHandle;
+using coil::core::testing::addRecordingChild;
+using coil::core::testing::CaptureBackend;
+using coil::core::testing::Delivery;
+using coil::core::testing::DeliveryLog;
+using coil::core::testing::RecordingWidget;
+using coil::foundation::Expected;
+using coil::foundation::Point;
+using coil::foundation::Size;
+using coil::layout::align;
+using coil::layout::Alignment;
+using coil::layout::center;
+using coil::layout::ModifierChain;
+using coil::platform::Clock;
+using coil::platform::FrameScheduler;
+using coil::platform::Key;
+using coil::platform::KeyPressed;
+using coil::platform::PointerButton;
+using coil::platform::PointerId;
+using coil::platform::PointerMoved;
+using coil::platform::PointerPressed;
+using coil::platform::TextEntered;
+using coil::platform::WindowId;
+using coil::platform::WindowSize;
+using coil::platform::testing::FakeClock;
+using coil::platform::testing::FakeWindowSystem;
+
+constexpr Clock::Duration kInterval = std::chrono::milliseconds{16};
+constexpr PointerId kP1{.value = 1};
+constexpr Point kOverA{.x = 100.0F, .y = 50.0F};
+
+/// A delivery of `type` to `receiver`, aimed at `target`, from `pointer` (0 for keyboard intents).
+Delivery delivery(std::string_view receiver, std::string_view type, const RecordingWidget& target,
+                  std::uint64_t pointer = 0) {
+    return Delivery{.receiver = std::string{receiver},
+                    .type = type,
+                    .pointer = pointer,
+                    .target = target.handle()};
+}
+
+/// A 200 x 100 window whose root R holds A (centred 100 x 50) and B (top-left 20 x 20), both
+/// focusable and handling every intent they log. Focus intents are ignored by every recorder;
+/// hover intents too, unless `logHover`. A first frame is rendered, so the tree is laid out.
+struct Harness {
+    explicit Harness(bool logHover = false) {
+        context.setFrameScheduler(&scheduler);
+        const Expected<WindowId> created = windows.createWindow(
+            {.title = "w", .size = WindowSize{.width = 200, .height = 100}, .resizable = true});
+        EXPECT_TRUE(created.has_value());
+        if (created) {
+            window = *created;
+        }
+        static_cast<void>(windows.pollEvents());
+
+        auto rootWidget = std::make_unique<RecordingWidget>(context, "R", log);
+        root = rootWidget.get();
+        a = &addRecordingChild(*root, "A", log,
+                               ModifierChain{}.then(center()).then(
+                                   coil::layout::size(Size{.width = 100.0F, .height = 50.0F})));
+        b = &addRecordingChild(
+            *root, "B", log,
+            ModifierChain{}
+                .then(align(Alignment::topStart()))
+                .then(coil::layout::size(Size{.width = 20.0F, .height = 20.0F})));
+        for (RecordingWidget* recorder : {root, a, b}) {
+            recorder->ignore<FocusGained, FocusLost>();
+            if (!logHover) {
+                recorder->ignore<PointerEnter, PointerLeave>();
+            }
+        }
+        for (RecordingWidget* child : {a, b}) {
+            child->setFocusable(true);
+            child->setDefaultReply(Reply::handled());
+        }
+
+        Expected<std::unique_ptr<UiWindow>> made =
+            UiWindow::create(context, windows, renderer, window, std::move(rootWidget));
+        EXPECT_TRUE(made.has_value());
+        if (made) {
+            ui = std::move(*made);
+            const Expected<void> rendered = ui->renderFrame();
+            EXPECT_TRUE(rendered.has_value()) << "renderFrame failed";
+        }
+    }
+
+    /// A raw Tab or Enter press in this window.
+    [[nodiscard]] KeyPressed press(Key key) const {
+        return KeyPressed{.window = window, .key = key, .modifiers = {}, .repeat = false};
+    }
+
+    FakeClock clock;
+    FakeWindowSystem windows{clock};
+    CaptureBackend renderer;
+    FrameScheduler scheduler{clock, kInterval};
+    UiContext context;
+    DeliveryLog log;
+    WindowId window;
+    RecordingWidget* root = nullptr;
+    RecordingWidget* a = nullptr;
+    RecordingWidget* b = nullptr;
+    std::unique_ptr<UiWindow> ui;
+};
+
+TEST(UiWindowInput, AC1_PressReachesTheHitWidget) {
+    Harness h;
+    ASSERT_NE(h.ui, nullptr);
+    h.ui->handleInput(PointerPressed{
+        .window = h.window, .pointer = kP1, .button = PointerButton::Primary, .position = kOverA});
+    EXPECT_EQ(h.log, (DeliveryLog{delivery("A", "PointerDown", *h.a, kP1.value)}));
+}
+
+TEST(UiWindowInput, AC2_MovesProduceHover) {
+    Harness h{true};
+    ASSERT_NE(h.ui, nullptr);
+    h.ui->handleInput(PointerMoved{.window = h.window, .pointer = kP1, .position = kOverA});
+    EXPECT_EQ(h.log, (DeliveryLog{delivery("R", "PointerEnter", *h.root, kP1.value),
+                                  delivery("A", "PointerEnter", *h.a, kP1.value),
+                                  delivery("A", "PointerMove", *h.a, kP1.value)}));
+}
+
+TEST(UiWindowInput, AC3_TabMovesFocusAndEnterActivates) {
+    Harness h;
+    ASSERT_NE(h.ui, nullptr);
+    h.ui->handleInput(h.press(Key::Tab));
+    EXPECT_EQ(h.ui->router().focused(), h.a->handle());
+    h.ui->handleInput(h.press(Key::Tab));
+    EXPECT_EQ(h.ui->router().focused(), h.b->handle());
+    h.ui->handleInput(h.press(Key::Enter));
+    EXPECT_EQ(h.log, (DeliveryLog{delivery("B", "Activate", *h.b)}));
+}
+
+TEST(UiWindowInput, AC4_TextReachesTheFocusedWidget) {
+    Harness h;
+    ASSERT_NE(h.ui, nullptr);
+    ASSERT_TRUE(h.ui->router().setFocus(h.a->handle()).has_value());
+    h.ui->handleInput(TextEntered{.window = h.window, .text = "hi"});
+    EXPECT_EQ(h.log, (DeliveryLog{delivery("A", "TextInput", *h.a)}));
+}
+
+TEST(UiWindowInput, AC5_OtherWindowsAreIgnored) {
+    Harness h;
+    ASSERT_NE(h.ui, nullptr);
+    const PointerPressed press{.window = WindowId{.value = h.window.value + 1},
+                               .pointer = kP1,
+                               .button = PointerButton::Primary,
+                               .position = kOverA};
+    h.ui->handleInput(press);
+    EXPECT_TRUE(h.log.empty());
+
+    // Control: the same press in this window reaches A.
+    PointerPressed own = press;
+    own.window = h.window;
+    h.ui->handleInput(own);
+    EXPECT_EQ(h.log, (DeliveryLog{delivery("A", "PointerDown", *h.a, kP1.value)}));
+}
+
+TEST(UiWindowInput, AC6_BindingsCanBeReplaced) {
+    Harness h;
+    ASSERT_NE(h.ui, nullptr);
+    h.ui->inputMapper().setBindings(Bindings{});
+    h.ui->handleInput(h.press(Key::Tab));
+    EXPECT_EQ(h.ui->router().focused(), WidgetHandle{});
+
+    h.ui->inputMapper().setBindings(Bindings::defaults());
+    h.ui->handleInput(h.press(Key::Tab));
+    EXPECT_EQ(h.ui->router().focused(), h.a->handle());
+}
+
+} // namespace
