@@ -34,7 +34,22 @@ to a button, 2026-11-01; EPIC-005 done 2026-11-02):
 7. EPIC-011 (button): **Milestone 2**, the "Click me" counter.
 8. EPIC-012 (vector drawing). Not needed for Milestone 2; can run any time after EPIC-006.
 
-**Roadmap to Milestone 2** (approved 2026-11-07; replaces the order above). Tracks A–C can interleave; each step lists its specs.
+**Fast-Track Roadmap to Milestone 2 & Serpent Integration** (updated 2026-12-09; replaces the ceremonial spec-by-spec order below):
+
+With `layout`, `render_software`, `text_freetype` (SPEC-0031..0034), `core` widget tree + input routing, and `UiWindow` (SPEC-0048..0049) already done, **do not block the first clickable Button on v2.0 infrastructure** (`CommandRouter`, `PropertyStore`, `AutomationService`, golden-image harnesses).
+
+1. **Finish `SPEC-0050`** (widget invalidation — already approved) so widget state changes repaint cleanly.
+2. **Milestone 2 — Single Vertical Slice (`widgets`: `Label` + `Button` + `"Click me"` example):**
+   - Implement `Label` (single line, alignment, clipping) and `Button` (normal/hover/pressed/focused/disabled states, pointer click + `Activate` intent, direct `onClick` callback, lightweight `AutomationNode`).
+   - Ship a runnable `examples/click_me` demo showing a `"Click me"` button updating `"Clicked N times"` on `UiWindow`, backed by deterministic unit tests.
+3. **TOP PRIORITY — GPU Render Backends (`backends/render_gl46` → `render_vulkan` / `render_metal`):**
+   - Implement `backends/render_gl46` (OpenGL 4.6 Core `RenderBackend` consuming Coil's immutable `DrawList` + GPU glyph texture atlas) so Coil renders natively on GPU at 60–144+ FPS and can embed directly into an existing OpenGL host context (like **Serpent Engine** — without requiring SDL3 or CPU pixel readback!).
+   - Keep the GPU backend interface clean (`DrawList` → batched quads/rects/glyphs/clips) so **Vulkan** (`render_vulkan`) and Metal follow the exact same pipeline.
+4. **Core Editor Widgets Vertical Slice:** `Panel`, `Slider`, `Checkbox`, `TextInput` (plain callbacks + setters first), tested live on the GPU backend (and embeddable inside Serpent).
+5. **Deferred to Post-GPU / v2.0 (on demand):** EPIC-009 (async `CommandRouter` & `PropertyStore`), EPIC-014 (`AutomationService` & MCP), EPIC-015 (editor-scale stress suite).
+
+<details>
+<summary>Previous Roadmap to Milestone 2 (archived 2026-11-07)</summary>
 
 1. EPIC-006: spec 6 (SPEC-0023, Milestone 1), then spec 5 (capture). Spec 3b (gradients) moves after
    Milestone 2.
@@ -48,6 +63,8 @@ to a button, 2026-11-01; EPIC-005 done 2026-11-02):
 9. EPIC-010 specs 5–6 (`Label`, labels example).
 10. EPIC-014 specs 1–2 (automation service).
 11. EPIC-011 specs 1–4: **Milestone 2**, the "Click me" counter, tested through `AutomationService`.
+
+</details>
 
 **After Milestone 2 (proposed 2026-11-07):** EPIC-015 (editor scale), with its prerequisite ADRs
 A–E drafted first, before the standard widget set grows.
