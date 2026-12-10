@@ -68,7 +68,7 @@ strict TDD practical for a UI library.
 | `render` | `Color`, `DrawList`, `Painter` primitives, `RenderBackend` port, `GpuSurface` port, font/image resource ids | foundation |
 | `tasks` | `TaskScheduler` port, `UiDispatcher`, `AsyncResult<T>`/`AsyncPromise<T>`, `Task<T>` coroutine type | foundation |
 | `core` | Widget base, tree, `WidgetHandle`, widget layout (through `layout`), input mapping → intents, focus, hit testing, `CommandRouter`, `PropertyStore`, styling, type registry | foundation, layout, platform, render, tasks |
-| `widgets` | Standard widgets: Button, Label, Panel, Box/Grid/Stack layouts, Slider, ScrollView, Viewport (GPU surface), … | core |
+| `widgets` | Standard widgets: Button, Label, Panel, Box/Grid/Stack layouts, Slider, ScrollView, Viewport (GPU surface), … | core, layout, platform, render (the types core's API exposes) |
 | `docking` | Dock model (pure data), dock view, panel factory registry, workspace serialization | core, widgets, automation, json |
 | `automation` | `AutomationService`: semantic tree snapshots, change events, `perform` (via virtual input device), `waitFor` | core |
 | `mcp` | MCP/JSON-RPC protocol logic mapped onto automation, commands, properties and capture; `McpTransport` port | automation, core, json |

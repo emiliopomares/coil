@@ -7,7 +7,7 @@
         "json": ["foundation"],
         "layout": ["foundation"],
         "core": ["foundation", "layout", "platform", "render", "tasks"],
-        "widgets": ["core"],
+        "widgets": ["core", "layout", "platform", "render"],
         "automation": ["core"],
         "docking": ["core", "widgets", "automation", "json"],
         "mcp": ["automation", "core", "json"],
