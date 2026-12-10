@@ -1,5 +1,5 @@
 # ADR-0015: Semantic automation tree (for agents, tests and accessibility)
-Status: Accepted (2026-11-01)
+Status: Accepted (2026-11-01), including Amendment 1
 
 ## Context
 AI agents (via MCP, ADR-0016), integration tests and screen readers all need the same thing: a
@@ -32,4 +32,24 @@ machine-readable description of what is on screen and a way to act on it, withou
 ## Consequences
 + One investment serves agents, end-to-end tests and accessibility.
 + Integration tests become readable: find by id, perform, then assert on the tree.
-− Every widget spec must define its role, name, value and actions (enforced by the spec template's DoD).
+− Every widget must define its role, name, value and actions (see Amendment 1 for the interim minimum).
+
+## Amendment 1 (2026-12-10): basic metadata now, the service later
+### Context
+The roadmap of 2026-12-09 defers `AutomationService` and MCP (EPIC-014) until after the core widget
+set and the GPU backends. Requiring full semantic info and a test path through the service before
+then would block the first widgets.
+
+### Decision
+- **Until EPIC-014, every widget publishes at least basic metadata** through the existing `Widget`
+  automation hook (`AutomationInfo`): role, name and enabled state, plus value and actions where
+  they are obvious (e.g. a button's press). This stays mandatory: a widget without a role and name
+  is still incomplete.
+- **Tests drive widgets through intents and public APIs** until the service exists; integration
+  tests through `AutomationService` follow with EPIC-014.
+- Stable `AutomationId`s, snapshots, `waitFor`, sensitive-data masking and accessibility bridges are
+  unchanged and arrive with EPIC-014.
+
+### Consequences
++ Widgets keep the automation contract from the start, so EPIC-014 is additive.
+− Until EPIC-014, agents and tests cannot act on widgets by automation id.

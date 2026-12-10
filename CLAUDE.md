@@ -82,7 +82,7 @@ Good testing practices:
   `std::shared_ptr` only when justified in review. Long-lived references to widgets use `WidgetHandle`
   (generational), never raw pointers stored beyond a call.
 - **Errors:** recoverable errors → `std::expected<T, coil::Error>`. Programmer errors (violated
-  preconditions) → `COIL_EXPECTS` / `COIL_ASSERT`. Coil code does not throw; nothing throws across a
+  preconditions) → `COIL_EXPECTS`. Coil code does not throw; nothing throws across a
   public API or plugin boundary. `[[nodiscard]]` on every function returning a value or error.
 - **Interfaces:** ports are abstract classes named after the role (`RenderBackend`, `InputSource`,
   `Transport`) with a virtual destructor, no data members, and copy/move deleted. Prefer composition
@@ -135,5 +135,6 @@ docs/architecture/  docs/adr/  docs/epics/  docs/specs/
 - When you are unsure what the user means, ask briefly instead of writing a 200-line spec to guess.
 - Report results honestly: show real test and lint output. Never claim something passes without
   having run it.
-- Commit only when the user asks. Commit messages: `feat(...)`, `fix(...)`, `test(...)`,
+- Commit automatically, without asking: one atomic commit per finished step, made once its tests
+  and `tools/check.sh` pass, then push. Commit messages: `feat(...)`, `fix(...)`, `test(...)`,
   `refactor(...)`, `docs`, `build`.
