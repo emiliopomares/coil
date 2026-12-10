@@ -13,6 +13,7 @@
 #include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_keycode.h>
 #include <SDL3/SDL_mouse.h>
+#include <SDL3/SDL_pixels.h>
 #include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_surface.h>
 #include <SDL3/SDL_video.h>
@@ -276,14 +277,6 @@ Sint32 toSdlTimeout(platform::Clock::Duration timeout) {
     const auto milliseconds = std::chrono::ceil<std::chrono::milliseconds>(timeout).count();
     return static_cast<Sint32>(
         std::min<std::int64_t>(milliseconds, std::numeric_limits<Sint32>::max()));
-}
-
-/// `pixel` composited over opaque black, rounded to nearest (SPEC-0022 rule 1).
-Pixel overBlack(Pixel pixel) {
-    const auto scaled = [alpha = pixel.a](std::uint8_t channel) {
-        return static_cast<std::uint8_t>(((channel * alpha) + 127) / 255);
-    };
-    return Pixel{.r = scaled(pixel.r), .g = scaled(pixel.g), .b = scaled(pixel.b), .a = 255};
 }
 
 /// WindowSystem backed by SDL3. Owns SDL's video subsystem for its lifetime (SPEC-0005). Also the
@@ -640,19 +633,47 @@ public:
         if (surface == nullptr) {
             return sdlFailure(ErrorCode::Internal, "SDL_GetWindowSurface failed");
         }
-        constexpr Pixel kOpaqueBlack{.r = 0, .g = 0, .b = 0, .a = 255};
-        for (int y = 0; y < surface->h; ++y) {
-            for (int x = 0; x < surface->w; ++x) {
-                const Pixel pixel =
-                    image.pixel(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y))
-                        .transform(overBlack)
-                        .value_or(kOpaqueBlack);
-                if (!SDL_WriteSurfacePixel(surface, x, y, pixel.r, pixel.g, pixel.b, pixel.a)) {
-                    return sdlFailure(ErrorCode::Internal, "SDL_WriteSurfacePixel failed");
-                }
+        if (std::cmp_greater(image.width(), std::numeric_limits<int>::max() / 4)) {
+            return makeUnexpected(ErrorCode::InvalidArgument, "image too wide to present");
+        }
+        // Pixels the image does not cover are opaque black (SPEC-0022 rule 1).
+        const int width =
+            std::cmp_less(image.width(), surface->w) ? static_cast<int>(image.width()) : surface->w;
+        const int height = std::cmp_less(image.height(), surface->h)
+                               ? static_cast<int>(image.height())
+                               : surface->h;
+        if (width < surface->w || height < surface->h) {
+            const Uint32 black = SDL_MapSurfaceRGBA(surface, 0, 0, 0, 255);
+            if (!SDL_FillSurfaceRect(surface, nullptr, black)) {
+                return sdlFailure(ErrorCode::Internal, "SDL_FillSurfaceRect failed");
             }
         }
-        if (!SDL_UpdateWindowSurface(window->handle.get())) {
+        if (width == 0 || height == 0) {
+            return updateSurface(*window);
+        }
+        // Composited over black and converted into the surface in one call: premultiplying a
+        // straight-alpha colour is compositing it over black, and the surface keeps no alpha.
+        // Pixel is laid out as SDL's RGBA32 (r, g, b, a bytes).
+        static_assert(sizeof(Pixel) == 4);
+        if (SDL_MUSTLOCK(surface) && !SDL_LockSurface(surface)) {
+            return sdlFailure(ErrorCode::Internal, "SDL_LockSurface failed");
+        }
+        const bool converted =
+            SDL_PremultiplyAlpha(width, height, SDL_PIXELFORMAT_RGBA32, image.pixels().data(),
+                                 static_cast<int>(image.width()) * 4, surface->format,
+                                 surface->pixels, surface->pitch, false);
+        if (SDL_MUSTLOCK(surface)) {
+            SDL_UnlockSurface(surface);
+        }
+        if (!converted) {
+            return sdlFailure(ErrorCode::Internal, "SDL_PremultiplyAlpha failed");
+        }
+        return updateSurface(*window);
+    }
+
+    /// Shows the window surface's contents.
+    [[nodiscard]] static Expected<void> updateSurface(const Window& window) {
+        if (!SDL_UpdateWindowSurface(window.handle.get())) {
             return sdlFailure(ErrorCode::Internal, "SDL_UpdateWindowSurface failed");
         }
         return {};

@@ -103,6 +103,30 @@ float roundedBoxDistance(Box box, CornerRadii radii, float px, float py) {
     return outside + inside - radius;
 }
 
+/// A box inside which every pixel of a rounded box is fully covered: the band between the corners'
+/// columns, inset one more pixel on each side so that rounding never leaves a coverage below 1.
+Box solidBand(Box box, CornerRadii radii) {
+    if (box.isEmpty()) {
+        return Box{};
+    }
+    const float limit = std::min(box.x1 - box.x0, box.y1 - box.y0) / 2.0F;
+    const auto clamped = [limit](float radius) {
+        return std::isnan(radius) ? 0.0F : std::clamp(radius, 0.0F, limit);
+    };
+    const float radius = std::max({clamped(radii.topLeft), clamped(radii.topRight),
+                                   clamped(radii.bottomRight), clamped(radii.bottomLeft)});
+    return Box{.x0 = box.x0 + radius + 1.0F,
+               .y0 = box.y0 + 1.0F,
+               .x1 = box.x1 - radius - 1.0F,
+               .y1 = box.y1 - 1.0F};
+}
+
+/// `value` as an index in [low, high]; `value` is finite.
+std::uint32_t toIndex(float value, std::uint32_t low, std::uint32_t high) {
+    return static_cast<std::uint32_t>(
+        std::clamp(value, static_cast<float>(low), static_cast<float>(high)));
+}
+
 /// Coverage of pixel (x, y) by a rounded box: a one-pixel ramp across the outline (rule 4).
 float roundedCoverage(Box box, CornerRadii radii, float x, float y) {
     if (box.isEmpty()) {
@@ -154,13 +178,13 @@ public:
 private:
     void drawCommand(const render::FillRect& command) {
         const Box box = toPixels(command.rect, m_scale);
-        fill(command.paint, box, [box](float x, float y) { return areaCoverage(box, x, y); });
+        fill(command.paint, box, box, [box](float x, float y) { return areaCoverage(box, x, y); });
     }
 
     void drawCommand(const render::FillRoundedRect& command) {
         const Box box = toPixels(command.rect, m_scale);
         const CornerRadii radii = scaled(command.radii, m_scale);
-        fill(command.paint, grown(box),
+        fill(command.paint, grown(box), solidBand(box, radii),
              [box, radii](float x, float y) { return roundedCoverage(box, radii, x, y); });
     }
 
@@ -177,7 +201,7 @@ private:
                                      .topRight = shrink(outerRadii.topRight),
                                      .bottomRight = shrink(outerRadii.bottomRight),
                                      .bottomLeft = shrink(outerRadii.bottomLeft)};
-        fill(command.paint, grown(outer), [=](float x, float y) {
+        fill(command.paint, grown(outer), Box{}, [=](float x, float y) {
             return std::max(0.0F, roundedCoverage(outer, outerRadii, x, y) -
                                       roundedCoverage(inner, innerRadii, x, y));
         });
@@ -251,9 +275,12 @@ private:
             .x0 = box.x0 - 1.0F, .y0 = box.y0 - 1.0F, .x1 = box.x1 + 1.0F, .y1 = box.y1 + 1.0F};
     }
 
-    /// Blends `paint` into every pixel of `bounds` (within the clip) with the given coverage.
+    /// Blends `paint` into every pixel of `bounds` (within the clip) with the given coverage. The
+    /// caller guarantees a coverage of exactly 1 for every pixel whose square lies inside `solid`;
+    /// such pixels that are also wholly inside the clip skip both coverage computations. The result
+    /// is the same, only faster: most of a large shape is its interior.
     template <typename Coverage>
-    void fill(const Paint& paint, Box bounds, Coverage coverage) {
+    void fill(const Paint& paint, Box bounds, Box solid, Coverage coverage) {
         const auto* color = std::get_if<Color>(&paint);
         const Box clip = m_clips.back();
         const Box area = intersect(bounds, clip);
@@ -271,15 +298,45 @@ private:
             static_cast<std::uint32_t>(std::min(static_cast<float>(m_width), std::ceil(area.x1)));
         const auto endY =
             static_cast<std::uint32_t>(std::min(static_cast<float>(m_height), std::ceil(area.y1)));
-        for (std::uint32_t y = firstY; y < endY; ++y) {
-            for (std::uint32_t x = firstX; x < endX; ++x) {
+        // Whole pixels inside both `solid` and the clip: columns [solidX0, solidX1), rows
+        // [solidY0, solidY1); empty when there are none.
+        const Box inner = intersect(solid, clip);
+        const bool hasInner = !inner.isEmpty();
+        const std::uint32_t solidX0 = hasInner ? toIndex(std::ceil(inner.x0), firstX, endX) : endX;
+        const std::uint32_t solidX1 =
+            hasInner ? toIndex(std::floor(inner.x1), solidX0, endX) : endX;
+        const std::uint32_t solidY0 = hasInner ? toIndex(std::ceil(inner.y0), firstY, endY) : endY;
+        const std::uint32_t solidY1 =
+            hasInner ? toIndex(std::floor(inner.y1), solidY0, endY) : endY;
+        const auto blendEdge = [&](std::uint32_t y, std::uint32_t fromX, std::uint32_t toX) {
+            const auto py = static_cast<float>(y);
+            for (std::uint32_t x = fromX; x < toX; ++x) {
                 const auto px = static_cast<float>(x);
-                const auto py = static_cast<float>(y);
                 const float amount = coverage(px, py) * areaCoverage(clip, px, py);
                 if (amount > 0.0F) {
                     blend(pixelAt(x, y), source, amount);
                 }
             }
+        };
+        for (std::uint32_t y = firstY; y < endY; ++y) {
+            if (y < solidY0 || y >= solidY1 || solidX0 == solidX1) {
+                blendEdge(y, firstX, endX);
+                continue;
+            }
+            blendEdge(y, firstX, solidX0);
+            const auto row =
+                std::next(m_pixels.begin(),
+                          static_cast<std::ptrdiff_t>(static_cast<std::size_t>(y) * m_width));
+            const auto from = std::next(row, static_cast<std::ptrdiff_t>(solidX0));
+            const auto to = std::next(row, static_cast<std::ptrdiff_t>(solidX1));
+            if (source.a == 1.0F) {
+                std::fill(from, to, source); // what blend() gives at full coverage and opacity
+            } else {
+                for (auto pixel = from; pixel != to; ++pixel) {
+                    blend(*pixel, source, 1.0F);
+                }
+            }
+            blendEdge(y, solidX1, endX);
         }
     }
 

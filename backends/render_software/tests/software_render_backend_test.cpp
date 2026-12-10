@@ -13,6 +13,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <memory>
@@ -178,6 +179,67 @@ TEST(SoftwareRenderBackend, AC4_AntiAliasesFractionalEdges) {
         render(4.0F, 1.0F, {FillRect{.rect = rect(0.25F, 0.0F, 0.5F, 1.0F), .paint = kRed}});
     EXPECT_TRUE(isNear(at(narrow, 0, 0), Pixel{.r = 255, .g = 0, .b = 0, .a = 128}));
     EXPECT_EQ(at(narrow, 1, 0), kClear);
+}
+
+/// Area of pixel (x, y)'s unit square inside [x0, x1) x [y0, y1).
+double overlap(std::uint32_t x, std::uint32_t y, double x0, double y0, double x1, double y1) {
+    const double px = x;
+    const double py = y;
+    const double width = std::max(0.0, std::min(px + 1.0, x1) - std::max(px, x0));
+    const double height = std::max(0.0, std::min(py + 1.0, y1) - std::max(py, y0));
+    return width * height;
+}
+
+// Large shapes have a solid interior the rasterizer fills without per-pixel coverage maths; every
+// pixel, interior or edge, must still get the coverage of rule 4.
+TEST(SoftwareRenderBackend, AC4_LargeRectsCoverEachPixelByArea) {
+    const Image image =
+        render(64.0F, 48.0F,
+               {PushClip{.rect = rect(10.5F, 0.0F, 39.75F, 40.75F)},
+                FillRect{.rect = rect(3.25F, 2.5F, 57.5F, 43.0F), .paint = kRed}, PopClip{}});
+    for (std::uint32_t y = 0; y < 48; ++y) {
+        for (std::uint32_t x = 0; x < 64; ++x) {
+            const double coverage =
+                overlap(x, y, 3.25, 2.5, 60.75, 45.5) * overlap(x, y, 10.5, 0.0, 50.25, 40.75);
+            const auto alpha = static_cast<std::uint8_t>(std::lround(coverage * 255.0));
+            const Pixel expected =
+                alpha == 0 ? kClear : Pixel{.r = 255, .g = 0, .b = 0, .a = alpha};
+            if (coverage == 1.0) {
+                EXPECT_EQ(at(image, x, y), kRedPixel) << "(" << x << ", " << y << ")";
+            } else {
+                EXPECT_TRUE(isNear(at(image, x, y), expected)) << "(" << x << ", " << y << ")";
+            }
+        }
+    }
+}
+
+TEST(SoftwareRenderBackend, AC6_LargeRoundedRectsAreSolidInsideAndSmoothAtCorners) {
+    // A 40 x 30 box with radius 8 at a fractional origin, in a clip that cuts its right side.
+    const Image image = render(64.0F, 48.0F,
+                               {PushClip{.rect = rect(0.0F, 0.0F, 38.5F, 48.0F)},
+                                FillRoundedRect{.rect = rect(4.5F, 6.5F, 40.0F, 30.0F),
+                                                .radii = CornerRadii::all(8.0F),
+                                                .paint = kHalfBlue},
+                                PopClip{}});
+    const Pixel halfBlue{.r = 0, .g = 0, .b = 255, .a = 128};
+    // Interior, including the rows level with the corners and the columns next to the clip.
+    for (std::uint32_t y = 7; y < 36; ++y) {
+        for (std::uint32_t x = 13; x < 38; ++x) {
+            EXPECT_TRUE(isNear(at(image, x, y), halfBlue)) << "(" << x << ", " << y << ")";
+        }
+    }
+    EXPECT_TRUE(isNear(at(image, 20, 6), Pixel{.r = 0, .g = 0, .b = 255, .a = 64})); // top edge
+    EXPECT_EQ(at(image, 4, 6), kClear);                                              // corner
+    EXPECT_EQ(at(image, 38, 20), at(image, 38, 21));                                 // clip edge
+    EXPECT_TRUE(isNear(at(image, 38, 20), Pixel{.r = 0, .g = 0, .b = 255, .a = 64}));
+    EXPECT_EQ(at(image, 39, 20), kClear);
+    // Mirror symmetry across the box's horizontal centre line (y = 21.5), left of the clip.
+    for (std::uint32_t y = 0; y < 21; ++y) {
+        for (std::uint32_t x = 0; x < 38; ++x) {
+            EXPECT_TRUE(isNear(at(image, x, y), at(image, x, 42 - y)))
+                << "(" << x << ", " << y << ")";
+        }
+    }
 }
 
 TEST(SoftwareRenderBackend, AC5_BlendsSourceOver) {
