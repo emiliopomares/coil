@@ -25,3 +25,4 @@ a new ADR that supersedes it.
 | [0017](0017-frame-capture.md) | Frame capture and software reference renderer | Accepted |
 | [0018](0018-third-party-dependencies.md) | Third-party dependencies | Accepted |
 | [0019](0019-layout-engine-and-modifiers.md) | Layout engine module, box constraints, modifier chains (amends 0006) | Accepted |
+| [0020](0020-opengl-render-backend.md) | OpenGL render backend, standalone and embedded (amends 0009, 0018) | Proposed |
