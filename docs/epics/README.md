@@ -17,7 +17,7 @@ implemented one at a time. An epic has no code of its own; it is done when all i
 | [EPIC-010](EPIC-010-text.md) | Text | Approved |
 | [EPIC-011](EPIC-011-button.md) | Button | Approved |
 | [EPIC-012](EPIC-012-vector-drawing.md) | Vector drawing: paths, curves, transforms, images | Proposed |
-| [EPIC-013](EPIC-013-ui-host.md) | UI host: windows that drive widget trees | Approved |
+| [EPIC-013](EPIC-013-ui-host.md) | UI host: windows that drive widget trees | Done |
 | [EPIC-014](EPIC-014-automation-service.md) | In-process automation service | Approved |
 | [EPIC-015](EPIC-015-editor-scale.md) | Editor scale: load-bearing decisions, proven under load | Proposed |
 | [EPIC-016](EPIC-016-widget-input-routing.md) | Widget input routing: hit testing, bubbling, capture, hover and focus | In Progress |

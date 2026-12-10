@@ -41,6 +41,11 @@ public:
     /// The context this widget is registered in.
     [[nodiscard]] UiContext& context() const noexcept;
 
+    /// Asks for this widget to be repainted: requests a frame from the context's frame scheduler,
+    /// if it has one; otherwise does nothing (SPEC-0050 rule 1). Adding, inserting, removing and
+    /// taking children invalidate (rule 2). Precondition: on the UI thread.
+    void invalidate();
+
     /// Appends `child` as the last child and takes ownership of it. Returns the child.
     /// Preconditions: on the UI thread; `child` is not null and belongs to this widget's context.
     template <std::derived_from<Widget> W>

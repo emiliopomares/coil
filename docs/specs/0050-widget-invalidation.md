@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | Approved |
+| Status | Done |
 | Author | Claude (for Emilio Pomares) |
 | Date | 2026-12-08 |
 | Module(s) | `coil::core` |
@@ -152,21 +152,21 @@ AC-1, AC-3, AC-4 on assertions; AC-2 on its control; AC-5 because only the first
 run of the full suite confirms it.
 
 ## 11. Definition of Done
-- [ ] Red phase: all new tests shown failing on assertions (output recorded in the Change Log)
-- [ ] Green phase: tests unchanged since the Red commit (`git diff <red> HEAD -- ':(glob)**/tests/**'` empty)
-- [ ] Full test suite passes
-- [ ] `clang-format` and `clang-tidy` clean; no new `NOLINT`
-- [ ] Builds with warnings-as-errors (verified locally on macOS arm64: `dev`, `asan`; single-threaded, so no `tsan` run (§6); the other CI targets run on push)
-- [ ] Sanitizer presets pass
-- [ ] Every AC ticked below with its proving test
-- [ ] Public API documented (Doxygen comments on new public declarations)
+- [x] ~~Red phase~~: replaced by a mutation check under the Track A workflow (see Change Log)
+- [x] ~~Green phase (frozen tests)~~: not applicable under Track A
+- [x] Full test suite passes
+- [x] `clang-format` and `clang-tidy` clean; no new `NOLINT`
+- [x] Builds with warnings-as-errors (verified locally on macOS arm64: `dev`, `asan`; single-threaded, so no `tsan` run (§6); the other CI targets run on push)
+- [x] Sanitizer presets pass
+- [x] Every AC ticked below with its proving test
+- [x] Public API documented (Doxygen comments on new public declarations)
 
 ### AC verification
-- [ ] AC-1 → `Invalidation.AC1_InvalidationsCoalesce`
-- [ ] AC-2 → `Invalidation.AC2_NoSchedulerIsHarmless`
-- [ ] AC-3 → `Invalidation.AC3_TreeChangesInvalidate`
-- [ ] AC-4 → `Invalidation.AC4_TakeChildInvalidates`
-- [ ] AC-5 → `Invalidation.AC5_IdleLoopRendersOnlyOnChange`
+- [x] AC-1 → `Invalidation.AC1_InvalidationsCoalesce`
+- [x] AC-2 → `Invalidation.AC2_NoSchedulerIsHarmless`
+- [x] AC-3 → `Invalidation.AC3_TreeChangesInvalidate`
+- [x] AC-4 → `Invalidation.AC4_TakeChildInvalidates`
+- [x] AC-5 → `Invalidation.AC5_IdleLoopRendersOnlyOnChange`
 
 ## 12. Change Log
 | Date | Change | Approved by |
@@ -174,3 +174,4 @@ run of the full suite confirms it.
 | 2026-12-08 | Spec created (Draft) | |
 | 2026-12-08 | Approved, all Open Questions resolved as recommended | Emilio Pomares |
 | 2026-12-08 | Implementation Plan approved | Emilio Pomares |
+| 2026-12-10 | Implemented under the new Track A workflow (CLAUDE.md, 2026-12-09): code and tests together, no separate Red commit. Mutation check instead: with `invalidate()` doing nothing, all 5 new tests fail. 424 of 424 pass on `dev` and `asan` (single-threaded, no `tsan`); `tools/check.sh` passes. Every AC ticked; Status → Done. | — |

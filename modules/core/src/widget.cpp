@@ -7,6 +7,7 @@
 #include <coil/foundation/error.hpp>
 #include <coil/foundation/geometry.hpp>
 #include <coil/layout/box_constraints.hpp>
+#include <coil/platform/frame_scheduler.hpp>
 #include <coil/render/draw_list.hpp>
 #include <coil/render/painter.hpp>
 
@@ -62,6 +63,13 @@ UiContext& Widget::context() const noexcept {
     return *m_context;
 }
 
+void Widget::invalidate() {
+    COIL_EXPECTS(m_context->isUiThread());
+    if (platform::FrameScheduler* scheduler = m_context->frameScheduler(); scheduler != nullptr) {
+        scheduler->requestFrame();
+    }
+}
+
 void Widget::insertOwned(std::size_t index, std::unique_ptr<Widget> child) {
     COIL_EXPECTS(m_context->isUiThread());
     COIL_EXPECTS(child->m_context == m_context);
@@ -69,6 +77,7 @@ void Widget::insertOwned(std::size_t index, std::unique_ptr<Widget> child) {
     child->m_parent = this;
     m_children.insert(std::next(m_children.begin(), static_cast<std::ptrdiff_t>(index)),
                       std::move(child));
+    invalidate(); // SPEC-0050 rule 2
 }
 
 void Widget::removeChild(Widget& child) {
@@ -87,6 +96,7 @@ std::unique_ptr<Widget> Widget::takeChild(Widget& child) {
     std::unique_ptr<Widget> owned = std::move(*found);
     m_children.erase(found);
     owned->m_parent = nullptr;
+    invalidate(); // SPEC-0050 rule 2 (removeChild goes through here)
     return owned;
 }
 
