@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | Approved |
+| Status | Done |
 | Date | 2026-11-01 |
 | Origin | "Can we plan forward into placing some interesting content? (say a button …)" (2026-11-01) |
 
@@ -34,3 +34,4 @@ Deliver as **one cohesive vertical slice** (no 4-spec split needed):
 | 2026-11-01 | Epic proposed (roadmap) | |
 | 2026-11-02 | `Button` is a composite holding a `Label` child (ADR-0005 Amendment 1) | Emilio Pomares |
 | 2026-11-02 | Epic approved | Emilio Pomares |
+| 2026-12-10 | Delivered as one vertical slice (Track A): `widgets` module (`Label`, `Button`) and `examples/click_me`, with unit tests; Milestone 2 reached; Status → Done | — |

@@ -14,8 +14,8 @@ implemented one at a time. An epic has no code of its own; it is done when all i
 | [EPIC-007](EPIC-007-input-and-intents.md) | Input and intents | Done |
 | [EPIC-008](EPIC-008-widget-tree.md) | Widget tree | Approved |
 | [EPIC-009](EPIC-009-commands-and-state.md) | Commands and state | Approved |
-| [EPIC-010](EPIC-010-text.md) | Text | Approved |
-| [EPIC-011](EPIC-011-button.md) | Button | Approved |
+| [EPIC-010](EPIC-010-text.md) | Text | Done |
+| [EPIC-011](EPIC-011-button.md) | Button | Done |
 | [EPIC-012](EPIC-012-vector-drawing.md) | Vector drawing: paths, curves, transforms, images | Proposed |
 | [EPIC-013](EPIC-013-ui-host.md) | UI host: windows that drive widget trees | Done |
 | [EPIC-014](EPIC-014-automation-service.md) | In-process automation service | Approved |

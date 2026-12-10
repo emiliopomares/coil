@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | Approved |
+| Status | Done |
 | Date | 2026-11-01 |
 | Origin | Roadmap to a button (2026-11-01): "text first" (before the button) |
 
@@ -38,7 +38,7 @@ measurable sizes for layout, and a `Label` widget displays it sharply at any dis
 | 2 | [SPEC-0032](../specs/0032-text-freetype-backend.md): `text_freetype` backend: HarfBuzz shaping, FreeType rasterization, bundled default font | Done | 1 |
 | 3 | [SPEC-0033](../specs/0033-glyph-runs-and-glyph-cache.md): Glyph runs in the `DrawList`; glyph cache in the software renderer | Done | 1; EPIC-006 spec 3 |
 | 4 | [SPEC-0034](../specs/0034-text-measurement.md): Text measurement for layout (intrinsic sizes) | Done | 1; EPIC-004 |
-| 5 | `Label` widget (`widgets` module): single line, clipped, aligned; basic automation node — **consolidated into Milestone 2 vertical slice with `Button` (see EPIC-011)** | Ready (Vertical Slice) | 3, 4; EPIC-008 |
+| 5 | `Label` widget (`widgets` module): single line, clipped, aligned; basic automation node — **consolidated into Milestone 2 vertical slice with `Button` (see EPIC-011)** | Done | 3, 4; EPIC-008 |
 
 ## Notes
 - New vcpkg dependencies: `freetype` and `harfbuzz`, already allowed by ADR-0018 (O-2) in
@@ -54,3 +54,4 @@ measurable sizes for layout, and a `Label` widget displays it sharply at any dis
 | 2026-11-02 | `Label` refined: built-in primitive on the public API only; clip on overflow; start/centre/end alignment; plain style parameters | Emilio Pomares |
 | 2026-11-02 | Epic approved | Emilio Pomares |
 | 2026-12-05 | "Glyph atlas" → "glyph cache" for the software renderer (SPEC-0033 Q3); a texture atlas belongs to GPU backends | Emilio Pomares |
+| 2026-12-10 | Spec 5 (`Label`) delivered in the EPIC-011 slice; Status → Done | — |
