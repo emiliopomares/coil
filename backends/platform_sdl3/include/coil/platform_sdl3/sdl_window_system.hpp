@@ -16,6 +16,11 @@ struct SdlWindowSystemOptions {
     /// SDL video driver to use (e.g. "cocoa", "x11", "wayland", "windows", "offscreen").
     /// Empty: let SDL choose the platform default.
     std::string videoDriver;
+    /// Windows get an OpenGL back buffer instead of a window surface (ADR-0020): draw them through
+    /// createGlContext (sdl_gl_context.hpp); presentImage then fails for them.
+    bool openGl = false;
+    /// Windows are created hidden, for tests and offscreen GL work.
+    bool hiddenWindows = false;
 };
 
 /// Creates a WindowSystem backed by SDL3. Initializes SDL's video subsystem; the returned object

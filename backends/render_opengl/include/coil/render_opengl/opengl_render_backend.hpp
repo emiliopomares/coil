@@ -1,0 +1,75 @@
+#pragma once
+
+#include <coil/foundation/error.hpp>
+#include <coil/foundation/geometry.hpp>
+#include <coil/render/draw_list.hpp>
+#include <coil/render/font_rasterizer.hpp>
+#include <coil/render/render_backend.hpp>
+#include <coil/tasks/async_result.hpp>
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+
+namespace coil::render_opengl {
+
+/// A GL entry point as a loader returns it (for example SDL_GL_GetProcAddress); nullptr if absent.
+using GlProc = void (*)();
+/// Looks up GL entry point `name` in the current context.
+using GetProcAddress = std::function<GlProc(const char* name)>;
+
+/// A framebuffer the caller owns, which a target draws into (ADR-0020 decision 3). 0 is the
+/// default framebuffer of the current context, for example a window's back buffer.
+struct FramebufferBinding {
+    std::uint32_t framebuffer = 0;
+};
+
+/// OpenGL 4.1 Core renderer (ADR-0020). It never creates a context, a window or a swap chain:
+/// every call, construction and destruction included, needs its context current on the UI thread.
+/// It saves and restores the GL state it changes, so it can draw between a host's passes.
+class OpenGlRenderBackend final : public render::RenderBackend {
+public:
+    struct Impl;
+
+    /// A renderer for the context current now, loading GL through `getProcAddress`. Fails with
+    /// Unavailable if an entry point is missing or the context is older than GL 4.1, and with
+    /// Internal if its shaders do not build. Precondition: `glyphs` (may be null: no text) outlives
+    /// the renderer.
+    [[nodiscard]] static Expected<std::unique_ptr<OpenGlRenderBackend>>
+    create(const GetProcAddress& getProcAddress, const render::FontRasterizer* glyphs = nullptr);
+
+    /// For create() only.
+    explicit OpenGlRenderBackend(std::unique_ptr<Impl> impl) noexcept;
+    ~OpenGlRenderBackend() override;
+    OpenGlRenderBackend(const OpenGlRenderBackend&) = delete;
+    OpenGlRenderBackend& operator=(const OpenGlRenderBackend&) = delete;
+    OpenGlRenderBackend(OpenGlRenderBackend&&) = delete;
+    OpenGlRenderBackend& operator=(OpenGlRenderBackend&&) = delete;
+
+    /// A target drawing into `binding`, whose pixel size the caller keeps equal to the target's
+    /// (resizeTarget after a resize). present() flushes but never swaps; capture() reads the
+    /// framebuffer's current contents. Same errors as createTarget.
+    [[nodiscard]] Expected<render::RenderTargetId>
+    createFramebufferTarget(const render::RenderTargetDesc& desc, FramebufferBinding binding);
+
+    /// An offscreen target with its own back and front textures.
+    [[nodiscard]] Expected<render::RenderTargetId>
+    createTarget(const render::RenderTargetDesc& desc) override;
+    [[nodiscard]] Expected<void> destroyTarget(render::RenderTargetId id) override;
+    [[nodiscard]] Expected<void> resizeTarget(render::RenderTargetId id,
+                                              const render::RenderTargetDesc& desc) override;
+    /// Clears the target to transparent and draws `frame`. Fails with Unavailable for glyph runs
+    /// (not drawn yet), and with Internal if GL reports an error.
+    [[nodiscard]] Expected<void> submit(render::RenderTargetId id,
+                                        const render::DrawList& frame) override;
+    [[nodiscard]] Expected<void> present(render::RenderTargetId id) override;
+    /// Read back at once with glReadPixels (ADR-0020 decision 3).
+    [[nodiscard]] tasks::AsyncResult<render::CapturedFrame>
+    capture(render::RenderTargetId id, std::optional<Rect> region) override;
+
+private:
+    std::unique_ptr<Impl> m_impl;
+};
+
+} // namespace coil::render_opengl

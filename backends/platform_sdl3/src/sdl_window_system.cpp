@@ -4,6 +4,7 @@
 #include <coil/platform/clock.hpp>
 #include <coil/platform/input_source.hpp>
 #include <coil/platform/window_system.hpp>
+#include <coil/platform_sdl3/sdl_gl_context.hpp>
 #include <coil/platform_sdl3/sdl_window_system.hpp>
 
 #include <SDL3/SDL_error.h>
@@ -446,9 +447,11 @@ private:
     std::vector<platform::WindowEvent> m_pendingEvents;  ///< Translated, not yet polled.
     std::vector<platform::RawInputEvent> m_pendingInput; ///< Translated, not yet polled.
     std::uint64_t m_nextId = 1; ///< Next id to issue; ids are never reused.
+    SdlWindowSystemOptions m_options;
 
 public:
-    SdlWindowSystem() = default;
+    explicit SdlWindowSystem(SdlWindowSystemOptions options)
+        : m_options{std::move(options)} {}
 
     ~SdlWindowSystem() override {
         m_windows.clear(); // Windows must be destroyed before the video subsystem shuts down.
@@ -477,6 +480,12 @@ public:
         SDL_WindowFlags flags = SDL_WINDOW_HIGH_PIXEL_DENSITY;
         if (desc.resizable) {
             flags |= SDL_WINDOW_RESIZABLE;
+        }
+        if (m_options.openGl) {
+            flags |= SDL_WINDOW_OPENGL;
+        }
+        if (m_options.hiddenWindows) {
+            flags |= SDL_WINDOW_HIDDEN;
         }
         SdlWindowPtr handle{
             SDL_CreateWindow(desc.title.c_str(), desc.size.width, desc.size.height, flags)};
@@ -704,6 +713,15 @@ public:
         return takeLive(m_pendingInput);
     }
 
+    /// Whether windows get a GL back buffer.
+    [[nodiscard]] bool openGl() const noexcept { return m_options.openGl; }
+
+    /// The SDL window of a live window, or nullptr.
+    [[nodiscard]] SDL_Window* sdlWindow(platform::WindowId id) const noexcept {
+        const Window* window = find(id);
+        return window == nullptr ? nullptr : window->handle.get();
+    }
+
     /// SDL's id for a live window (SPEC-0006 sdlWindowId).
     [[nodiscard]] Expected<std::uint32_t> sdlWindowId(platform::WindowId id) const {
         const Window* window = find(id);
@@ -733,7 +751,21 @@ createSdlWindowSystem(const SdlWindowSystemOptions& options) {
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
         return sdlFailure(ErrorCode::Unavailable, "cannot initialize SDL video");
     }
-    return std::make_unique<SdlWindowSystem>();
+    if (options.openGl) {
+        // GL 4.1 Core, forward compatible: the newest macOS has, and a subset of every later
+        // version (ADR-0020 decision 1).
+        const bool set =
+            SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4) &&
+            SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1) &&
+            SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE) &&
+            SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG) &&
+            SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+        if (!set) {
+            SDL_QuitSubSystem(SDL_INIT_VIDEO);
+            return sdlFailure(ErrorCode::Unavailable, "cannot request a GL 4.1 Core context");
+        }
+    }
+    return std::make_unique<SdlWindowSystem>(options);
 }
 
 Expected<std::uint32_t> sdlWindowId(const platform::WindowSystem& system, platform::WindowId id) {
@@ -753,6 +785,76 @@ inputSourceOf(platform::WindowSystem& system) {
                               "window system was not created by createSdlWindowSystem");
     }
     return std::ref<platform::InputSource>(*sdlSystem);
+}
+
+struct SdlGlContext::Impl {
+    Impl(const SdlWindowSystem& system, platform::WindowId window, SDL_GLContext context) noexcept
+        : system{&system}
+        , window{window}
+        , context{context} {}
+
+    Impl(const Impl&) = delete;
+    Impl& operator=(const Impl&) = delete;
+    Impl(Impl&&) = delete;
+    Impl& operator=(Impl&&) = delete;
+
+    ~Impl() { SDL_GL_DestroyContext(context); }
+
+    const SdlWindowSystem* system;
+    platform::WindowId window;
+    SDL_GLContext context;
+};
+
+SdlGlContext::SdlGlContext(std::unique_ptr<Impl> impl) noexcept
+    : m_impl{std::move(impl)} {}
+
+SdlGlContext::~SdlGlContext() = default;
+
+Expected<void> SdlGlContext::makeCurrent() {
+    SDL_Window* window = m_impl->system->sdlWindow(m_impl->window);
+    if (window == nullptr) {
+        return notFound(m_impl->window);
+    }
+    if (!SDL_GL_MakeCurrent(window, m_impl->context)) {
+        return sdlFailure(ErrorCode::Internal, "SDL_GL_MakeCurrent failed");
+    }
+    return {};
+}
+
+Expected<void> SdlGlContext::swapBuffers() {
+    SDL_Window* window = m_impl->system->sdlWindow(m_impl->window);
+    if (window == nullptr) {
+        return notFound(m_impl->window);
+    }
+    if (!SDL_GL_SwapWindow(window)) {
+        return sdlFailure(ErrorCode::Internal, "SDL_GL_SwapWindow failed");
+    }
+    return {};
+}
+
+SdlGlContext::Proc SdlGlContext::procAddress(const char* name) noexcept {
+    return SDL_GL_GetProcAddress(name);
+}
+
+Expected<std::unique_ptr<SdlGlContext>> createGlContext(platform::WindowSystem& system,
+                                                        platform::WindowId id) {
+    const auto* sdlSystem = dynamic_cast<const SdlWindowSystem*>(&system);
+    if (sdlSystem == nullptr || !sdlSystem->openGl()) {
+        return makeUnexpected(ErrorCode::InvalidArgument,
+                              "window system was not created by createSdlWindowSystem with openGl");
+    }
+    SDL_Window* window = sdlSystem->sdlWindow(id);
+    if (window == nullptr) {
+        return notFound(id);
+    }
+    SDL_GLContext context = SDL_GL_CreateContext(window);
+    if (context == nullptr) {
+        return sdlFailure(ErrorCode::Unavailable, "SDL_GL_CreateContext failed");
+    }
+    auto impl = std::make_unique<SdlGlContext::Impl>(*sdlSystem, id, context);
+    // Vsync where available; without it frames are still paced by the FrameScheduler.
+    static_cast<void>(SDL_GL_SetSwapInterval(1));
+    return std::make_unique<SdlGlContext>(std::move(impl));
 }
 
 } // namespace coil::platform_sdl3
