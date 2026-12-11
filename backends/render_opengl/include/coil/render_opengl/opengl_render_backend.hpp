@@ -60,7 +60,8 @@ public:
     [[nodiscard]] Expected<void> resizeTarget(render::RenderTargetId id,
                                               const render::RenderTargetDesc& desc) override;
     /// Clears the target to transparent and draws `frame`. Fails with Unavailable for glyph runs
-    /// (not drawn yet), and with Internal if GL reports an error.
+    /// without a FontRasterizer or that overflow the glyph atlas, with the rasterizer's errors, and
+    /// with Internal if GL reports an error.
     [[nodiscard]] Expected<void> submit(render::RenderTargetId id,
                                         const render::DrawList& frame) override;
     [[nodiscard]] Expected<void> present(render::RenderTargetId id) override;

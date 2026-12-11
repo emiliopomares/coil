@@ -4,6 +4,7 @@
 #include <coil/platform/window_system.hpp>
 #include <coil/platform_sdl3/sdl_gl_context.hpp>
 #include <coil/platform_sdl3/sdl_window_system.hpp>
+#include <coil/render/font_rasterizer.hpp>
 #include <coil/render_opengl/opengl_render_backend.hpp>
 
 #include <expected>
@@ -12,7 +13,8 @@
 
 namespace gpu_tests {
 
-coil::Expected<std::unique_ptr<GlHarness>> GlHarness::create() {
+coil::Expected<std::unique_ptr<GlHarness>>
+GlHarness::create(const coil::render::FontRasterizer* glyphs) {
     auto harness = std::make_unique<GlHarness>();
     auto windows = coil::platform_sdl3::createSdlWindowSystem(
         {.videoDriver = {}, .openGl = true, .hiddenWindows = true});
@@ -31,7 +33,7 @@ coil::Expected<std::unique_ptr<GlHarness>> GlHarness::create() {
     }
     harness->context = std::move(*context);
     auto renderer = coil::render_opengl::OpenGlRenderBackend::create(
-        &coil::platform_sdl3::SdlGlContext::procAddress);
+        &coil::platform_sdl3::SdlGlContext::procAddress, glyphs);
     if (!renderer) {
         return std::unexpected{renderer.error()};
     }

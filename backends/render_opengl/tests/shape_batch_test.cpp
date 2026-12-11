@@ -1,20 +1,28 @@
 // DrawList -> shape instances: the CPU half of render_opengl, checked without a GPU (ADR-0020
 // decisions 7, 8). The shader's coverage is checked against render_software in integration/opengl.
+#include "../src/glyph_atlas.hpp"
 #include "../src/shape_batch.hpp"
 
+#include <coil/foundation/error.hpp>
 #include <coil/foundation/geometry.hpp>
 #include <coil/render/color.hpp>
 #include <coil/render/draw_list.hpp>
 #include <coil/render/paint.hpp>
+#include <coil/render/testing/fake_text_engine.hpp>
+#include <coil/render/text.hpp>
 
 #include <gtest/gtest.h>
 
 #include <array>
+#include <cstdint>
 #include <limits>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace {
 
+using coil::foundation::Point;
 using coil::foundation::Rect;
 using coil::render::Color;
 using coil::render::CornerRadii;
@@ -23,11 +31,17 @@ using coil::render::DrawGlyphRun;
 using coil::render::DrawList;
 using coil::render::FillRect;
 using coil::render::FillRoundedRect;
+using coil::render::FontId;
+using coil::render::GlyphId;
 using coil::render::LinearGradient;
 using coil::render::PopClip;
 using coil::render::PushClip;
+using coil::render::ShapedGlyph;
 using coil::render::StrokeBorder;
+using coil::render::testing::FakeTextEngine;
 using coil::render_opengl::detail::buildShapes;
+using coil::render_opengl::detail::GlyphAtlas;
+using coil::render_opengl::detail::GlyphSource;
 using coil::render_opengl::detail::ShapeInstance;
 using coil::render_opengl::detail::ShapeKind;
 
@@ -44,7 +58,10 @@ std::vector<ShapeInstance> shapes(const std::vector<DrawCommand>& commands, floa
     for (const DrawCommand& command : commands) {
         list.append(command);
     }
-    return buildShapes(list, scale, 100, 50);
+    auto built = buildShapes(list, scale, 100, 50);
+    EXPECT_TRUE(built.has_value() && built->has_value()) << "buildShapes failed";
+    return built.has_value() && built->has_value() ? std::move(**built)
+                                                   : std::vector<ShapeInstance>{};
 }
 
 using Box = std::array<float, 4>;
@@ -141,6 +158,85 @@ TEST(ShapeBatch, InstancesKeepDrawingOrder) {
     ASSERT_EQ(result.size(), 2U);
     EXPECT_EQ(result.at(0).color, (Box{0.0F, 0.0F, 1.0F, 1.0F}));
     EXPECT_EQ(result.at(1).color, (Box{0.5F, 0.0F, 0.0F, 0.5F}));
+}
+
+/// A run of `text` (code points as glyph ids, 5 DIPs apart) at size 10 from `origin`.
+DrawGlyphRun textRun(FontId font, const std::string& text, Point origin, Color color) {
+    DrawGlyphRun run{.origin = origin, .run = {}, .color = color};
+    run.run.font = font;
+    run.run.size = 10.0F;
+    float x = 0.0F;
+    for (const char c : text) {
+        run.run.glyphs.push_back(
+            ShapedGlyph{.glyph = GlyphId{.value = static_cast<std::uint32_t>(c)},
+                        .position = {.x = x, .y = 0.0F},
+                        .advance = 5.0F,
+                        .cluster = 0});
+        x += 5.0F;
+    }
+    return run;
+}
+
+/// The instances for `list` with glyphs from `engine` through `atlas`; empty (and a test failure)
+/// if building fails or the atlas is full.
+std::vector<ShapeInstance> glyphShapes(const DrawList& list, float scale, FakeTextEngine& engine,
+                                       GlyphAtlas& atlas) {
+    auto built =
+        buildShapes(list, scale, 100, 50, GlyphSource{.rasterizer = &engine, .atlas = &atlas});
+    EXPECT_TRUE(built.has_value() && built->has_value()) << "buildShapes failed";
+    return built.has_value() && built->has_value() ? std::move(**built)
+                                                   : std::vector<ShapeInstance>{};
+}
+
+TEST(ShapeBatch, GlyphsHangFromTheirRoundedPenAndPointIntoTheAtlas) {
+    FakeTextEngine engine;
+    const FontId font = engine.addFont({});
+    GlyphAtlas atlas{64};
+    DrawList list;
+    // Pen at (10.4, 20.6) rounds to (10, 21); the fake bitmap is 5 x 10 with its top 8 above.
+    list.append(textRun(font, "a b", {.x = 10.4F, .y = 20.6F}, kHalfRed));
+    const auto result = glyphShapes(list, 1.0F, engine, atlas);
+    ASSERT_EQ(result.size(), 2U); // the space draws nothing
+    EXPECT_EQ(result.at(0).params.at(0), static_cast<float>(ShapeKind::Glyph));
+    EXPECT_EQ(result.at(0).box, (Box{10.0F, 13.0F, 15.0F, 23.0F}));
+    EXPECT_EQ(result.at(0).inner, (Box{0.0F, 0.0F, 0.0F, 0.0F}));
+    EXPECT_EQ(result.at(0).color, (Box{0.5F, 0.0F, 0.0F, 0.5F}));
+    EXPECT_EQ(result.at(1).box, (Box{20.0F, 13.0F, 25.0F, 23.0F})); // pen 10.4 + 10 rounds to 20
+    EXPECT_EQ(result.at(1).inner, (Box{5.0F, 0.0F, 0.0F, 0.0F}));   // second slot in the shelf
+}
+
+TEST(ShapeBatch, GlyphsAtScaleUseThePixelSize) {
+    FakeTextEngine engine;
+    const FontId font = engine.addFont({});
+    GlyphAtlas atlas{64};
+    DrawList list;
+    list.append(textRun(font, "a", {.x = 1.0F, .y = 10.0F}, kBlue));
+    const auto result = glyphShapes(list, 2.0F, engine, atlas);
+    ASSERT_EQ(result.size(), 1U);
+    // Pixel size 20: a 10 x 20 bitmap, top 16 above the pen at (2, 20).
+    EXPECT_EQ(result.front().box, (Box{2.0F, 4.0F, 12.0F, 24.0F}));
+}
+
+TEST(ShapeBatch, AFullAtlasAsksForARebuild) {
+    FakeTextEngine engine;
+    const FontId font = engine.addFont({});
+    GlyphAtlas atlas{8}; // room for one 5 x 10 glyph? no: 10 rows do not fit in 8
+    DrawList list;
+    list.append(textRun(font, "a", {.x = 0.0F, .y = 10.0F}, kBlue));
+    const auto built =
+        buildShapes(list, 1.0F, 100, 50, GlyphSource{.rasterizer = &engine, .atlas = &atlas});
+    ASSERT_TRUE(built.has_value());
+    EXPECT_FALSE(built->has_value());
+}
+
+TEST(ShapeBatch, GlyphsWithoutASourceAreUnavailable) {
+    FakeTextEngine engine;
+    const FontId font = engine.addFont({});
+    DrawList list;
+    list.append(textRun(font, "a", {.x = 0.0F, .y = 10.0F}, kBlue));
+    const auto built = buildShapes(list, 1.0F, 100, 50);
+    ASSERT_FALSE(built.has_value());
+    EXPECT_EQ(built.error().code(), coil::foundation::ErrorCode::Unavailable);
 }
 
 } // namespace

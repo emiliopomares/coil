@@ -44,6 +44,7 @@ void main() {
 
 inline constexpr std::string_view kShapeFragmentShader = R"(#version 410 core
 uniform vec2 targetSize;
+uniform sampler2D atlas;
 
 flat in vec4 vBox;
 flat in vec4 vRadii;
@@ -95,8 +96,11 @@ void main() {
         coverage = areaCoverage(vBox, p);
     } else if (vKind < 1.5) {
         coverage = roundedCoverage(vBox, vRadii, p);
-    } else {
+    } else if (vKind < 2.5) {
         coverage = max(0.0, roundedCoverage(vBox, vRadii, p) - roundedCoverage(vInner, vInnerRadii, p));
+    } else {
+        // Glyph: the bitmap's texel for this pixel (SPEC-0033 rule 5).
+        coverage = texelFetch(atlas, ivec2(vInner.xy + (p - vBox.xy)), 0).r;
     }
     float amount = coverage * areaCoverage(vClip, p);
     if (amount <= 0.0) {

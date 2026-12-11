@@ -6,6 +6,7 @@
 #include <coil/platform/window_system.hpp>
 #include <coil/platform_sdl3/sdl_gl_context.hpp>
 #include <coil/render/draw_list.hpp>
+#include <coil/render/font_rasterizer.hpp>
 #include <coil/render/render_backend.hpp>
 #include <coil/render_opengl/opengl_render_backend.hpp>
 #include <coil/tasks/async_result.hpp>
@@ -21,7 +22,9 @@ namespace gpu_tests {
 class GlHarness {
 public:
     /// Fails if SDL or the GL context cannot be set up (a GPU test then fails; it never skips).
-    [[nodiscard]] static coil::Expected<std::unique_ptr<GlHarness>> create();
+    /// `glyphs` (may be null: no text) must outlive the harness.
+    [[nodiscard]] static coil::Expected<std::unique_ptr<GlHarness>>
+    create(const coil::render::FontRasterizer* glyphs = nullptr);
 
     [[nodiscard]] coil::render_opengl::OpenGlRenderBackend& renderer() { return *m_renderer; }
 
@@ -35,7 +38,6 @@ public:
     std::unique_ptr<coil::platform_sdl3::SdlGlContext> context;
 
 private:
-    friend class GlRenderBackend;
     std::unique_ptr<coil::render_opengl::OpenGlRenderBackend> m_renderer;
 };
 

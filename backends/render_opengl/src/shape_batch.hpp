@@ -1,10 +1,15 @@
 #pragma once
 
+#include "glyph_atlas.hpp"
+
+#include <coil/foundation/error.hpp>
 #include <coil/render/draw_list.hpp>
+#include <coil/render/font_rasterizer.hpp>
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace coil::render_opengl::detail {
@@ -28,6 +33,7 @@ enum class ShapeKind : std::uint8_t {
     Rect = 0,        ///< Pixel area inside `box`.
     RoundedRect = 1, ///< One-pixel ramp across the rounded outline of `box`.
     Border = 2,      ///< Rounded `box` minus rounded `inner`.
+    Glyph = 3,       ///< Atlas coverage: `box` is the bitmap's pixels, `inner.xy` its texel.
 };
 
 /// One instance of the shape shader: a quad of whole pixels and what to cover within it. Laid out
@@ -48,11 +54,20 @@ struct ShapeInstance {
 static_assert(sizeof(ShapeInstance) == std::size_t{8} * 4 * sizeof(float),
               "eight tightly packed vec4");
 
-/// The instances for the shapes of `frame`, in drawing order, on a target of `width` x `height`
-/// pixels at `scale` pixels per DIP. Like render_software: shapes with a non-finite or empty box,
-/// and gradient paints, draw nothing; clips nest and an unmatched PopClip is ignored; a shape
-/// outside the target or its clip gets no instance. Glyph runs are skipped.
-[[nodiscard]] std::vector<ShapeInstance> buildShapes(const render::DrawList& frame, float scale,
-                                                     std::uint32_t width, std::uint32_t height);
+/// Where glyph runs get their bitmaps; both null for a renderer without text.
+struct GlyphSource {
+    const render::FontRasterizer* rasterizer = nullptr;
+    GlyphAtlas* atlas = nullptr;
+};
+
+/// The instances for `frame`, in drawing order, on a target of `width` x `height` pixels at
+/// `scale` pixels per DIP. Like render_software: shapes with a non-finite or empty box, and
+/// gradient paints, draw nothing; clips nest and an unmatched PopClip is ignored; anything outside
+/// the target or its clip gets no instance. Glyphs are placed as SPEC-0033 rules 3-5 say: at pixel
+/// size run.size x scale, pen rounded to whole pixels. nullopt when the atlas is full (clear it and
+/// build again). Fails with the rasterizer's error, or Unavailable for glyphs without a source.
+[[nodiscard]] Expected<std::optional<std::vector<ShapeInstance>>>
+buildShapes(const render::DrawList& frame, float scale, std::uint32_t width, std::uint32_t height,
+            GlyphSource glyphs = {});
 
 } // namespace coil::render_opengl::detail

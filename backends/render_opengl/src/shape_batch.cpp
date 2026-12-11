@@ -1,15 +1,20 @@
 #include "shape_batch.hpp"
 
+#include "glyph_atlas.hpp"
+
+#include <coil/foundation/error.hpp>
 #include <coil/foundation/geometry.hpp>
 #include <coil/render/color.hpp>
 #include <coil/render/draw_list.hpp>
 #include <coil/render/paint.hpp>
+#include <coil/render/text.hpp>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <optional>
 #include <utility>
 #include <variant>
@@ -78,8 +83,9 @@ std::optional<std::array<float, 4>> premultiplied(const render::Paint& paint) {
 
 class Builder {
 public:
-    Builder(float scale, std::uint32_t width, std::uint32_t height)
+    Builder(float scale, std::uint32_t width, std::uint32_t height, GlyphSource glyphs)
         : m_scale{scale}
+        , m_glyphs{glyphs}
         , m_target{.x0 = 0.0F,
                    .y0 = 0.0F,
                    .x1 = static_cast<float>(width),
@@ -91,6 +97,13 @@ public:
     }
 
     [[nodiscard]] std::vector<ShapeInstance> take() { return std::move(m_instances); }
+
+    /// Whether building must stop: an error, or a full atlas.
+    [[nodiscard]] bool stopped() const noexcept { return m_error.has_value() || m_atlasFull; }
+
+    [[nodiscard]] const std::optional<Error>& error() const noexcept { return m_error; }
+
+    [[nodiscard]] bool atlasFull() const noexcept { return m_atlasFull; }
 
 private:
     void addCommand(const render::FillRect& command) {
@@ -140,11 +153,57 @@ private:
         }
     }
 
-    void addCommand(const render::DrawGlyphRun& /*command*/) {}
+    void addCommand(const render::DrawGlyphRun& command) {
+        if (command.run.glyphs.empty()) {
+            return;
+        }
+        if (m_glyphs.rasterizer == nullptr || m_glyphs.atlas == nullptr) {
+            m_error = Error{ErrorCode::Unavailable, "no FontRasterizer for glyph runs"};
+            return;
+        }
+        const std::optional<std::array<float, 4>> color = premultiplied(command.color);
+        const float pixelSize = command.run.size * m_scale;
+        for (const render::ShapedGlyph& glyph : command.run.glyphs) {
+            Expected<std::optional<PlacedGlyph>> placed = m_glyphs.atlas->place(
+                *m_glyphs.rasterizer, command.run.font, glyph.glyph, pixelSize);
+            if (!placed) {
+                m_error = placed.error();
+                return;
+            }
+            if (!placed->has_value()) {
+                m_atlasFull = true;
+                return;
+            }
+            const PlacedGlyph& bitmap = **placed;
+            if (bitmap.width == 0 || bitmap.height == 0) {
+                continue;
+            }
+            const auto penX =
+                static_cast<float>(std::lround((command.origin.x + glyph.position.x) * m_scale));
+            const auto penY =
+                static_cast<float>(std::lround((command.origin.y + glyph.position.y) * m_scale));
+            const float left = penX + static_cast<float>(bitmap.left);
+            const float top = penY - static_cast<float>(bitmap.top);
+            const PixelBox box{.x0 = left,
+                               .y0 = top,
+                               .x1 = left + static_cast<float>(bitmap.width),
+                               .y1 = top + static_cast<float>(bitmap.height)};
+            ShapeInstance shape;
+            shape.box = toArray(box);
+            shape.inner = {static_cast<float>(bitmap.atlasX), static_cast<float>(bitmap.atlasY),
+                           0.0F, 0.0F};
+            shape.params = {static_cast<float>(ShapeKind::Glyph), 0.0F, 0.0F, 0.0F};
+            pushColored(color, box, box, shape);
+        }
+    }
 
     /// Adds `shape` over the whole pixels of `bounds` inside the clip, unless nothing is drawn.
     void push(const render::Paint& paint, PixelBox box, PixelBox bounds, ShapeInstance shape) {
-        const std::optional<std::array<float, 4>> color = premultiplied(paint);
+        pushColored(premultiplied(paint), box, bounds, shape);
+    }
+
+    void pushColored(const std::optional<std::array<float, 4>>& color, PixelBox box,
+                     PixelBox bounds, ShapeInstance shape) {
         const PixelBox clip = m_clips.back();
         const PixelBox area = intersect(intersect(bounds, clip), m_target);
         if (!color || box.isEmpty() || area.isEmpty()) {
@@ -161,6 +220,9 @@ private:
     }
 
     float m_scale;
+    GlyphSource m_glyphs;
+    std::optional<Error> m_error;
+    bool m_atlasFull = false;
     PixelBox m_target;
     std::vector<PixelBox> m_clips; ///< The first entry is the whole target.
     std::vector<ShapeInstance> m_instances;
@@ -168,11 +230,22 @@ private:
 
 } // namespace
 
-std::vector<ShapeInstance> buildShapes(const render::DrawList& frame, float scale,
-                                       std::uint32_t width, std::uint32_t height) {
-    Builder builder{scale, width, height};
+Expected<std::optional<std::vector<ShapeInstance>>> buildShapes(const render::DrawList& frame,
+                                                                float scale, std::uint32_t width,
+                                                                std::uint32_t height,
+                                                                GlyphSource glyphs) {
+    Builder builder{scale, width, height, glyphs};
     for (const render::DrawCommand& command : frame.commands()) {
         builder.add(command);
+        if (builder.stopped()) {
+            break;
+        }
+    }
+    if (builder.error()) {
+        return std::unexpected{*builder.error()};
+    }
+    if (builder.atlasFull()) {
+        return std::optional<std::vector<ShapeInstance>>{};
     }
     return builder.take();
 }

@@ -1,4 +1,5 @@
 #include "gl_api.hpp"
+#include "glyph_atlas.hpp"
 #include "shaders.hpp"
 #include "shape_batch.hpp"
 
@@ -233,6 +234,9 @@ Expected<GLuint> linkProgram(const GlFunctions& gl, std::string_view vertexSourc
     return program;
 }
 
+/// The glyph atlas's side: 2048 x 2048 one-byte texels (4 MiB), room for thousands of UI glyphs.
+constexpr std::uint32_t kAtlasSize = 2048;
+
 /// One colour buffer an owned target draws into or shows.
 struct Surface {
     GLuint texture = 0;
@@ -274,6 +278,7 @@ struct OpenGlRenderBackend::Impl {
         for (auto& [id, target] : targets) {
             releaseSurfaces(target);
         }
+        gl.deleteTextures(1, &atlasTexture);
         gl.deleteBuffers(1, &instanceBuffer);
         gl.deleteBuffers(1, &cornerBuffer);
         gl.deleteVertexArrays(1, &vertexArray);
@@ -299,6 +304,19 @@ struct OpenGlRenderBackend::Impl {
         }
         program = *linked;
         targetSizeLocation = gl.getUniformLocation(program, "targetSize");
+        atlasLocation = gl.getUniformLocation(program, "atlas");
+
+        // The glyph atlas: one channel, texel for pixel, never filtered (SPEC-0033 rule 5).
+        gl.genTextures(1, &atlasTexture);
+        gl.activeTexture(detail::kGlTexture0);
+        gl.bindTexture(detail::kGlTexture2d, atlasTexture);
+        gl.texParameteri(detail::kGlTexture2d, detail::kGlTextureMinFilter, detail::kGlNearest);
+        gl.texParameteri(detail::kGlTexture2d, detail::kGlTextureMagFilter, detail::kGlNearest);
+        gl.texParameteri(detail::kGlTexture2d, detail::kGlTextureWrapS, detail::kGlClampToEdge);
+        gl.texParameteri(detail::kGlTexture2d, detail::kGlTextureWrapT, detail::kGlClampToEdge);
+        gl.texImage2D(detail::kGlTexture2d, 0, static_cast<GLint>(detail::kGlR8),
+                      static_cast<GLsizei>(atlas.size()), static_cast<GLsizei>(atlas.size()), 0,
+                      detail::kGlRed, detail::kGlUnsignedByte, nullptr);
 
         gl.genVertexArrays(1, &vertexArray);
         gl.bindVertexArray(vertexArray);
@@ -389,13 +407,50 @@ struct OpenGlRenderBackend::Impl {
         return id;
     }
 
-    [[nodiscard]] Expected<void> draw(const Target& target, const render::DrawList& frame) const {
+    /// The frame's instances, placing its glyphs; a full atlas is cleared and the frame built once
+    /// more. Unavailable if the frame's glyphs alone do not fit.
+    [[nodiscard]] Expected<std::vector<detail::ShapeInstance>>
+    build(const Target& target, const render::DrawList& frame) {
+        const detail::GlyphSource source{.rasterizer = glyphs, .atlas = &atlas};
+        for (int attempt = 0; attempt < 2; ++attempt) {
+            Expected<std::optional<std::vector<detail::ShapeInstance>>> built = detail::buildShapes(
+                frame, target.desc.scale, target.size.width, target.size.height, source);
+            if (!built) {
+                return std::unexpected{built.error()};
+            }
+            if (built->has_value()) {
+                return std::move(**built);
+            }
+            atlas.clear();
+        }
+        return makeUnexpected(ErrorCode::Unavailable,
+                              "the frame's glyphs do not fit in the glyph atlas");
+    }
+
+    /// Copies newly packed glyph coverage into the atlas texture.
+    void uploadGlyphs() {
+        gl.activeTexture(detail::kGlTexture0);
+        gl.bindTexture(detail::kGlTexture2d, atlasTexture);
+        gl.pixelStorei(detail::kGlUnpackAlignment, 1);
+        for (const detail::AtlasUpload& upload : atlas.takeUploads()) {
+            gl.texSubImage2D(detail::kGlTexture2d, 0, static_cast<GLint>(upload.x),
+                             static_cast<GLint>(upload.y), static_cast<GLsizei>(upload.width),
+                             static_cast<GLsizei>(upload.height), detail::kGlRed,
+                             detail::kGlUnsignedByte, upload.coverage.data());
+        }
+    }
+
+    [[nodiscard]] Expected<void> draw(const Target& target, const render::DrawList& frame) {
         if (target.size.isEmpty()) {
             return {};
         }
-        const std::vector<detail::ShapeInstance> shapes =
-            detail::buildShapes(frame, target.desc.scale, target.size.width, target.size.height);
+        Expected<std::vector<detail::ShapeInstance>> built = build(target, frame);
+        if (!built) {
+            return std::unexpected{built.error()};
+        }
+        const std::vector<detail::ShapeInstance>& shapes = *built;
         const StateGuard guard{gl};
+        uploadGlyphs();
         gl.bindFramebuffer(detail::kGlFramebuffer, target.drawFramebuffer());
         gl.viewport(0, 0, static_cast<GLsizei>(target.size.width),
                     static_cast<GLsizei>(target.size.height));
@@ -415,6 +470,7 @@ struct OpenGlRenderBackend::Impl {
             gl.useProgram(program);
             gl.uniform2f(targetSizeLocation, static_cast<float>(target.size.width),
                          static_cast<float>(target.size.height));
+            gl.uniform1i(atlasLocation, 0); // texture unit 0, bound by uploadGlyphs
             gl.bindVertexArray(vertexArray);
             gl.bindBuffer(detail::kGlArrayBuffer, instanceBuffer);
             gl.bufferData(
@@ -471,6 +527,9 @@ struct OpenGlRenderBackend::Impl {
     const render::FontRasterizer* glyphs;
     GLuint program = 0;
     GLint targetSizeLocation = -1;
+    GLint atlasLocation = -1;
+    detail::GlyphAtlas atlas{kAtlasSize};
+    GLuint atlasTexture = 0;
     GLuint vertexArray = 0;
     GLuint cornerBuffer = 0;
     GLuint instanceBuffer = 0;
@@ -551,11 +610,16 @@ Expected<void> OpenGlRenderBackend::submit(RenderTargetId id, const render::Draw
     if (target == m_impl->targets.end()) {
         return unknownTarget(id);
     }
-    const bool hasText = std::ranges::any_of(frame.commands(), [](const render::DrawCommand& c) {
-        return std::holds_alternative<render::DrawGlyphRun>(c);
-    });
-    if (hasText) {
-        return makeUnexpected(ErrorCode::Unavailable, "render_opengl does not draw glyph runs yet");
+    if (m_impl->glyphs == nullptr) {
+        // As render_software (SPEC-0033 rule 8): refuse text up front, before drawing anything.
+        const bool hasText =
+            std::ranges::any_of(frame.commands(), [](const render::DrawCommand& command) {
+                return std::holds_alternative<render::DrawGlyphRun>(command);
+            });
+        if (hasText) {
+            return makeUnexpected(ErrorCode::Unavailable,
+                                  "this renderer has no FontRasterizer for glyph runs");
+        }
     }
     return m_impl->draw(target->second, frame);
 }
