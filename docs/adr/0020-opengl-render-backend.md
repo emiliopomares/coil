@@ -1,5 +1,5 @@
 # ADR-0020: OpenGL render backend, standalone and embedded
-Status: Proposed (2026-12-10). Amends ADR-0009 (backend order), ADR-0018 (loader) and the roadmap
+Status: Accepted (2026-12-11). Amends ADR-0009 (backend order), ADR-0018 (loader) and the roadmap
 (`render_gl46`).
 
 ## Context
@@ -29,8 +29,11 @@ Three facts constrain the design:
    - a `FontRasterizer`, for glyphs.
 
    All of its calls assume that its context is current on the UI thread (ADR-0010).
-   - **Loader:** glad, generated for GL 4.1 Core and loaded through that function (ADR-0018). It
-     stays private to the backend.
+   - **Loader:** a private function table of typed GL function pointers, filled through that
+     function. The GL types and enum values it needs are declared privately (they are fixed by the
+     GL specification). There is no third-party loader. *Decided 2026-12-11:* vcpkg's glad (0.1.36)
+     keeps function pointers in mutable globals, which CLAUDE.md §5 forbids, so glad is dropped. The
+     table also makes the fake GL for CPU-side tests a second table, not a wrapper layer.
 3. **Targets draw into a framebuffer that the caller names.** The backend adds its own
    `createFramebufferTarget(desc, FramebufferBinding)`. `FramebufferBinding` holds a GL
    framebuffer name (0 = the default framebuffer) and the target's pixel size.
@@ -81,7 +84,9 @@ Three facts constrain the design:
      instances, batches and clip state, plus atlas packing. It runs against a fake GL function table
      that records calls, so it needs no GPU.
    - **GPU tests run on a real context.** They render offscreen through `createTarget` and compare
-     `capture` with `render_software`. They are registered under the `gpu` CTest label, behind the
+     `capture` with `render_software`. They live in `integration/opengl/`, a composition root like
+     `examples/`, since only a composition root may combine `platform_sdl3` (which creates the
+     context) with renderers. They are registered under the `gpu` CTest label, behind the
      CMake option `COIL_GPU_TESTS`:
      - on by default in the `dev` and `release` presets;
      - off in the CI presets until a GPU runner exists.
@@ -105,12 +110,20 @@ Three facts constrain the design:
 − Dragging a window edge on macOS still blocks the app's event loop. Redrawing during the drag
   needs an SDL event watch, which is a separate decision.
 
-## Delivery (Track A specs after acceptance)
-1. `render_opengl` skeleton: loader, fake GL table, and `FramebufferBinding`/offscreen targets with
-   `FillRect`, plus a GPU parity test.
-2. Rounded rects, borders and clips in the shader, with parity tests.
-3. Glyph atlas and `DrawGlyphRun`.
-4. `UiWindow` `Direct` mode and SDL GL windows. `click_me` gains `--gpu` and then uses GL by
-   default.
-5. Embedding: an `embedded_gl` example in which a host-owned SDL GL loop draws its own scene and
-   overlays Coil, showing that its state is restored.
+## Delivery (Track A slices after acceptance)
+The first goal is an editor-style demo (decided 2026-12-11): a GL viewport showing a world grid,
+driven by the mouse, between resizable panels.
+1. `render_opengl` with offscreen and framebuffer targets: rects, rounded rects, borders and clips
+   in one shader. `platform_sdl3` GL contexts. GPU parity tests against `render_software`.
+2. Glyph atlas and `DrawGlyphRun`.
+3. `UiWindow` `Direct` mode and SDL GL windows. `click_me` runs on GL.
+4. A `Splitter` widget: horizontal or vertical, with a draggable divider, minimum sizes, and
+   nesting.
+5. A `Viewport` widget for ADR-0009's `GpuSurface`: a `DrawSurface` command in the `DrawList`, and
+   backend-owned offscreen targets that the application renders into through native GL handles.
+6. `examples/viewport`: panels around a viewport that draws an infinite world grid with axis lines.
+   The camera is trackpad-friendly:
+   - left-drag orbits;
+   - right-drag or Shift+left-drag pans;
+   - scrolling zooms towards the cursor.
+7. Later: embedding into a host's GL loop (`examples/embedded_gl`), then `render_vulkan`.

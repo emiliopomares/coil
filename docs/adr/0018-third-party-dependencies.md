@@ -11,7 +11,7 @@ changing one place.
 | GoogleTest / GoogleMock | Tests | `*/tests/` | ADR-0003 |
 | SDL3 | Windows, input devices, clipboard, IME | `backends/platform_sdl3` | O-3 |
 | Vulkan headers, volk, Vulkan Memory Allocator | Vulkan renderer | `backends/render_vulkan` | MoltenVK on macOS (O-4) |
-| OpenGL loader (glad) | OpenGL renderer (second backend) | `backends/render_opengl` | |
+| *(none)* | OpenGL renderer: own function table, no loader library (ADR-0020) | `backends/render_opengl` | glad dropped 2026-12-11: global state |
 | FreeType + HarfBuzz | Font rasterization and text shaping | `backends/text_freetype` | O-2 |
 | msgpack-cxx | Remote wire encoding | `modules/remote` (private) | O-1 |
 | nlohmann/json | JSON (MCP, workspaces) | `modules/json` (private) | O-8. Public API is `Value` ↔ JSON only |

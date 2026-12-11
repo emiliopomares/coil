@@ -42,9 +42,19 @@ With `layout`, `render_software`, `text_freetype` (SPEC-0031..0034), `core` widg
 2. **Milestone 2 — Single Vertical Slice (`widgets`: `Label` + `Button` + `"Click me"` example):**
    - Implement `Label` (single line, alignment, clipping) and `Button` (normal/hover/pressed/focused/disabled states, pointer click + `Activate` intent, direct `onClick` callback, lightweight `AutomationNode`).
    - Ship a runnable `examples/click_me` demo showing a `"Click me"` button updating `"Clicked N times"` on `UiWindow`, backed by deterministic unit tests.
-3. **TOP PRIORITY — GPU Render Backends (`backends/render_gl46` → `render_vulkan` / `render_metal`):**
-   - Implement `backends/render_gl46` (OpenGL 4.6 Core `RenderBackend` consuming Coil's immutable `DrawList` + GPU glyph texture atlas) so Coil renders natively on GPU at 60–144+ FPS and can embed directly into an existing OpenGL host context (like **Serpent Engine** — without requiring SDL3 or CPU pixel readback!).
-   - Keep the GPU backend interface clean (`DrawList` → batched quads/rects/glyphs/clips) so **Vulkan** (`render_vulkan`) and Metal follow the exact same pipeline.
+3. **TOP PRIORITY: an editor viewport demo on the GPU (ADR-0020, accepted 2026-12-11).**
+   `backends/render_opengl` targets GL 4.1 Core, so it runs on macOS and inside Serpent's 4.6
+   context. It never owns the context and loads GL through its own function table. The slices, in
+   order:
+   1. GL shapes and clips, with GPU parity tests;
+   2. the glyph atlas;
+   3. `UiWindow` direct presentation, with `click_me` on GL;
+   4. the `Splitter` widget;
+   5. the `Viewport` widget (`GpuSurface`, `DrawSurface`);
+   6. `examples/viewport`: resizable panels around a GL world-grid viewport with an orbit, pan and
+      zoom camera driven by the mouse or trackpad.
+
+   Then embedding into a host GL loop, then `render_vulkan` on the same instance and shader layout.
 4. **Core Editor Widgets Vertical Slice:** `Panel`, `Slider`, `Checkbox`, `TextInput` (plain callbacks + setters first), tested live on the GPU backend (and embeddable inside Serpent).
 5. **Deferred to Post-GPU / v2.0 (on demand):** EPIC-009 (async `CommandRouter` & `PropertyStore`), EPIC-014 (`AutomationService` & MCP), EPIC-015 (editor-scale stress suite).
 
