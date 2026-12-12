@@ -8,6 +8,7 @@
 #include <coil/render/color.hpp>
 #include <coil/render/draw_list.hpp>
 #include <coil/render/paint.hpp>
+#include <coil/render/surface.hpp>
 #include <coil/render/testing/fake_text_engine.hpp>
 #include <coil/render/text.hpp>
 
@@ -16,6 +17,7 @@
 #include <array>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -237,6 +239,47 @@ TEST(ShapeBatch, GlyphsWithoutASourceAreUnavailable) {
     const auto built = buildShapes(list, 1.0F, 100, 50);
     ASSERT_FALSE(built.has_value());
     EXPECT_EQ(built.error().code(), coil::foundation::ErrorCode::Unavailable);
+}
+
+/// Instances for `commands` on a 100 x 50 pixel target, with `surfaces`.
+coil::foundation::Expected<std::optional<std::vector<ShapeInstance>>>
+withSurfaces(const std::vector<DrawCommand>& commands,
+             const coil::render_opengl::detail::SurfaceTextures& surfaces) {
+    DrawList list;
+    for (const DrawCommand& command : commands) {
+        list.append(command);
+    }
+    return buildShapes(list, 2.0F, 100, 50, GlyphSource{}, surfaces);
+}
+
+TEST(ShapeBatch, SurfacesCarryTheirTextureAndSize) {
+    const coil::render_opengl::detail::SurfaceTextures surfaces{
+        {7, {.texture = 42, .size = {.width = 30, .height = 20}}},
+        {8, {.texture = 43, .size = {.width = 0, .height = 20}}}};
+    const auto built =
+        withSurfaces({coil::render::DrawSurface{.rect = rect(1.25F, 2.0F, 10.0F, 5.0F),
+                                                .surface = coil::render::SurfaceId{.value = 7}},
+                      coil::render::DrawSurface{.rect = rect(0, 0, 10, 10),
+                                                .surface = coil::render::SurfaceId{.value = 8}}},
+                     surfaces);
+    ASSERT_TRUE(built.has_value());
+    const std::vector<ShapeInstance> result =
+        built.value_or(std::nullopt).value_or(std::vector<ShapeInstance>{});
+    ASSERT_EQ(result.size(), 1U); // the empty surface draws nothing
+    EXPECT_EQ(result.front().box, (Box{2.5F, 4.0F, 22.5F, 14.0F}));
+    EXPECT_EQ(result.front().quad, (Box{2.0F, 4.0F, 23.0F, 14.0F}));
+    EXPECT_EQ(result.front().inner, (Box{0.0F, 0.0F, 30.0F, 20.0F}));
+    EXPECT_EQ(result.front().params,
+              (Box{static_cast<float>(ShapeKind::Surface), 42.0F, 0.0F, 0.0F}));
+}
+
+TEST(ShapeBatch, AnUnknownSurfaceIsNotFound) {
+    const auto built =
+        withSurfaces({coil::render::DrawSurface{.rect = rect(0, 0, 10, 10),
+                                                .surface = coil::render::SurfaceId{.value = 9}}},
+                     {});
+    ASSERT_FALSE(built.has_value());
+    EXPECT_EQ(built.error().code(), coil::foundation::ErrorCode::NotFound);
 }
 
 } // namespace

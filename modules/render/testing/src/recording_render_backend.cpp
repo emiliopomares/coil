@@ -3,6 +3,7 @@
 #include <coil/foundation/image.hpp>
 #include <coil/render/draw_list.hpp>
 #include <coil/render/render_backend.hpp>
+#include <coil/render/surface.hpp>
 #include <coil/render/testing/recording_render_backend.hpp>
 #include <coil/tasks/async_result.hpp>
 
@@ -118,6 +119,44 @@ Expected<RenderTargetDesc> RecordingRenderBackend::desc(RenderTargetId id) const
         return unknownTarget(id);
     }
     return target->second.desc;
+}
+
+namespace {
+
+std::unexpected<Error> unknownSurface(SurfaceId id) {
+    return makeUnexpected(ErrorCode::NotFound, std::format("surface {}", id.value));
+}
+
+} // namespace
+
+Expected<SurfaceId> RecordingRenderBackend::createSurface(SurfaceSize size) {
+    const SurfaceId id{.value = m_nextSurface++};
+    m_surfaces.emplace(id.value, size);
+    return id;
+}
+
+Expected<void> RecordingRenderBackend::resizeSurface(SurfaceId id, SurfaceSize size) {
+    const auto surface = m_surfaces.find(id.value);
+    if (surface == m_surfaces.end()) {
+        return unknownSurface(id);
+    }
+    surface->second = size;
+    return {};
+}
+
+Expected<void> RecordingRenderBackend::destroySurface(SurfaceId id) {
+    if (m_surfaces.erase(id.value) == 0) {
+        return unknownSurface(id);
+    }
+    return {};
+}
+
+Expected<SurfaceSize> RecordingRenderBackend::surfaceSize(SurfaceId id) const {
+    const auto surface = m_surfaces.find(id.value);
+    if (surface == m_surfaces.end()) {
+        return unknownSurface(id);
+    }
+    return surface->second;
 }
 
 } // namespace coil::render::testing

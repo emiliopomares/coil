@@ -7,6 +7,7 @@
 #include <coil/render/draw_list.hpp>
 #include <coil/render/font_rasterizer.hpp>
 #include <coil/render/render_backend.hpp>
+#include <coil/render/surface.hpp>
 #include <coil/render_software/software_render_backend.hpp>
 #include <coil/tasks/async_result.hpp>
 
@@ -53,6 +54,10 @@ std::unexpected<Error> invalidDesc() {
 
 std::unexpected<Error> unknownTarget(RenderTargetId id) {
     return makeUnexpected(ErrorCode::NotFound, std::format("render target {}", id.value));
+}
+
+std::unexpected<Error> unknownSurface(render::SurfaceId id) {
+    return makeUnexpected(ErrorCode::NotFound, std::format("surface {}", id.value));
 }
 
 /// A transparent image of the target's pixel size, ceil(size x scale) (SPEC-0021 rule 1).
@@ -111,7 +116,7 @@ Expected<void> SoftwareRenderBackend::submit(RenderTargetId id, const DrawList& 
     }
     return detail::rasterize(
         frame, target->second.desc.scale, target->second.back,
-        detail::GlyphSource{.rasterizer = m_glyphs, .cache = m_glyphCache.get()});
+        detail::GlyphSource{.rasterizer = m_glyphs, .cache = m_glyphCache.get()}, m_surfaces);
 }
 
 Expected<void> SoftwareRenderBackend::present(RenderTargetId id) {
@@ -161,6 +166,44 @@ SoftwareRenderBackend::capture(RenderTargetId id, std::optional<Rect> region) {
     }
     return Result::ready(
         render::CapturedFrame{.image = std::move(image), .scale = target->second.desc.scale});
+}
+
+Expected<render::SurfaceId> SoftwareRenderBackend::createSurface(render::SurfaceSize size) {
+    const render::SurfaceId id{.value = m_nextSurface++};
+    m_surfaces.emplace(id.value, Image{size.width, size.height});
+    return id;
+}
+
+Expected<void> SoftwareRenderBackend::resizeSurface(render::SurfaceId id,
+                                                    render::SurfaceSize size) {
+    const auto surface = m_surfaces.find(id.value);
+    if (surface == m_surfaces.end()) {
+        return unknownSurface(id);
+    }
+    surface->second = Image{size.width, size.height};
+    return {};
+}
+
+Expected<void> SoftwareRenderBackend::destroySurface(render::SurfaceId id) {
+    if (m_surfaces.erase(id.value) == 0) {
+        return unknownSurface(id);
+    }
+    return {};
+}
+
+Expected<void> SoftwareRenderBackend::writeSurface(render::SurfaceId id, const Image& image) {
+    const auto surface = m_surfaces.find(id.value);
+    if (surface == m_surfaces.end()) {
+        return unknownSurface(id);
+    }
+    if (image.width() != surface->second.width() || image.height() != surface->second.height()) {
+        return makeUnexpected(ErrorCode::InvalidArgument,
+                              std::format("surface {} is {}x{}, the image {}x{}", id.value,
+                                          surface->second.width(), surface->second.height(),
+                                          image.width(), image.height()));
+    }
+    surface->second = image;
+    return {};
 }
 
 } // namespace coil::render_software

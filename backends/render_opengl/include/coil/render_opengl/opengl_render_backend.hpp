@@ -5,6 +5,7 @@
 #include <coil/render/draw_list.hpp>
 #include <coil/render/font_rasterizer.hpp>
 #include <coil/render/render_backend.hpp>
+#include <coil/render/surface.hpp>
 #include <coil/tasks/async_result.hpp>
 
 #include <cstdint>
@@ -23,6 +24,19 @@ using GetProcAddress = std::function<GlProc(const char* name)>;
 /// default framebuffer of the current context, for example a window's back buffer.
 struct FramebufferBinding {
     std::uint32_t framebuffer = 0;
+};
+
+/// A GPU surface's GL objects (ADR-0020 slice 5). The application binds `framebuffer` and draws
+/// into its `width` x `height` RGBA8 `texture` as GL does (row 0 at the bottom), writing
+/// straight-alpha sRGB values; DrawSurface shows them. All 0 for an empty surface. Valid until
+/// the surface is resized or destroyed.
+struct GlSurface {
+    std::uint32_t framebuffer = 0;
+    std::uint32_t texture = 0;
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+
+    friend constexpr bool operator==(GlSurface, GlSurface) = default;
 };
 
 /// OpenGL 4.1 Core renderer (ADR-0020). It never creates a context, a window or a swap chain:
@@ -68,6 +82,15 @@ public:
     /// Read back at once with glReadPixels (ADR-0020 decision 3).
     [[nodiscard]] tasks::AsyncResult<render::CapturedFrame>
     capture(render::RenderTargetId id, std::optional<Rect> region) override;
+
+    /// A surface is an RGBA8 texture with a framebuffer; see GlSurface. Fails with Internal if GL
+    /// reports an error.
+    [[nodiscard]] Expected<render::SurfaceId> createSurface(render::SurfaceSize size) override;
+    [[nodiscard]] Expected<void> resizeSurface(render::SurfaceId id,
+                                               render::SurfaceSize size) override;
+    [[nodiscard]] Expected<void> destroySurface(render::SurfaceId id) override;
+    /// Surface `id`'s GL objects, for the application to draw into. NotFound for an unknown id.
+    [[nodiscard]] Expected<GlSurface> glSurface(render::SurfaceId id) const;
 
 private:
     std::unique_ptr<Impl> m_impl;

@@ -45,6 +45,7 @@ void main() {
 inline constexpr std::string_view kShapeFragmentShader = R"(#version 410 core
 uniform vec2 targetSize;
 uniform sampler2D atlas;
+uniform sampler2D surface;
 
 flat in vec4 vBox;
 flat in vec4 vRadii;
@@ -92,21 +93,30 @@ float roundedCoverage(vec4 b, vec4 r, vec2 p) {
 void main() {
     vec2 p = vec2(floor(gl_FragCoord.x), targetSize.y - 1.0 - floor(gl_FragCoord.y));
     float coverage;
+    vec4 color = vColor;
     if (vKind < 0.5) {
         coverage = areaCoverage(vBox, p);
     } else if (vKind < 1.5) {
         coverage = roundedCoverage(vBox, vRadii, p);
     } else if (vKind < 2.5) {
         coverage = max(0.0, roundedCoverage(vBox, vRadii, p) - roundedCoverage(vInner, vInnerRadii, p));
-    } else {
+    } else if (vKind < 3.5) {
         // Glyph: the bitmap's texel for this pixel (SPEC-0033 rule 5).
         coverage = texelFetch(atlas, ivec2(vInner.xy + (p - vBox.xy)), 0).r;
+    } else {
+        // Surface: the texel the pixel's centre maps to (DrawSurface); GL rows go up, so the
+        // surface's top row is its last.
+        coverage = areaCoverage(vBox, p);
+        vec2 uv = floor((p + 0.5 - vBox.xy) / (vBox.zw - vBox.xy) * vInner.zw);
+        ivec2 texel = ivec2(clamp(uv, vec2(0.0), vInner.zw - 1.0));
+        vec4 straight = texelFetch(surface, ivec2(texel.x, int(vInner.w) - 1 - texel.y), 0);
+        color = vec4(straight.rgb * straight.a, straight.a);
     }
     float amount = coverage * areaCoverage(vClip, p);
     if (amount <= 0.0) {
         discard;
     }
-    fragColor = vColor * amount;
+    fragColor = color * amount;
 }
 )";
 

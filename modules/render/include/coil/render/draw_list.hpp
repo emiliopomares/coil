@@ -3,6 +3,7 @@
 #include <coil/foundation/geometry.hpp>
 #include <coil/render/color.hpp>
 #include <coil/render/paint.hpp>
+#include <coil/render/surface.hpp>
 #include <coil/render/text.hpp>
 
 #include <span>
@@ -75,9 +76,21 @@ struct DrawGlyphRun {
     friend bool operator==(const DrawGlyphRun&, const DrawGlyphRun&) = default;
 };
 
+/// Shows surface `surface`'s current pixels stretched over `rect` (ADR-0009 GpuSurface, ADR-0020
+/// slice 5). Pixel (x, y) of the target, if inside `rect` scaled to pixels, shows the surface pixel
+/// floor((x + 0.5 - left) / width * surfaceWidth) (likewise for y), clamped into the surface; edges
+/// are covered by area like FillRect. The surface's pixels are straight-alpha sRGB, blended
+/// source-over. An empty surface draws nothing.
+struct DrawSurface {
+    Rect rect;
+    SurfaceId surface;
+
+    friend constexpr bool operator==(DrawSurface, DrawSurface) = default;
+};
+
 /// One recorded drawing operation (ADR-0009).
-using DrawCommand =
-    std::variant<FillRect, FillRoundedRect, StrokeBorder, PushClip, PopClip, DrawGlyphRun>;
+using DrawCommand = std::variant<FillRect, FillRoundedRect, StrokeBorder, PushClip, PopClip,
+                                 DrawGlyphRun, DrawSurface>;
 
 /// Recorded drawing, in painting order. Plain data: copyable, movable, comparable.
 class DrawList {

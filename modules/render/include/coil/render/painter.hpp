@@ -4,6 +4,7 @@
 #include <coil/render/color.hpp>
 #include <coil/render/draw_list.hpp>
 #include <coil/render/paint.hpp>
+#include <coil/render/surface.hpp>
 #include <coil/render/text.hpp>
 
 #include <cstddef>
@@ -39,6 +40,8 @@ public:
     /// Records a DrawGlyphRun (a copy of `run`). Skipped if `run` has no glyphs, its size is not
     /// finite and > 0, or `origin` is not finite.
     void drawGlyphRun(Point origin, const ShapedRun& run, Color color);
+    /// Records a DrawSurface. Skipped like fillRect.
+    void drawSurface(Rect rect, SurfaceId surface);
 
     /// Number of clips currently open.
     [[nodiscard]] std::size_t clipDepth() const noexcept { return m_clipDepth; }

@@ -16,6 +16,7 @@
 #include <coil/tasks/async_result.hpp>
 
 #include <expected>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -129,6 +130,10 @@ void UiWindow::handleInput(const platform::RawInputEvent& event) {
     }
 }
 
+void UiWindow::setAfterLayout(std::function<Expected<void>()> afterLayout) {
+    m_afterLayout = std::move(afterLayout);
+}
+
 InputMapper& UiWindow::inputMapper() noexcept {
     return m_mapper;
 }
@@ -170,6 +175,11 @@ Expected<void> UiWindow::syncTarget() {
 Expected<void> UiWindow::drawFrame() {
     if (Expected<void> laidOut = layout::layoutRoot(*m_root, m_desc.size); !laidOut) {
         return laidOut;
+    }
+    if (m_afterLayout) {
+        if (Expected<void> prepared = m_afterLayout(); !prepared) {
+            return prepared; // rule 8
+        }
     }
     render::DrawList frame;
     m_root->paintTree(frame);

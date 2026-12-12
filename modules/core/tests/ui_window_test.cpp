@@ -355,6 +355,39 @@ TEST(UiWindow, AC12_DirectErrorsAreReportedAndLeaveTheFrameDue) {
     EXPECT_FALSE(failing.scheduler.frameDue());
 }
 
+TEST(UiWindow, AC13_AfterLayoutRunsBetweenLayoutAndPaintAndItsErrorEndsTheFrame) {
+    Harness h;
+    const std::unique_ptr<UiWindow> ui = h.makeWindow();
+    ASSERT_NE(ui, nullptr);
+    std::vector<Rect> boundsSeen;
+    std::size_t framesBefore = 99;
+    Expected<void> result;
+    ui->setAfterLayout([&] -> Expected<void> {
+        boundsSeen.push_back(h.root->bounds());
+        framesBefore =
+            h.renderer.recording().frames(h.target()).value_or(std::vector<DrawList>{}).size();
+        return result;
+    });
+    ASSERT_TRUE(ui->renderFrame().has_value());
+    const std::vector<Rect> firstLayout{
+        Rect{.origin = Point{}, .size = Size{.width = 200, .height = 100}}};
+    EXPECT_EQ(boundsSeen, firstLayout);
+    EXPECT_EQ(framesBefore, 0U); // called before the frame was submitted
+
+    ASSERT_TRUE(h.clock.advance(kInterval).has_value());
+    ASSERT_TRUE(
+        h.windows.userResize(h.window, WindowSize{.width = 300, .height = 150}).has_value());
+    h.deliverEvents(*ui);
+    result = std::unexpected{coil::Error{ErrorCode::Unavailable, "no surface"}};
+    const Expected<void> rendered = ui->renderFrame();
+    ASSERT_FALSE(rendered.has_value());
+    EXPECT_EQ(rendered.error().code(), ErrorCode::Unavailable);
+    EXPECT_EQ(boundsSeen.back().size, (Size{.width = 300, .height = 150})); // the new layout
+    EXPECT_EQ(h.renderer.recording().frames(h.target()).value_or(std::vector<DrawList>{}).size(),
+              1U);
+    EXPECT_TRUE(h.scheduler.frameDue());
+}
+
 TEST(UiWindowDeathTest, AC8_OffThreadRenderDies) {
     GTEST_FLAG_SET(death_test_style, "threadsafe");
     EXPECT_DEATH(

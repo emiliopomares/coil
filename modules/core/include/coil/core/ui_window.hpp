@@ -80,6 +80,11 @@ public:
     /// (rule 5). Precondition: on the UI thread.
     [[nodiscard]] Expected<void> renderFrame();
 
+    /// Sets a callback that renderFrame calls after layout and before painting (rule 8): the moment
+    /// to size GPU surfaces to the widgets that show them and draw into them. Its error ends the
+    /// frame as in rule 4. Replaces any earlier callback; an empty function clears it.
+    void setAfterLayout(std::function<Expected<void>()> afterLayout);
+
     /// Maps `event`, if it belongs to this window, and routes each resulting intent into the tree,
     /// in order (SPEC-0049 rules 1-3). Replies are not reported. Precondition: on the UI thread.
     void handleInput(const platform::RawInputEvent& event);
@@ -105,6 +110,7 @@ private:
     render::RenderTargetDesc m_desc;
     std::unique_ptr<Widget> m_root;
     std::optional<DirectPresentation> m_direct;
+    std::function<Expected<void>()> m_afterLayout;
     InputMapper m_mapper;
     /// Rooted at m_root, so declared after it.
     IntentRouter m_router;

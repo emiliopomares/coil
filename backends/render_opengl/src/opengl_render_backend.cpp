@@ -9,6 +9,7 @@
 #include <coil/render/draw_list.hpp>
 #include <coil/render/font_rasterizer.hpp>
 #include <coil/render/render_backend.hpp>
+#include <coil/render/surface.hpp>
 #include <coil/render_opengl/opengl_render_backend.hpp>
 #include <coil/tasks/async_result.hpp>
 
@@ -278,6 +279,9 @@ struct OpenGlRenderBackend::Impl {
         for (auto& [id, target] : targets) {
             releaseSurfaces(target);
         }
+        for (auto& [id, surface] : gpuSurfaces) {
+            releaseGpuSurface(surface);
+        }
         gl.deleteTextures(1, &atlasTexture);
         gl.deleteBuffers(1, &instanceBuffer);
         gl.deleteBuffers(1, &cornerBuffer);
@@ -305,6 +309,7 @@ struct OpenGlRenderBackend::Impl {
         program = *linked;
         targetSizeLocation = gl.getUniformLocation(program, "targetSize");
         atlasLocation = gl.getUniformLocation(program, "atlas");
+        surfaceLocation = gl.getUniformLocation(program, "surface");
 
         // The glyph atlas: one channel, texel for pixel, never filtered (SPEC-0033 rule 5).
         gl.genTextures(1, &atlasTexture);
@@ -395,6 +400,63 @@ struct OpenGlRenderBackend::Impl {
         }
     }
 
+    /// Gives `surface` a texture and framebuffer of its size, cleared to transparent (none when
+    /// empty).
+    Expected<void> allocateGpuSurface(GlSurface& surface) const {
+        if (surface.width == 0 || surface.height == 0) {
+            return {};
+        }
+        const StateGuard guard{gl};
+        gl.genTextures(1, &surface.texture);
+        gl.activeTexture(detail::kGlTexture0);
+        gl.bindTexture(detail::kGlTexture2d, surface.texture);
+        gl.texParameteri(detail::kGlTexture2d, detail::kGlTextureMinFilter, detail::kGlNearest);
+        gl.texParameteri(detail::kGlTexture2d, detail::kGlTextureMagFilter, detail::kGlNearest);
+        gl.texParameteri(detail::kGlTexture2d, detail::kGlTextureWrapS, detail::kGlClampToEdge);
+        gl.texParameteri(detail::kGlTexture2d, detail::kGlTextureWrapT, detail::kGlClampToEdge);
+        gl.texImage2D(detail::kGlTexture2d, 0, static_cast<GLint>(detail::kGlRgba8),
+                      static_cast<GLsizei>(surface.width), static_cast<GLsizei>(surface.height), 0,
+                      detail::kGlRgba, detail::kGlUnsignedByte, nullptr);
+        gl.genFramebuffers(1, &surface.framebuffer);
+        gl.bindFramebuffer(detail::kGlFramebuffer, surface.framebuffer);
+        gl.framebufferTexture2D(detail::kGlFramebuffer, detail::kGlColorAttachment0,
+                                detail::kGlTexture2d, surface.texture, 0);
+        if (gl.checkFramebufferStatus(detail::kGlFramebuffer) != detail::kGlFramebufferComplete) {
+            releaseGpuSurface(surface);
+            return makeUnexpected(ErrorCode::Internal, "surface framebuffer incomplete");
+        }
+        gl.viewport(0, 0, static_cast<GLsizei>(surface.width),
+                    static_cast<GLsizei>(surface.height));
+        gl.disable(detail::kGlScissorTest);
+        gl.clearColor(0.0F, 0.0F, 0.0F, 0.0F);
+        gl.clear(detail::kGlColorBufferBit);
+        return checkGl(gl, "surface allocation");
+    }
+
+    /// Deletes `surface`'s GL objects; its size is kept.
+    void releaseGpuSurface(GlSurface& surface) const {
+        if (surface.framebuffer != 0) {
+            gl.deleteFramebuffers(1, &surface.framebuffer);
+        }
+        if (surface.texture != 0) {
+            gl.deleteTextures(1, &surface.texture);
+        }
+        surface.framebuffer = 0;
+        surface.texture = 0;
+    }
+
+    /// The surfaces as the shape builder sees them.
+    [[nodiscard]] detail::SurfaceTextures surfaceTextures() const {
+        detail::SurfaceTextures textures;
+        for (const auto& [id, surface] : gpuSurfaces) {
+            textures.emplace(
+                id, detail::SurfaceTexture{.texture = surface.texture,
+                                           .size = render::SurfaceSize{.width = surface.width,
+                                                                       .height = surface.height}});
+        }
+        return textures;
+    }
+
     Expected<RenderTargetId> addTarget(Target target) {
         const StateGuard guard{gl};
         if (target.owned) {
@@ -412,9 +474,10 @@ struct OpenGlRenderBackend::Impl {
     [[nodiscard]] Expected<std::vector<detail::ShapeInstance>>
     build(const Target& target, const render::DrawList& frame) {
         const detail::GlyphSource source{.rasterizer = glyphs, .atlas = &atlas};
+        const detail::SurfaceTextures textures = surfaceTextures();
         for (int attempt = 0; attempt < 2; ++attempt) {
             Expected<std::optional<std::vector<detail::ShapeInstance>>> built = detail::buildShapes(
-                frame, target.desc.scale, target.size.width, target.size.height, source);
+                frame, target.desc.scale, target.size.width, target.size.height, source, textures);
             if (!built) {
                 return std::unexpected{built.error()};
             }
@@ -470,17 +533,58 @@ struct OpenGlRenderBackend::Impl {
             gl.useProgram(program);
             gl.uniform2f(targetSizeLocation, static_cast<float>(target.size.width),
                          static_cast<float>(target.size.height));
-            gl.uniform1i(atlasLocation, 0); // texture unit 0, bound by uploadGlyphs
+            // Both samplers read texture unit 0: the atlas, or a surface while one is drawn.
+            gl.uniform1i(atlasLocation, 0);
+            gl.uniform1i(surfaceLocation, 0);
             gl.bindVertexArray(vertexArray);
             gl.bindBuffer(detail::kGlArrayBuffer, instanceBuffer);
             gl.bufferData(
                 detail::kGlArrayBuffer,
                 static_cast<detail::GLsizeiptr>(shapes.size() * sizeof(detail::ShapeInstance)),
                 shapes.data(), detail::kGlStreamDraw);
-            gl.drawArraysInstanced(detail::kGlTriangleStrip, 0, 4,
-                                   static_cast<GLsizei>(shapes.size()));
+            drawInstances(shapes);
         }
         return checkGl(gl, "submit");
+    }
+
+    /// Draws `shapes` (already in the instance buffer) in order: runs of shapes in one call each,
+    /// and each surface in its own call with its texture bound in place of the atlas.
+    void drawInstances(const std::vector<detail::ShapeInstance>& shapes) const {
+        const auto isSurface = [](const detail::ShapeInstance& shape) {
+            return shape.params.at(0) == static_cast<float>(detail::ShapeKind::Surface);
+        };
+        std::size_t first = 0;
+        while (first < shapes.size()) {
+            const bool surface = isSurface(shapes.at(first));
+            std::size_t end = first + 1;
+            if (!surface) {
+                while (end < shapes.size() && !isSurface(shapes.at(end))) {
+                    ++end;
+                }
+            }
+            gl.activeTexture(detail::kGlTexture0);
+            gl.bindTexture(detail::kGlTexture2d,
+                           surface ? static_cast<GLuint>(shapes.at(first).params.at(1))
+                                   : atlasTexture);
+            pointInstances(first);
+            gl.drawArraysInstanced(detail::kGlTriangleStrip, 0, 4,
+                                   static_cast<GLsizei>(end - first));
+            first = end;
+        }
+    }
+
+    /// Points the instance attributes at instance `first` of the bound instance buffer (GL 4.1
+    /// has no base instance).
+    void pointInstances(std::size_t first) const {
+        constexpr GLuint kVec4s = sizeof(detail::ShapeInstance) / (4 * sizeof(float));
+        for (GLuint field = 0; field < kVec4s; ++field) {
+            // GL takes buffer offsets as pointers (glVertexAttribPointer's legacy signature).
+            const std::uintptr_t offset = (first * sizeof(detail::ShapeInstance)) +
+                                          (std::uintptr_t{field} * 4 * sizeof(float));
+            gl.vertexAttribPointer(field + 1, 4, detail::kGlFloat, 0,
+                                   static_cast<GLsizei>(sizeof(detail::ShapeInstance)),
+                                   std::bit_cast<const void*>(offset));
+        }
     }
 
     /// The shown pixels of `rect`, top row first, in straight alpha.
@@ -528,6 +632,7 @@ struct OpenGlRenderBackend::Impl {
     GLuint program = 0;
     GLint targetSizeLocation = -1;
     GLint atlasLocation = -1;
+    GLint surfaceLocation = -1;
     detail::GlyphAtlas atlas{kAtlasSize};
     GLuint atlasTexture = 0;
     GLuint vertexArray = 0;
@@ -535,6 +640,8 @@ struct OpenGlRenderBackend::Impl {
     GLuint instanceBuffer = 0;
     std::unordered_map<std::uint64_t, Target> targets;
     std::uint64_t nextId = 1;
+    std::unordered_map<std::uint64_t, GlSurface> gpuSurfaces;
+    std::uint64_t nextSurface = 1;
 };
 
 Expected<std::unique_ptr<OpenGlRenderBackend>>
@@ -654,6 +761,61 @@ tasks::AsyncResult<render::CapturedFrame> OpenGlRenderBackend::capture(RenderTar
     }
     return Result::ready(
         render::CapturedFrame{.image = std::move(image), .scale = target->second.desc.scale});
+}
+
+namespace {
+
+std::unexpected<Error> unknownSurface(render::SurfaceId id) {
+    return makeUnexpected(ErrorCode::NotFound, std::format("surface {}", id.value));
+}
+
+} // namespace
+
+Expected<render::SurfaceId> OpenGlRenderBackend::createSurface(render::SurfaceSize size) {
+    GlSurface surface{.width = size.width, .height = size.height};
+    if (Expected<void> allocated = m_impl->allocateGpuSurface(surface); !allocated) {
+        return std::unexpected{allocated.error()};
+    }
+    const render::SurfaceId id{.value = m_impl->nextSurface++};
+    m_impl->gpuSurfaces.emplace(id.value, surface);
+    return id;
+}
+
+Expected<void> OpenGlRenderBackend::resizeSurface(render::SurfaceId id, render::SurfaceSize size) {
+    const auto found = m_impl->gpuSurfaces.find(id.value);
+    if (found == m_impl->gpuSurfaces.end()) {
+        return unknownSurface(id);
+    }
+    GlSurface& surface = found->second;
+    m_impl->releaseGpuSurface(surface);
+    surface.width = size.width;
+    surface.height = size.height;
+    if (Expected<void> allocated = m_impl->allocateGpuSurface(surface); !allocated) {
+        surface = GlSurface{}; // stays known, empty
+        return allocated;
+    }
+    return {};
+}
+
+Expected<void> OpenGlRenderBackend::destroySurface(render::SurfaceId id) {
+    const auto found = m_impl->gpuSurfaces.find(id.value);
+    if (found == m_impl->gpuSurfaces.end()) {
+        return unknownSurface(id);
+    }
+    m_impl->releaseGpuSurface(found->second);
+    m_impl->gpuSurfaces.erase(found);
+    return {};
+}
+
+Expected<GlSurface> OpenGlRenderBackend::glSurface(render::SurfaceId id) const {
+    const auto found = m_impl->gpuSurfaces.find(id.value);
+    if (found == m_impl->gpuSurfaces.end()) {
+        return unknownSurface(id);
+    }
+    if (found->second.texture == 0) {
+        return GlSurface{};
+    }
+    return found->second;
 }
 
 } // namespace coil::render_opengl

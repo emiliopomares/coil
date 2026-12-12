@@ -4,6 +4,7 @@
 #include <coil/foundation/geometry.hpp>
 #include <coil/render/draw_list.hpp>
 #include <coil/render/render_backend.hpp>
+#include <coil/render/surface.hpp>
 #include <coil/tasks/async_result.hpp>
 
 #include <cstddef>
@@ -42,6 +43,13 @@ public:
     /// The target's current description. NotFound as above.
     [[nodiscard]] Expected<RenderTargetDesc> desc(RenderTargetId id) const;
 
+    /// Surfaces are only recorded: ids from 1, never reused; submit() does not check them.
+    [[nodiscard]] Expected<SurfaceId> createSurface(SurfaceSize size) override;
+    [[nodiscard]] Expected<void> resizeSurface(SurfaceId id, SurfaceSize size) override;
+    [[nodiscard]] Expected<void> destroySurface(SurfaceId id) override;
+    /// A surface's current size. NotFound for an unknown or destroyed id.
+    [[nodiscard]] Expected<SurfaceSize> surfaceSize(SurfaceId id) const;
+
 private:
     struct Target {
         RenderTargetDesc desc;
@@ -51,6 +59,8 @@ private:
 
     std::map<std::uint64_t, Target> m_targets;
     std::uint64_t m_nextId = 1; ///< Ids start at 1 and are never reused.
+    std::map<std::uint64_t, SurfaceSize> m_surfaces;
+    std::uint64_t m_nextSurface = 1;
 };
 
 } // namespace coil::render::testing

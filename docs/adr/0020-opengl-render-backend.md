@@ -127,3 +127,20 @@ driven by the mouse, between resizable panels.
    - right-drag or Shift+left-drag pans;
    - scrolling zooms towards the cursor.
 7. Later: embedding into a host's GL loop (`examples/embedded_gl`), then `render_vulkan`.
+
+### Slice 5 as built (2026-12-12)
+- **Port:** `RenderBackend` gains `createSurface`, `resizeSurface` and `destroySurface` (pixel
+  sizes). They have default implementations that fail with `Unavailable`, so renderers without
+  surfaces need no change. `DrawSurface{rect, surface}` joins the `DrawList`. A frame naming an
+  unknown surface fails to submit with `NotFound`.
+- **Sampling:** each covered pixel shows the surface pixel its centre maps to (nearest); edges are
+  covered by area as `FillRect`. Surface pixels are straight-alpha sRGB, blended source-over. Both
+  renderers use the same formula, so they match within the decision-7 tolerance.
+- **Application access:** each renderer's own API. `render_software` takes images
+  (`writeSurface`). `render_opengl` exposes the surface's RGBA8 texture and framebuffer
+  (`glSurface`).
+- **Timing:** `UiWindow::setAfterLayout` (SPEC-0048 rule 8) runs after layout and before paint.
+  The application sizes surfaces to `Viewport::pixelSize` there and draws into them, so a resize
+  never shows a stretched frame.
+- **Widget:** `widgets::Viewport` shows a surface over its content bounds and hands every intent to
+  an application handler. The handler's reply can capture the pointer for a drag.

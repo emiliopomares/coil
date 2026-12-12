@@ -4,6 +4,7 @@
 #include <coil/foundation/geometry.hpp>
 #include <coil/foundation/image.hpp>
 #include <coil/render/draw_list.hpp>
+#include <coil/render/surface.hpp>
 #include <coil/tasks/async_result.hpp>
 
 #include <cstdint>
@@ -75,6 +76,19 @@ public:
     /// (SPEC-0025).
     [[nodiscard]] virtual tasks::AsyncResult<CapturedFrame>
     capture(RenderTargetId id, std::optional<Rect> region = std::nullopt) = 0;
+
+    /// GPU surfaces (ADR-0009, ADR-0020 slice 5): offscreen images the application draws into,
+    /// shown by DrawSurface. How the application reaches a surface's pixels is the renderer's own
+    /// API (e.g. a GL framebuffer). A frame naming an unknown surface fails to submit with NotFound
+    /// and draws nothing. Renderers without surfaces keep these defaults, which fail with
+    /// Unavailable.
+    ///
+    /// Creates a surface of `size` pixels, transparent.
+    [[nodiscard]] virtual Expected<SurfaceId> createSurface(SurfaceSize size);
+    /// Changes a surface's size; its pixels become transparent. NotFound for an unknown id.
+    [[nodiscard]] virtual Expected<void> resizeSurface(SurfaceId id, SurfaceSize size);
+    /// Destroys a surface. NotFound for an unknown or destroyed id.
+    [[nodiscard]] virtual Expected<void> destroySurface(SurfaceId id);
 
 protected:
     RenderBackend() = default;

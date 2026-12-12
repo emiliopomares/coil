@@ -6,6 +6,7 @@
 #include <coil/render/font_rasterizer.hpp>
 #include <coil/render/image.hpp>
 #include <coil/render/render_backend.hpp>
+#include <coil/render/surface.hpp>
 #include <coil/tasks/async_result.hpp>
 
 #include <cstddef>
@@ -51,6 +52,15 @@ public:
     [[nodiscard]] tasks::AsyncResult<render::CapturedFrame>
     capture(render::RenderTargetId id, std::optional<Rect> region) override;
 
+    /// Surfaces are images in memory: the application fills one with writeSurface().
+    [[nodiscard]] Expected<render::SurfaceId> createSurface(render::SurfaceSize size) override;
+    [[nodiscard]] Expected<void> resizeSurface(render::SurfaceId id,
+                                               render::SurfaceSize size) override;
+    [[nodiscard]] Expected<void> destroySurface(render::SurfaceId id) override;
+    /// Replaces surface `id`'s pixels with `image` (straight-alpha sRGB, row 0 on top). Fails with
+    /// NotFound for an unknown id and InvalidArgument if `image` is not the surface's size.
+    [[nodiscard]] Expected<void> writeSurface(render::SurfaceId id, const render::Image& image);
+
     /// The image the last submit() rendered. NotFound for an unknown or destroyed id.
     [[nodiscard]] Expected<render::Image> backBuffer(render::RenderTargetId id) const;
     /// The image the last present() showed (transparent before any present). NotFound as above.
@@ -67,6 +77,8 @@ private:
     std::unique_ptr<detail::GlyphCache> m_glyphCache; ///< Null when m_glyphs is.
     std::map<std::uint64_t, Target> m_targets;
     std::uint64_t m_nextId = 1; ///< Ids start at 1 and are never reused.
+    std::map<std::uint64_t, render::Image> m_surfaces;
+    std::uint64_t m_nextSurface = 1; ///< As m_nextId, for surfaces.
 };
 
 } // namespace coil::render_software

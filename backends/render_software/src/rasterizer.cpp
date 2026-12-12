@@ -149,11 +149,13 @@ struct Premultiplied {
 
 class Canvas {
 public:
-    Canvas(std::uint32_t width, std::uint32_t height, float scale, GlyphSource glyphs)
+    Canvas(std::uint32_t width, std::uint32_t height, float scale, GlyphSource glyphs,
+           const SurfaceImages& surfaces)
         : m_width(width)
         , m_height(height)
         , m_scale(scale)
         , m_glyphs(glyphs)
+        , m_surfaces(&surfaces)
         , m_pixels(static_cast<std::size_t>(width) * height)
         , m_clips{Box{.x0 = 0.0F,
                       .y0 = 0.0F,
@@ -237,6 +239,44 @@ private:
         }
     }
 
+    /// Each pixel of the rect shows the surface pixel its centre maps to, covered by area like a
+    /// FillRect (DrawSurface).
+    void drawCommand(const render::DrawSurface& command) {
+        const auto found = m_surfaces->find(command.surface.value);
+        if (found == m_surfaces->end()) {
+            m_error = Error{ErrorCode::NotFound, "unknown surface"};
+            return;
+        }
+        const Image& surface = found->second;
+        const Box box = toPixels(command.rect, m_scale);
+        const Box clip = m_clips.back();
+        const Box area = intersect(box, clip);
+        if (surface.width() == 0 || surface.height() == 0 || area.isEmpty()) {
+            return;
+        }
+        const auto firstX = static_cast<std::uint32_t>(std::max(0.0F, std::floor(area.x0)));
+        const auto firstY = static_cast<std::uint32_t>(std::max(0.0F, std::floor(area.y0)));
+        const auto endX =
+            static_cast<std::uint32_t>(std::min(static_cast<float>(m_width), std::ceil(area.x1)));
+        const auto endY =
+            static_cast<std::uint32_t>(std::min(static_cast<float>(m_height), std::ceil(area.y1)));
+        for (std::uint32_t y = firstY; y < endY; ++y) {
+            const auto py = static_cast<float>(y);
+            const std::uint32_t row = surfaceTexel(py, box.y0, box.y1, surface.height());
+            for (std::uint32_t x = firstX; x < endX; ++x) {
+                const auto px = static_cast<float>(x);
+                const float amount = areaCoverage(box, px, py) * areaCoverage(clip, px, py);
+                if (amount <= 0.0F) {
+                    continue;
+                }
+                const Pixel texel =
+                    surface.pixel(surfaceTexel(px, box.x0, box.x1, surface.width()), row)
+                        .value_or(Pixel{});
+                blend(pixelAt(x, y), premultiplied(texel), amount);
+            }
+        }
+    }
+
     void drawCommand(const render::PopClip& /*command*/) {
         if (m_clips.size() > 1) {
             m_clips.pop_back();
@@ -267,6 +307,23 @@ private:
                 }
             }
         }
+    }
+
+    /// The surface texel pixel `pixel` (its integer corner) shows along one axis, for a surface of
+    /// `size` texels stretched over [start, end) (DrawSurface).
+    static std::uint32_t surfaceTexel(float pixel, float start, float end, std::uint32_t size) {
+        const float texel =
+            std::floor((pixel + 0.5F - start) / (end - start) * static_cast<float>(size));
+        return toIndex(texel, 0, size - 1);
+    }
+
+    /// A straight-alpha 8-bit pixel as premultiplied floats.
+    static Premultiplied premultiplied(Pixel pixel) {
+        const float alpha = static_cast<float>(pixel.a) / 255.0F;
+        return Premultiplied{.r = static_cast<float>(pixel.r) / 255.0F * alpha,
+                             .g = static_cast<float>(pixel.g) / 255.0F * alpha,
+                             .b = static_cast<float>(pixel.b) / 255.0F * alpha,
+                             .a = alpha};
     }
 
     /// The box grown by one pixel on each side, for distance-based coverage ramps.
@@ -372,6 +429,7 @@ private:
     std::uint32_t m_height;
     float m_scale;
     GlyphSource m_glyphs;
+    const SurfaceImages* m_surfaces;
     std::optional<Error> m_error;
     std::vector<Premultiplied> m_pixels;
     std::vector<Box> m_clips; ///< The first entry is the whole target.
@@ -380,8 +438,8 @@ private:
 } // namespace
 
 Expected<void> rasterize(const render::DrawList& frame, float scale, render::Image& target,
-                         GlyphSource glyphs) {
-    Canvas canvas{target.width(), target.height(), scale, glyphs};
+                         GlyphSource glyphs, const SurfaceImages& surfaces) {
+    Canvas canvas{target.width(), target.height(), scale, glyphs, surfaces};
     for (const DrawCommand& command : frame.commands()) {
         canvas.draw(command);
         if (canvas.error()) {

@@ -1,15 +1,37 @@
 #include <coil/foundation/error.hpp>
 #include <coil/foundation/geometry.hpp>
 #include <coil/render/render_backend.hpp>
+#include <coil/render/surface.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <expected>
 #include <optional>
 
 namespace coil::render {
 
 RenderBackend::~RenderBackend() = default;
+
+namespace {
+
+std::unexpected<Error> noSurfaces() {
+    return makeUnexpected(ErrorCode::Unavailable, "this renderer has no GPU surfaces");
+}
+
+} // namespace
+
+Expected<SurfaceId> RenderBackend::createSurface(SurfaceSize /*size*/) {
+    return noSurfaces();
+}
+
+Expected<void> RenderBackend::resizeSurface(SurfaceId /*id*/, SurfaceSize /*size*/) {
+    return noSurfaces();
+}
+
+Expected<void> RenderBackend::destroySurface(SurfaceId /*id*/) {
+    return noSurfaces();
+}
 
 Expected<PixelRect> captureRect(const RenderTargetDesc& desc, std::optional<Rect> region) {
     // The target's pixel size, ceil(size x scale) (SPEC-0020).

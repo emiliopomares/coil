@@ -83,9 +83,11 @@ std::optional<std::array<float, 4>> premultiplied(const render::Paint& paint) {
 
 class Builder {
 public:
-    Builder(float scale, std::uint32_t width, std::uint32_t height, GlyphSource glyphs)
+    Builder(float scale, std::uint32_t width, std::uint32_t height, GlyphSource glyphs,
+            const SurfaceTextures& surfaces)
         : m_scale{scale}
         , m_glyphs{glyphs}
+        , m_surfaces{&surfaces}
         , m_target{.x0 = 0.0F,
                    .y0 = 0.0F,
                    .x1 = static_cast<float>(width),
@@ -197,6 +199,26 @@ private:
         }
     }
 
+    void addCommand(const render::DrawSurface& command) {
+        const auto found = m_surfaces->find(command.surface.value);
+        if (found == m_surfaces->end()) {
+            m_error = Error{ErrorCode::NotFound, "unknown surface"};
+            return;
+        }
+        const SurfaceTexture& surface = found->second;
+        if (surface.size.isEmpty()) {
+            return;
+        }
+        const PixelBox box = toPixels(command.rect, m_scale);
+        ShapeInstance shape;
+        shape.box = toArray(box);
+        shape.inner = {0.0F, 0.0F, static_cast<float>(surface.size.width),
+                       static_cast<float>(surface.size.height)};
+        shape.params = {static_cast<float>(ShapeKind::Surface), static_cast<float>(surface.texture),
+                        0.0F, 0.0F};
+        pushColored(std::array<float, 4>{1.0F, 1.0F, 1.0F, 1.0F}, box, box, shape);
+    }
+
     /// Adds `shape` over the whole pixels of `bounds` inside the clip, unless nothing is drawn.
     void push(const render::Paint& paint, PixelBox box, PixelBox bounds, ShapeInstance shape) {
         pushColored(premultiplied(paint), box, bounds, shape);
@@ -221,6 +243,7 @@ private:
 
     float m_scale;
     GlyphSource m_glyphs;
+    const SurfaceTextures* m_surfaces;
     std::optional<Error> m_error;
     bool m_atlasFull = false;
     PixelBox m_target;
@@ -230,11 +253,10 @@ private:
 
 } // namespace
 
-Expected<std::optional<std::vector<ShapeInstance>>> buildShapes(const render::DrawList& frame,
-                                                                float scale, std::uint32_t width,
-                                                                std::uint32_t height,
-                                                                GlyphSource glyphs) {
-    Builder builder{scale, width, height, glyphs};
+Expected<std::optional<std::vector<ShapeInstance>>>
+buildShapes(const render::DrawList& frame, float scale, std::uint32_t width, std::uint32_t height,
+            GlyphSource glyphs, const SurfaceTextures& surfaces) {
+    Builder builder{scale, width, height, glyphs, surfaces};
     for (const render::DrawCommand& command : frame.commands()) {
         builder.add(command);
         if (builder.stopped()) {

@@ -3,6 +3,7 @@
 #include <coil/render/draw_list.hpp>
 #include <coil/render/paint.hpp>
 #include <coil/render/painter.hpp>
+#include <coil/render/surface.hpp>
 #include <coil/render/text.hpp>
 
 #include <algorithm>
@@ -91,6 +92,13 @@ void Painter::drawGlyphRun(Point origin, const ShapedRun& run, Color color) {
         return;
     }
     m_target->append(DrawGlyphRun{.origin = origin, .run = run, .color = color});
+}
+
+void Painter::drawSurface(Rect rect, SurfaceId surface) {
+    if (!isDrawable(rect)) {
+        return;
+    }
+    m_target->append(DrawSurface{.rect = rect, .surface = surface});
 }
 
 } // namespace coil::render

@@ -7,7 +7,8 @@ add_executable(coil_integration_opengl_tests
     opengl_parity_test.cpp
     opengl_text_test.cpp
     opengl_host_state_test.cpp
-    opengl_ui_window_test.cpp)
+    opengl_ui_window_test.cpp
+    opengl_surface_test.cpp)
 target_link_libraries(coil_integration_opengl_tests PRIVATE
     coil::core coil::platform_sdl3 coil::render_opengl coil::render_software coil::text_freetype coil::render_contract
     GTest::gtest_main)
