@@ -1,0 +1,150 @@
+#include "grid_renderer.hpp"
+#include "orbit_camera.hpp"
+#include "viewport_app.hpp"
+
+#include <coil/core/ui_window.hpp>
+#include <coil/foundation/error.hpp>
+#include <coil/foundation/geometry.hpp>
+#include <coil/platform/system_clock.hpp>
+#include <coil/platform/window_system.hpp>
+#include <coil/platform_sdl3/sdl_gl_context.hpp>
+#include <coil/platform_sdl3/sdl_window_system.hpp>
+#include <coil/render/font_rasterizer.hpp>
+#include <coil/render/render_backend.hpp>
+#include <coil/render/surface.hpp>
+#include <coil/render_opengl/opengl_render_backend.hpp>
+#include <coil/text_freetype/freetype_text_engine.hpp>
+
+#include <cstdio>
+#include <expected>
+#include <memory>
+#include <optional>
+#include <string_view>
+#include <utility>
+
+namespace {
+
+using coil::foundation::Expected;
+
+void writeToStderr(std::string_view text) noexcept {
+    // A failed write to stderr cannot be reported anywhere, so its result is deliberately unused.
+    static_cast<void>(std::fwrite(text.data(), 1, text.size(), stderr));
+}
+
+/// Prints "viewport: <Code>[: <message>]" to stderr. Cannot throw, so nothing escapes main.
+void reportError(const coil::Error& error) noexcept {
+    writeToStderr("viewport: ");
+    writeToStderr(coil::foundation::toString(error.code()));
+    if (!error.message().empty()) {
+        writeToStderr(": ");
+        writeToStderr(error.message());
+    }
+    writeToStderr("\n");
+}
+
+/// Draws the grid into the OpenGL renderer's surface through the surface's own framebuffer.
+class GlScene final : public viewport_demo::SceneRenderer {
+public:
+    GlScene(const coil::render_opengl::OpenGlRenderBackend& renderer,
+            std::unique_ptr<viewport_demo::GridRenderer> grid)
+        : m_renderer{&renderer}
+        , m_grid{std::move(grid)} {}
+
+    [[nodiscard]] Expected<void> draw(coil::render::SurfaceId surface,
+                                      const viewport_demo::OrbitCamera& camera,
+                                      coil::foundation::Size view) override {
+        const Expected<coil::render_opengl::GlSurface> target = m_renderer->glSurface(surface);
+        if (!target) {
+            return std::unexpected{target.error()};
+        }
+        return m_grid->draw(*target, camera, view);
+    }
+
+private:
+    const coil::render_opengl::OpenGlRenderBackend* m_renderer;
+    std::unique_ptr<viewport_demo::GridRenderer> m_grid;
+};
+
+/// The window's GL context, an OpenGL renderer drawing straight into its default framebuffer
+/// (shown by swapping buffers) and the grid drawn into the viewport's surface.
+class GlRendering final : public viewport_demo::WindowRendering {
+public:
+    GlRendering(std::unique_ptr<coil::platform_sdl3::SdlGlContext> context,
+                std::unique_ptr<coil::render_opengl::OpenGlRenderBackend> renderer,
+                std::unique_ptr<viewport_demo::GridRenderer> grid)
+        : m_context{std::move(context)}
+        , m_renderer{std::move(renderer)}
+        , m_scene{*m_renderer, std::move(grid)} {}
+
+    [[nodiscard]] coil::render::RenderBackend& renderer() override { return *m_renderer; }
+
+    [[nodiscard]] std::optional<coil::core::DirectPresentation> presentation() override {
+        return coil::core::DirectPresentation{
+            .createTarget =
+                [renderer = m_renderer.get()](const coil::render::RenderTargetDesc& desc) {
+                    return renderer->createFramebufferTarget(
+                        desc, coil::render_opengl::FramebufferBinding{.framebuffer = 0});
+                },
+            .frameDone = [context = m_context.get()] { return context->swapBuffers(); }};
+    }
+
+    [[nodiscard]] viewport_demo::SceneRenderer& scene() override { return m_scene; }
+
+private:
+    /// Declared first so that everything needing it current is destroyed before it.
+    std::unique_ptr<coil::platform_sdl3::SdlGlContext> m_context;
+    std::unique_ptr<coil::render_opengl::OpenGlRenderBackend> m_renderer;
+    GlScene m_scene;
+};
+
+} // namespace
+
+/// Composition root (ADR-0004): the only place that chooses SDL3, OpenGL and FreeType.
+int main() {
+    auto windows = coil::platform_sdl3::createSdlWindowSystem({.openGl = true});
+    if (!windows) {
+        reportError(windows.error());
+        return 1;
+    }
+    auto input = coil::platform_sdl3::inputSourceOf(**windows);
+    if (!input) {
+        reportError(input.error());
+        return 1;
+    }
+    auto text = coil::text_freetype::createFreeTypeTextEngine();
+    if (!text) {
+        reportError(text.error());
+        return 1;
+    }
+    auto font = (*text)->loadFont(coil::text_freetype::defaultFontData());
+    if (!font) {
+        reportError(font.error());
+        return 1;
+    }
+    const coil::render::FontRasterizer& glyphs = **text;
+    coil::platform::WindowSystem& system = **windows;
+    const viewport_demo::RenderingFactory rendering = [&glyphs,
+                                                       &system](coil::platform::WindowId window)
+        -> Expected<std::unique_ptr<viewport_demo::WindowRendering>> {
+        Expected<std::unique_ptr<coil::platform_sdl3::SdlGlContext>> context =
+            coil::platform_sdl3::createGlContext(system, window);
+        if (!context) {
+            return std::unexpected{context.error()};
+        }
+        Expected<std::unique_ptr<coil::render_opengl::OpenGlRenderBackend>> renderer =
+            coil::render_opengl::OpenGlRenderBackend::create(
+                &coil::platform_sdl3::SdlGlContext::procAddress, &glyphs);
+        if (!renderer) {
+            return std::unexpected{renderer.error()};
+        }
+        Expected<std::unique_ptr<viewport_demo::GridRenderer>> grid =
+            viewport_demo::GridRenderer::create(&coil::platform_sdl3::SdlGlContext::procAddress);
+        if (!grid) {
+            return std::unexpected{grid.error()};
+        }
+        return std::make_unique<GlRendering>(std::move(*context), std::move(*renderer),
+                                             std::move(*grid));
+    };
+    const coil::platform::SystemClock clock;
+    return viewport_demo::runViewportDemo(system, input->get(), rendering, **text, *font, clock);
+}

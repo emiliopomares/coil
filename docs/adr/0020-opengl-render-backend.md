@@ -144,3 +144,25 @@ driven by the mouse, between resizable panels.
   never shows a stretched frame.
 - **Widget:** `widgets::Viewport` shows a surface over its content bounds and hands every intent to
   an application handler. The handler's reply can capture the pointer for a drag.
+
+### Slice 6 as built (2026-12-12)
+
+- **Demo:** `examples/viewport` lays out an outliner, a 3D viewport and a status bar with two
+  nested `Splitter`s. The viewport shows an endless world grid. The camera orbits with a primary
+  drag, pans with a secondary or middle drag or Shift + primary drag, and zooms towards the ground
+  point under the pointer on scroll (wheel or two-finger trackpad). "Reset view" restores the
+  starting camera.
+- **Modifiers on presses:** `platform::PointerPressed` and `core::PointerDown` carry the
+  `KeyModifiers` held (SPEC-0026 rule 10), so Shift+drag needs no key tracking in widgets.
+- **Application GL:** the GL function table (`gl_api.hpp`, namespace `coil::render_opengl::gl`) is
+  now public, together with `gl::linkProgram`, so an application drawing into a surface shares
+  render_opengl's loader. The approved `bitwise-pointer-cast` exception stays the only one. The
+  table gained `glUniform1f`, `glUniform3f` and `glUniformMatrix4fv`.
+- **Grid:** one full-screen triangle. The fragment shader unprojects each pixel's ray with the
+  inverse view-projection, intersects it with y = 0 and draws 1- and 10-unit lines and the X/Z axes,
+  anti-aliased with `fwidth` (computed outside branches), thinned where they would crowd, and faded
+  into a sky gradient with distance.
+- **Upkeep:** in `UiWindow::setAfterLayout` the app keeps the surface at `Viewport::pixelSize`
+  (display scale included) and redraws the scene only when the camera moved or the surface was
+  resized. Tests drive the whole app on fakes with a recording scene; GPU tests check the grid's
+  axes and sky.
