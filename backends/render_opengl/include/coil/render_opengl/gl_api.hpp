@@ -2,15 +2,18 @@
 
 // The part of OpenGL 4.1 Core that render_opengl uses (ADR-0020 decision 2): types and enum values
 // as the GL specification fixes them, and a table of entry points filled through a GetProcAddress.
-// Nothing here is global: every GL call goes through a GlFunctions the backend owns.
+// Nothing here is global: every GL call goes through a GlFunctions its user owns. Public so that an
+// application drawing into a GPU surface (e.g. a 3D viewport) can share it instead of carrying its
+// own loader; it holds only what render_opengl and the examples need, not all of GL.
 
 #include <coil/foundation/error.hpp>
 #include <coil/render_opengl/opengl_render_backend.hpp>
 
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 
-namespace coil::render_opengl::detail {
+namespace coil::render_opengl::gl {
 
 using GLenum = std::uint32_t;
 using GLboolean = std::uint8_t;
@@ -26,6 +29,7 @@ using GLsizeiptr = std::ptrdiff_t;
 // Every enum value below is from the OpenGL 4.1 Core specification.
 inline constexpr GLenum kGlNoError = 0;
 inline constexpr GLbitfield kGlColorBufferBit = 0x4000;
+inline constexpr GLenum kGlTriangles = 0x0004;
 inline constexpr GLenum kGlTriangleStrip = 0x0005;
 inline constexpr GLenum kGlUnsignedByte = 0x1401;
 inline constexpr GLenum kGlFloat = 0x1406;
@@ -92,7 +96,8 @@ inline constexpr GLenum kGlUnpackAlignmentQuery = kGlUnpackAlignment;
 #define COIL_GL_APIENTRY
 #endif
 
-/// The GL entry points render_opengl calls, each typed as the specification declares it.
+/// The GL entry points render_opengl and its users call, each typed as the specification declares
+/// it.
 struct GlFunctions {
     GLenum(COIL_GL_APIENTRY* getError)() = nullptr;
     void(COIL_GL_APIENTRY* getIntegerv)(GLenum, GLint*) = nullptr;
@@ -125,7 +130,10 @@ struct GlFunctions {
     void(COIL_GL_APIENTRY* useProgram)(GLuint) = nullptr;
     GLint(COIL_GL_APIENTRY* getUniformLocation)(GLuint, const GLchar*) = nullptr;
     void(COIL_GL_APIENTRY* uniform1i)(GLint, GLint) = nullptr;
+    void(COIL_GL_APIENTRY* uniform1f)(GLint, GLfloat) = nullptr;
     void(COIL_GL_APIENTRY* uniform2f)(GLint, GLfloat, GLfloat) = nullptr;
+    void(COIL_GL_APIENTRY* uniform3f)(GLint, GLfloat, GLfloat, GLfloat) = nullptr;
+    void(COIL_GL_APIENTRY* uniformMatrix4fv)(GLint, GLsizei, GLboolean, const GLfloat*) = nullptr;
 
     void(COIL_GL_APIENTRY* genVertexArrays)(GLsizei, GLuint*) = nullptr;
     void(COIL_GL_APIENTRY* deleteVertexArrays)(GLsizei, const GLuint*) = nullptr;
@@ -161,4 +169,10 @@ struct GlFunctions {
 /// first entry point it cannot find.
 [[nodiscard]] Expected<GlFunctions> loadGlFunctions(const GetProcAddress& getProcAddress);
 
-} // namespace coil::render_opengl::detail
+/// Compiles and links a program from GLSL sources in the current context. Fails with Internal,
+/// carrying GL's log, if a shader does not compile or the program does not link; creates nothing
+/// then.
+[[nodiscard]] Expected<GLuint> linkProgram(const GlFunctions& gl, std::string_view vertexSource,
+                                           std::string_view fragmentSource);
+
+} // namespace coil::render_opengl::gl

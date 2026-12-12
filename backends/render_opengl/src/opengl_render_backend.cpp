@@ -1,4 +1,3 @@
-#include "gl_api.hpp"
 #include "glyph_atlas.hpp"
 #include "shaders.hpp"
 #include "shape_batch.hpp"
@@ -10,6 +9,7 @@
 #include <coil/render/font_rasterizer.hpp>
 #include <coil/render/render_backend.hpp>
 #include <coil/render/surface.hpp>
+#include <coil/render_opengl/gl_api.hpp>
 #include <coil/render_opengl/opengl_render_backend.hpp>
 #include <coil/tasks/async_result.hpp>
 
@@ -34,11 +34,11 @@ namespace coil::render_opengl {
 
 namespace {
 
-using detail::GLenum;
-using detail::GlFunctions;
-using detail::GLint;
-using detail::GLsizei;
-using detail::GLuint;
+using gl::GLenum;
+using gl::GlFunctions;
+using gl::GLint;
+using gl::GLsizei;
+using gl::GLuint;
 using render::RenderTargetDesc;
 using render::RenderTargetId;
 
@@ -78,23 +78,23 @@ class StateGuard {
 public:
     explicit StateGuard(const GlFunctions& gl)
         : m_gl{&gl} {
-        gl.getIntegerv(detail::kGlCurrentProgram, &m_program);
-        gl.getIntegerv(detail::kGlVertexArrayBinding, &m_vertexArray);
-        gl.getIntegerv(detail::kGlArrayBufferBinding, &m_arrayBuffer);
-        gl.getIntegerv(detail::kGlDrawFramebufferBinding, &m_drawFramebuffer);
-        gl.getIntegerv(detail::kGlReadFramebufferBinding, &m_readFramebuffer);
-        gl.getIntegerv(detail::kGlActiveTexture, &m_activeTexture);
-        gl.activeTexture(detail::kGlTexture0);
-        gl.getIntegerv(detail::kGlTextureBinding2d, &m_texture);
-        gl.getIntegerv(detail::kGlViewport, m_viewport.data());
-        gl.getIntegerv(detail::kGlBlendSrcRgb, &m_blendSrcRgb);
-        gl.getIntegerv(detail::kGlBlendDstRgb, &m_blendDstRgb);
-        gl.getIntegerv(detail::kGlBlendSrcAlpha, &m_blendSrcAlpha);
-        gl.getIntegerv(detail::kGlBlendDstAlpha, &m_blendDstAlpha);
-        gl.getIntegerv(detail::kGlBlendEquationRgb, &m_blendEquationRgb);
-        gl.getIntegerv(detail::kGlBlendEquationAlpha, &m_blendEquationAlpha);
-        gl.getIntegerv(detail::kGlPackAlignment, &m_packAlignment);
-        gl.getIntegerv(detail::kGlUnpackAlignment, &m_unpackAlignment);
+        gl.getIntegerv(gl::kGlCurrentProgram, &m_program);
+        gl.getIntegerv(gl::kGlVertexArrayBinding, &m_vertexArray);
+        gl.getIntegerv(gl::kGlArrayBufferBinding, &m_arrayBuffer);
+        gl.getIntegerv(gl::kGlDrawFramebufferBinding, &m_drawFramebuffer);
+        gl.getIntegerv(gl::kGlReadFramebufferBinding, &m_readFramebuffer);
+        gl.getIntegerv(gl::kGlActiveTexture, &m_activeTexture);
+        gl.activeTexture(gl::kGlTexture0);
+        gl.getIntegerv(gl::kGlTextureBinding2d, &m_texture);
+        gl.getIntegerv(gl::kGlViewport, m_viewport.data());
+        gl.getIntegerv(gl::kGlBlendSrcRgb, &m_blendSrcRgb);
+        gl.getIntegerv(gl::kGlBlendDstRgb, &m_blendDstRgb);
+        gl.getIntegerv(gl::kGlBlendSrcAlpha, &m_blendSrcAlpha);
+        gl.getIntegerv(gl::kGlBlendDstAlpha, &m_blendDstAlpha);
+        gl.getIntegerv(gl::kGlBlendEquationRgb, &m_blendEquationRgb);
+        gl.getIntegerv(gl::kGlBlendEquationAlpha, &m_blendEquationAlpha);
+        gl.getIntegerv(gl::kGlPackAlignment, &m_packAlignment);
+        gl.getIntegerv(gl::kGlUnpackAlignment, &m_unpackAlignment);
         std::ranges::transform(kCapabilities, m_enabled.begin(), [&gl](GLenum capability) {
             return SavedCapability{.capability = capability,
                                    .enabled = gl.isEnabled(capability) != 0};
@@ -110,11 +110,11 @@ public:
         const GlFunctions& gl = *m_gl;
         gl.useProgram(static_cast<GLuint>(m_program));
         gl.bindVertexArray(static_cast<GLuint>(m_vertexArray));
-        gl.bindBuffer(detail::kGlArrayBuffer, static_cast<GLuint>(m_arrayBuffer));
-        gl.bindFramebuffer(detail::kGlDrawFramebuffer, static_cast<GLuint>(m_drawFramebuffer));
-        gl.bindFramebuffer(detail::kGlReadFramebuffer, static_cast<GLuint>(m_readFramebuffer));
-        gl.activeTexture(detail::kGlTexture0);
-        gl.bindTexture(detail::kGlTexture2d, static_cast<GLuint>(m_texture));
+        gl.bindBuffer(gl::kGlArrayBuffer, static_cast<GLuint>(m_arrayBuffer));
+        gl.bindFramebuffer(gl::kGlDrawFramebuffer, static_cast<GLuint>(m_drawFramebuffer));
+        gl.bindFramebuffer(gl::kGlReadFramebuffer, static_cast<GLuint>(m_readFramebuffer));
+        gl.activeTexture(gl::kGlTexture0);
+        gl.bindTexture(gl::kGlTexture2d, static_cast<GLuint>(m_texture));
         gl.activeTexture(static_cast<GLenum>(m_activeTexture));
         gl.viewport(std::get<0>(m_viewport), std::get<1>(m_viewport), std::get<2>(m_viewport),
                     std::get<3>(m_viewport));
@@ -123,8 +123,8 @@ public:
                              static_cast<GLenum>(m_blendDstAlpha));
         gl.blendEquationSeparate(static_cast<GLenum>(m_blendEquationRgb),
                                  static_cast<GLenum>(m_blendEquationAlpha));
-        gl.pixelStorei(detail::kGlPackAlignment, m_packAlignment);
-        gl.pixelStorei(detail::kGlUnpackAlignment, m_unpackAlignment);
+        gl.pixelStorei(gl::kGlPackAlignment, m_packAlignment);
+        gl.pixelStorei(gl::kGlUnpackAlignment, m_unpackAlignment);
         for (const SavedCapability& saved : m_enabled) {
             if (saved.enabled) {
                 gl.enable(saved.capability);
@@ -135,9 +135,9 @@ public:
     }
 
 private:
-    static constexpr std::array<GLenum, 6> kCapabilities{
-        detail::kGlBlend,       detail::kGlScissorTest, detail::kGlDepthTest,
-        detail::kGlStencilTest, detail::kGlCullFace,    detail::kGlFramebufferSrgb};
+    static constexpr std::array<GLenum, 6> kCapabilities{gl::kGlBlend,     gl::kGlScissorTest,
+                                                         gl::kGlDepthTest, gl::kGlStencilTest,
+                                                         gl::kGlCullFace,  gl::kGlFramebufferSrgb};
 
     const GlFunctions* m_gl;
     GLint m_program = 0;
@@ -168,71 +168,13 @@ private:
 /// Fails with Internal if GL has recorded an error, naming `what`; clears every recorded error.
 Expected<void> checkGl(const GlFunctions& gl, std::string_view what) {
     GLenum first = gl.getError();
-    if (first == detail::kGlNoError) {
+    if (first == gl::kGlNoError) {
         return {};
     }
-    for (GLenum more = gl.getError(); more != detail::kGlNoError; more = gl.getError()) {
+    for (GLenum more = gl.getError(); more != gl::kGlNoError; more = gl.getError()) {
     }
     return makeUnexpected(ErrorCode::Internal,
                           std::format("GL error 0x{:04X} during {}", first, what));
-}
-
-/// A GL info log up to its terminating NUL.
-std::string_view withoutNul(const std::string& log) {
-    const std::string_view text{log};
-    return text.substr(0, text.find('\0'));
-}
-
-/// Builds the shader of `type` from `source`; Internal with its log on failure.
-Expected<GLuint> compileShader(const GlFunctions& gl, GLenum type, std::string_view source) {
-    const GLuint shader = gl.createShader(type);
-    const char* text = source.data();
-    const auto length = static_cast<GLint>(source.size());
-    gl.shaderSource(shader, 1, &text, &length);
-    gl.compileShader(shader);
-    GLint compiled = 0;
-    gl.getShaderiv(shader, detail::kGlCompileStatus, &compiled);
-    if (compiled == 0) {
-        GLint logLength = 0;
-        gl.getShaderiv(shader, detail::kGlInfoLogLength, &logLength);
-        std::string log(static_cast<std::size_t>(std::max(logLength, 1)), '\0');
-        gl.getShaderInfoLog(shader, static_cast<GLsizei>(log.size()), nullptr, log.data());
-        gl.deleteShader(shader);
-        return makeUnexpected(ErrorCode::Internal,
-                              std::format("shader does not compile: {}", withoutNul(log)));
-    }
-    return shader;
-}
-
-Expected<GLuint> linkProgram(const GlFunctions& gl, std::string_view vertexSource,
-                             std::string_view fragmentSource) {
-    const Expected<GLuint> vertex = compileShader(gl, detail::kGlVertexShader, vertexSource);
-    if (!vertex) {
-        return vertex;
-    }
-    const Expected<GLuint> fragment = compileShader(gl, detail::kGlFragmentShader, fragmentSource);
-    if (!fragment) {
-        gl.deleteShader(*vertex);
-        return fragment;
-    }
-    const GLuint program = gl.createProgram();
-    gl.attachShader(program, *vertex);
-    gl.attachShader(program, *fragment);
-    gl.linkProgram(program);
-    gl.deleteShader(*vertex);
-    gl.deleteShader(*fragment);
-    GLint linked = 0;
-    gl.getProgramiv(program, detail::kGlLinkStatus, &linked);
-    if (linked == 0) {
-        GLint logLength = 0;
-        gl.getProgramiv(program, detail::kGlInfoLogLength, &logLength);
-        std::string log(static_cast<std::size_t>(std::max(logLength, 1)), '\0');
-        gl.getProgramInfoLog(program, static_cast<GLsizei>(log.size()), nullptr, log.data());
-        gl.deleteProgram(program);
-        return makeUnexpected(ErrorCode::Internal,
-                              std::format("shader program does not link: {}", withoutNul(log)));
-    }
-    return program;
 }
 
 /// The glyph atlas's side: 2048 x 2048 one-byte texels (4 MiB), room for thousands of UI glyphs.
@@ -293,8 +235,8 @@ struct OpenGlRenderBackend::Impl {
     Expected<void> initialize() {
         GLint major = 0;
         GLint minor = 0;
-        gl.getIntegerv(detail::kGlMajorVersion, &major);
-        gl.getIntegerv(detail::kGlMinorVersion, &minor);
+        gl.getIntegerv(gl::kGlMajorVersion, &major);
+        gl.getIntegerv(gl::kGlMinorVersion, &minor);
         if (major < 4 || (major == 4 && minor < 1)) {
             return makeUnexpected(
                 ErrorCode::Unavailable,
@@ -302,7 +244,7 @@ struct OpenGlRenderBackend::Impl {
         }
         const StateGuard guard{gl};
         const Expected<GLuint> linked =
-            linkProgram(gl, detail::kShapeVertexShader, detail::kShapeFragmentShader);
+            gl::linkProgram(gl, detail::kShapeVertexShader, detail::kShapeFragmentShader);
         if (!linked) {
             return std::unexpected{linked.error()};
         }
@@ -313,36 +255,35 @@ struct OpenGlRenderBackend::Impl {
 
         // The glyph atlas: one channel, texel for pixel, never filtered (SPEC-0033 rule 5).
         gl.genTextures(1, &atlasTexture);
-        gl.activeTexture(detail::kGlTexture0);
-        gl.bindTexture(detail::kGlTexture2d, atlasTexture);
-        gl.texParameteri(detail::kGlTexture2d, detail::kGlTextureMinFilter, detail::kGlNearest);
-        gl.texParameteri(detail::kGlTexture2d, detail::kGlTextureMagFilter, detail::kGlNearest);
-        gl.texParameteri(detail::kGlTexture2d, detail::kGlTextureWrapS, detail::kGlClampToEdge);
-        gl.texParameteri(detail::kGlTexture2d, detail::kGlTextureWrapT, detail::kGlClampToEdge);
-        gl.texImage2D(detail::kGlTexture2d, 0, static_cast<GLint>(detail::kGlR8),
+        gl.activeTexture(gl::kGlTexture0);
+        gl.bindTexture(gl::kGlTexture2d, atlasTexture);
+        gl.texParameteri(gl::kGlTexture2d, gl::kGlTextureMinFilter, gl::kGlNearest);
+        gl.texParameteri(gl::kGlTexture2d, gl::kGlTextureMagFilter, gl::kGlNearest);
+        gl.texParameteri(gl::kGlTexture2d, gl::kGlTextureWrapS, gl::kGlClampToEdge);
+        gl.texParameteri(gl::kGlTexture2d, gl::kGlTextureWrapT, gl::kGlClampToEdge);
+        gl.texImage2D(gl::kGlTexture2d, 0, static_cast<GLint>(gl::kGlR8),
                       static_cast<GLsizei>(atlas.size()), static_cast<GLsizei>(atlas.size()), 0,
-                      detail::kGlRed, detail::kGlUnsignedByte, nullptr);
+                      gl::kGlRed, gl::kGlUnsignedByte, nullptr);
 
         gl.genVertexArrays(1, &vertexArray);
         gl.bindVertexArray(vertexArray);
         // A unit quad as a triangle strip; each instance places it over its pixels.
         constexpr std::array<float, 8> kCorners{0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 1.0F, 1.0F, 1.0F};
         gl.genBuffers(1, &cornerBuffer);
-        gl.bindBuffer(detail::kGlArrayBuffer, cornerBuffer);
-        gl.bufferData(detail::kGlArrayBuffer, sizeof(kCorners), kCorners.data(),
-                      detail::kGlStaticDraw);
+        gl.bindBuffer(gl::kGlArrayBuffer, cornerBuffer);
+        gl.bufferData(gl::kGlArrayBuffer, sizeof(kCorners), kCorners.data(), gl::kGlStaticDraw);
         gl.enableVertexAttribArray(0);
-        gl.vertexAttribPointer(0, 2, detail::kGlFloat, 0, 0, nullptr);
+        gl.vertexAttribPointer(0, 2, gl::kGlFloat, 0, 0, nullptr);
 
         gl.genBuffers(1, &instanceBuffer);
-        gl.bindBuffer(detail::kGlArrayBuffer, instanceBuffer);
+        gl.bindBuffer(gl::kGlArrayBuffer, instanceBuffer);
         constexpr GLuint kVec4s = sizeof(detail::ShapeInstance) / (4 * sizeof(float));
         for (GLuint field = 0; field < kVec4s; ++field) {
             const GLuint location = field + 1;
             gl.enableVertexAttribArray(location);
             // GL takes buffer offsets as pointers (glVertexAttribPointer's legacy signature).
             const std::uintptr_t offset = std::uintptr_t{field} * 4 * sizeof(float);
-            gl.vertexAttribPointer(location, 4, detail::kGlFloat, 0,
+            gl.vertexAttribPointer(location, 4, gl::kGlFloat, 0,
                                    static_cast<GLsizei>(sizeof(detail::ShapeInstance)),
                                    std::bit_cast<const void*>(offset));
             gl.vertexAttribDivisor(location, 1);
@@ -358,32 +299,31 @@ struct OpenGlRenderBackend::Impl {
         }
         for (Surface& surface : target.surfaces) {
             gl.genTextures(1, &surface.texture);
-            gl.bindTexture(detail::kGlTexture2d, surface.texture);
-            gl.texParameteri(detail::kGlTexture2d, detail::kGlTextureMinFilter, detail::kGlNearest);
-            gl.texParameteri(detail::kGlTexture2d, detail::kGlTextureMagFilter, detail::kGlNearest);
-            gl.texParameteri(detail::kGlTexture2d, detail::kGlTextureWrapS, detail::kGlClampToEdge);
-            gl.texParameteri(detail::kGlTexture2d, detail::kGlTextureWrapT, detail::kGlClampToEdge);
+            gl.bindTexture(gl::kGlTexture2d, surface.texture);
+            gl.texParameteri(gl::kGlTexture2d, gl::kGlTextureMinFilter, gl::kGlNearest);
+            gl.texParameteri(gl::kGlTexture2d, gl::kGlTextureMagFilter, gl::kGlNearest);
+            gl.texParameteri(gl::kGlTexture2d, gl::kGlTextureWrapS, gl::kGlClampToEdge);
+            gl.texParameteri(gl::kGlTexture2d, gl::kGlTextureWrapT, gl::kGlClampToEdge);
             // Half floats: premultiplied colour keeps its precision at low alpha, so captures
             // match render_software, which blends in floats (ADR-0020 decision 7).
-            gl.texImage2D(detail::kGlTexture2d, 0, static_cast<GLint>(detail::kGlRgba16f),
+            gl.texImage2D(gl::kGlTexture2d, 0, static_cast<GLint>(gl::kGlRgba16f),
                           static_cast<GLsizei>(target.size.width),
-                          static_cast<GLsizei>(target.size.height), 0, detail::kGlRgba,
-                          detail::kGlFloat, nullptr);
+                          static_cast<GLsizei>(target.size.height), 0, gl::kGlRgba, gl::kGlFloat,
+                          nullptr);
             gl.genFramebuffers(1, &surface.framebuffer);
-            gl.bindFramebuffer(detail::kGlFramebuffer, surface.framebuffer);
-            gl.framebufferTexture2D(detail::kGlFramebuffer, detail::kGlColorAttachment0,
-                                    detail::kGlTexture2d, surface.texture, 0);
-            if (gl.checkFramebufferStatus(detail::kGlFramebuffer) !=
-                detail::kGlFramebufferComplete) {
+            gl.bindFramebuffer(gl::kGlFramebuffer, surface.framebuffer);
+            gl.framebufferTexture2D(gl::kGlFramebuffer, gl::kGlColorAttachment0, gl::kGlTexture2d,
+                                    surface.texture, 0);
+            if (gl.checkFramebufferStatus(gl::kGlFramebuffer) != gl::kGlFramebufferComplete) {
                 releaseSurfaces(target);
                 return makeUnexpected(ErrorCode::Internal, "render target framebuffer incomplete");
             }
             // Transparent until the first present (RenderBackend::capture).
             gl.viewport(0, 0, static_cast<GLsizei>(target.size.width),
                         static_cast<GLsizei>(target.size.height));
-            gl.disable(detail::kGlScissorTest);
+            gl.disable(gl::kGlScissorTest);
             gl.clearColor(0.0F, 0.0F, 0.0F, 0.0F);
-            gl.clear(detail::kGlColorBufferBit);
+            gl.clear(gl::kGlColorBufferBit);
         }
         return checkGl(gl, "render target allocation");
     }
@@ -408,28 +348,28 @@ struct OpenGlRenderBackend::Impl {
         }
         const StateGuard guard{gl};
         gl.genTextures(1, &surface.texture);
-        gl.activeTexture(detail::kGlTexture0);
-        gl.bindTexture(detail::kGlTexture2d, surface.texture);
-        gl.texParameteri(detail::kGlTexture2d, detail::kGlTextureMinFilter, detail::kGlNearest);
-        gl.texParameteri(detail::kGlTexture2d, detail::kGlTextureMagFilter, detail::kGlNearest);
-        gl.texParameteri(detail::kGlTexture2d, detail::kGlTextureWrapS, detail::kGlClampToEdge);
-        gl.texParameteri(detail::kGlTexture2d, detail::kGlTextureWrapT, detail::kGlClampToEdge);
-        gl.texImage2D(detail::kGlTexture2d, 0, static_cast<GLint>(detail::kGlRgba8),
+        gl.activeTexture(gl::kGlTexture0);
+        gl.bindTexture(gl::kGlTexture2d, surface.texture);
+        gl.texParameteri(gl::kGlTexture2d, gl::kGlTextureMinFilter, gl::kGlNearest);
+        gl.texParameteri(gl::kGlTexture2d, gl::kGlTextureMagFilter, gl::kGlNearest);
+        gl.texParameteri(gl::kGlTexture2d, gl::kGlTextureWrapS, gl::kGlClampToEdge);
+        gl.texParameteri(gl::kGlTexture2d, gl::kGlTextureWrapT, gl::kGlClampToEdge);
+        gl.texImage2D(gl::kGlTexture2d, 0, static_cast<GLint>(gl::kGlRgba8),
                       static_cast<GLsizei>(surface.width), static_cast<GLsizei>(surface.height), 0,
-                      detail::kGlRgba, detail::kGlUnsignedByte, nullptr);
+                      gl::kGlRgba, gl::kGlUnsignedByte, nullptr);
         gl.genFramebuffers(1, &surface.framebuffer);
-        gl.bindFramebuffer(detail::kGlFramebuffer, surface.framebuffer);
-        gl.framebufferTexture2D(detail::kGlFramebuffer, detail::kGlColorAttachment0,
-                                detail::kGlTexture2d, surface.texture, 0);
-        if (gl.checkFramebufferStatus(detail::kGlFramebuffer) != detail::kGlFramebufferComplete) {
+        gl.bindFramebuffer(gl::kGlFramebuffer, surface.framebuffer);
+        gl.framebufferTexture2D(gl::kGlFramebuffer, gl::kGlColorAttachment0, gl::kGlTexture2d,
+                                surface.texture, 0);
+        if (gl.checkFramebufferStatus(gl::kGlFramebuffer) != gl::kGlFramebufferComplete) {
             releaseGpuSurface(surface);
             return makeUnexpected(ErrorCode::Internal, "surface framebuffer incomplete");
         }
         gl.viewport(0, 0, static_cast<GLsizei>(surface.width),
                     static_cast<GLsizei>(surface.height));
-        gl.disable(detail::kGlScissorTest);
+        gl.disable(gl::kGlScissorTest);
         gl.clearColor(0.0F, 0.0F, 0.0F, 0.0F);
-        gl.clear(detail::kGlColorBufferBit);
+        gl.clear(gl::kGlColorBufferBit);
         return checkGl(gl, "surface allocation");
     }
 
@@ -492,14 +432,14 @@ struct OpenGlRenderBackend::Impl {
 
     /// Copies newly packed glyph coverage into the atlas texture.
     void uploadGlyphs() {
-        gl.activeTexture(detail::kGlTexture0);
-        gl.bindTexture(detail::kGlTexture2d, atlasTexture);
-        gl.pixelStorei(detail::kGlUnpackAlignment, 1);
+        gl.activeTexture(gl::kGlTexture0);
+        gl.bindTexture(gl::kGlTexture2d, atlasTexture);
+        gl.pixelStorei(gl::kGlUnpackAlignment, 1);
         for (const detail::AtlasUpload& upload : atlas.takeUploads()) {
-            gl.texSubImage2D(detail::kGlTexture2d, 0, static_cast<GLint>(upload.x),
+            gl.texSubImage2D(gl::kGlTexture2d, 0, static_cast<GLint>(upload.x),
                              static_cast<GLint>(upload.y), static_cast<GLsizei>(upload.width),
-                             static_cast<GLsizei>(upload.height), detail::kGlRed,
-                             detail::kGlUnsignedByte, upload.coverage.data());
+                             static_cast<GLsizei>(upload.height), gl::kGlRed, gl::kGlUnsignedByte,
+                             upload.coverage.data());
         }
     }
 
@@ -514,22 +454,21 @@ struct OpenGlRenderBackend::Impl {
         const std::vector<detail::ShapeInstance>& shapes = *built;
         const StateGuard guard{gl};
         uploadGlyphs();
-        gl.bindFramebuffer(detail::kGlFramebuffer, target.drawFramebuffer());
+        gl.bindFramebuffer(gl::kGlFramebuffer, target.drawFramebuffer());
         gl.viewport(0, 0, static_cast<GLsizei>(target.size.width),
                     static_cast<GLsizei>(target.size.height));
-        for (const GLenum capability :
-             {detail::kGlScissorTest, detail::kGlDepthTest, detail::kGlStencilTest,
-              detail::kGlCullFace, detail::kGlFramebufferSrgb}) {
+        for (const GLenum capability : {gl::kGlScissorTest, gl::kGlDepthTest, gl::kGlStencilTest,
+                                        gl::kGlCullFace, gl::kGlFramebufferSrgb}) {
             gl.disable(capability);
         }
         gl.clearColor(0.0F, 0.0F, 0.0F, 0.0F);
-        gl.clear(detail::kGlColorBufferBit);
+        gl.clear(gl::kGlColorBufferBit);
         if (!shapes.empty()) {
             // Premultiplied source-over, as render_software blends (SPEC-0021 rule 5).
-            gl.enable(detail::kGlBlend);
-            gl.blendEquationSeparate(detail::kGlFuncAdd, detail::kGlFuncAdd);
-            gl.blendFuncSeparate(detail::kGlOne, detail::kGlOneMinusSrcAlpha, detail::kGlOne,
-                                 detail::kGlOneMinusSrcAlpha);
+            gl.enable(gl::kGlBlend);
+            gl.blendEquationSeparate(gl::kGlFuncAdd, gl::kGlFuncAdd);
+            gl.blendFuncSeparate(gl::kGlOne, gl::kGlOneMinusSrcAlpha, gl::kGlOne,
+                                 gl::kGlOneMinusSrcAlpha);
             gl.useProgram(program);
             gl.uniform2f(targetSizeLocation, static_cast<float>(target.size.width),
                          static_cast<float>(target.size.height));
@@ -537,11 +476,11 @@ struct OpenGlRenderBackend::Impl {
             gl.uniform1i(atlasLocation, 0);
             gl.uniform1i(surfaceLocation, 0);
             gl.bindVertexArray(vertexArray);
-            gl.bindBuffer(detail::kGlArrayBuffer, instanceBuffer);
+            gl.bindBuffer(gl::kGlArrayBuffer, instanceBuffer);
             gl.bufferData(
-                detail::kGlArrayBuffer,
-                static_cast<detail::GLsizeiptr>(shapes.size() * sizeof(detail::ShapeInstance)),
-                shapes.data(), detail::kGlStreamDraw);
+                gl::kGlArrayBuffer,
+                static_cast<gl::GLsizeiptr>(shapes.size() * sizeof(detail::ShapeInstance)),
+                shapes.data(), gl::kGlStreamDraw);
             drawInstances(shapes);
         }
         return checkGl(gl, "submit");
@@ -562,13 +501,12 @@ struct OpenGlRenderBackend::Impl {
                     ++end;
                 }
             }
-            gl.activeTexture(detail::kGlTexture0);
-            gl.bindTexture(detail::kGlTexture2d,
+            gl.activeTexture(gl::kGlTexture0);
+            gl.bindTexture(gl::kGlTexture2d,
                            surface ? static_cast<GLuint>(shapes.at(first).params.at(1))
                                    : atlasTexture);
             pointInstances(first);
-            gl.drawArraysInstanced(detail::kGlTriangleStrip, 0, 4,
-                                   static_cast<GLsizei>(end - first));
+            gl.drawArraysInstanced(gl::kGlTriangleStrip, 0, 4, static_cast<GLsizei>(end - first));
             first = end;
         }
     }
@@ -581,7 +519,7 @@ struct OpenGlRenderBackend::Impl {
             // GL takes buffer offsets as pointers (glVertexAttribPointer's legacy signature).
             const std::uintptr_t offset = (first * sizeof(detail::ShapeInstance)) +
                                           (std::uintptr_t{field} * 4 * sizeof(float));
-            gl.vertexAttribPointer(field + 1, 4, detail::kGlFloat, 0,
+            gl.vertexAttribPointer(field + 1, 4, gl::kGlFloat, 0,
                                    static_cast<GLsizei>(sizeof(detail::ShapeInstance)),
                                    std::bit_cast<const void*>(offset));
         }
@@ -595,13 +533,13 @@ struct OpenGlRenderBackend::Impl {
         }
         const StateGuard guard{gl};
         std::vector<std::array<float, 4>> rows(static_cast<std::size_t>(rect.width) * rect.height);
-        gl.bindFramebuffer(detail::kGlReadFramebuffer, target.shownFramebuffer());
-        gl.pixelStorei(detail::kGlPackAlignment, 1);
+        gl.bindFramebuffer(gl::kGlReadFramebuffer, target.shownFramebuffer());
+        gl.pixelStorei(gl::kGlPackAlignment, 1);
         // GL's rows go up from the bottom; the region's top row is target height - y - height.
         gl.readPixels(static_cast<GLint>(rect.x),
                       static_cast<GLint>(target.size.height - rect.y - rect.height),
                       static_cast<GLsizei>(rect.width), static_cast<GLsizei>(rect.height),
-                      detail::kGlRgba, detail::kGlFloat, rows.data());
+                      gl::kGlRgba, gl::kGlFloat, rows.data());
         auto out = image.pixels().begin();
         for (std::uint32_t row = rect.height; row-- > 0;) {
             for (std::uint32_t column = 0; column < rect.width; ++column) {
@@ -647,7 +585,7 @@ struct OpenGlRenderBackend::Impl {
 Expected<std::unique_ptr<OpenGlRenderBackend>>
 OpenGlRenderBackend::create(const GetProcAddress& getProcAddress,
                             const render::FontRasterizer* glyphs) {
-    Expected<GlFunctions> gl = detail::loadGlFunctions(getProcAddress);
+    Expected<GlFunctions> gl = gl::loadGlFunctions(getProcAddress);
     if (!gl) {
         return std::unexpected{gl.error()};
     }

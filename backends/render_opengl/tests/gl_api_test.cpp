@@ -1,7 +1,6 @@
 // The GL function table loads every entry point through the injected lookup (ADR-0020 decision 2).
-#include "../src/gl_api.hpp"
-
 #include <coil/foundation/error.hpp>
+#include <coil/render_opengl/gl_api.hpp>
 #include <coil/render_opengl/opengl_render_backend.hpp>
 
 #include <gtest/gtest.h>
@@ -14,7 +13,7 @@ namespace {
 
 using coil::foundation::ErrorCode;
 using coil::render_opengl::GlProc;
-using coil::render_opengl::detail::loadGlFunctions;
+using coil::render_opengl::gl::loadGlFunctions;
 
 void fakeEntryPoint() {}
 
@@ -36,7 +35,7 @@ TEST(GlApi, AsksForEveryEntryPointOnce) {
     ASSERT_TRUE(result.has_value());
     EXPECT_TRUE(asked.contains("glClear"));
     EXPECT_TRUE(asked.contains("glVertexAttribDivisor"));
-    EXPECT_EQ(asked.size(), 52U); // every entry of GlFunctions, each asked once
+    EXPECT_EQ(asked.size(), 55U); // every entry of GlFunctions, each asked once
 }
 
 TEST(GlApi, AMissingEntryPointIsUnavailableAndNamed) {

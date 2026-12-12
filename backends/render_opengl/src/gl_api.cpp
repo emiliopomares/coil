@@ -1,13 +1,15 @@
-#include "gl_api.hpp"
-
 #include <coil/foundation/error.hpp>
+#include <coil/render_opengl/gl_api.hpp>
 #include <coil/render_opengl/opengl_render_backend.hpp>
 
+#include <algorithm>
 #include <bit>
+#include <cstddef>
 #include <format>
+#include <string>
 #include <string_view>
 
-namespace coil::render_opengl::detail {
+namespace coil::render_opengl::gl {
 
 namespace {
 
@@ -38,6 +40,33 @@ private:
     const GetProcAddress* m_get;
     std::string_view m_missing;
 };
+
+/// A GL info log up to its terminating NUL.
+std::string_view withoutNul(const std::string& log) {
+    const std::string_view text{log};
+    return text.substr(0, text.find('\0'));
+}
+
+/// Builds the shader of `type` from `source`; Internal with its log on failure.
+Expected<GLuint> compileShader(const GlFunctions& gl, GLenum type, std::string_view source) {
+    const GLuint shader = gl.createShader(type);
+    const char* text = source.data();
+    const auto length = static_cast<GLint>(source.size());
+    gl.shaderSource(shader, 1, &text, &length);
+    gl.compileShader(shader);
+    GLint compiled = 0;
+    gl.getShaderiv(shader, kGlCompileStatus, &compiled);
+    if (compiled == 0) {
+        GLint logLength = 0;
+        gl.getShaderiv(shader, kGlInfoLogLength, &logLength);
+        std::string log(static_cast<std::size_t>(std::max(logLength, 1)), '\0');
+        gl.getShaderInfoLog(shader, static_cast<GLsizei>(log.size()), nullptr, log.data());
+        gl.deleteShader(shader);
+        return makeUnexpected(ErrorCode::Internal,
+                              std::format("shader does not compile: {}", withoutNul(log)));
+    }
+    return shader;
+}
 
 } // namespace
 
@@ -72,7 +101,10 @@ Expected<GlFunctions> loadGlFunctions(const GetProcAddress& getProcAddress) {
     load(gl.useProgram, "glUseProgram");
     load(gl.getUniformLocation, "glGetUniformLocation");
     load(gl.uniform1i, "glUniform1i");
+    load(gl.uniform1f, "glUniform1f");
     load(gl.uniform2f, "glUniform2f");
+    load(gl.uniform3f, "glUniform3f");
+    load(gl.uniformMatrix4fv, "glUniformMatrix4fv");
     load(gl.genVertexArrays, "glGenVertexArrays");
     load(gl.deleteVertexArrays, "glDeleteVertexArrays");
     load(gl.bindVertexArray, "glBindVertexArray");
@@ -103,4 +135,35 @@ Expected<GlFunctions> loadGlFunctions(const GetProcAddress& getProcAddress) {
     return gl;
 }
 
-} // namespace coil::render_opengl::detail
+Expected<GLuint> linkProgram(const GlFunctions& gl, std::string_view vertexSource,
+                             std::string_view fragmentSource) {
+    const Expected<GLuint> vertex = compileShader(gl, kGlVertexShader, vertexSource);
+    if (!vertex) {
+        return vertex;
+    }
+    const Expected<GLuint> fragment = compileShader(gl, kGlFragmentShader, fragmentSource);
+    if (!fragment) {
+        gl.deleteShader(*vertex);
+        return fragment;
+    }
+    const GLuint program = gl.createProgram();
+    gl.attachShader(program, *vertex);
+    gl.attachShader(program, *fragment);
+    gl.linkProgram(program);
+    gl.deleteShader(*vertex);
+    gl.deleteShader(*fragment);
+    GLint linked = 0;
+    gl.getProgramiv(program, kGlLinkStatus, &linked);
+    if (linked == 0) {
+        GLint logLength = 0;
+        gl.getProgramiv(program, kGlInfoLogLength, &logLength);
+        std::string log(static_cast<std::size_t>(std::max(logLength, 1)), '\0');
+        gl.getProgramInfoLog(program, static_cast<GLsizei>(log.size()), nullptr, log.data());
+        gl.deleteProgram(program);
+        return makeUnexpected(ErrorCode::Internal,
+                              std::format("shader program does not link: {}", withoutNul(log)));
+    }
+    return program;
+}
+
+} // namespace coil::render_opengl::gl
