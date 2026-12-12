@@ -255,3 +255,4 @@ Each has a recommendation. Say "as recommended" or name the ones you want change
 | 2026-11-07 | Spec, plan and Q1–Q6 approved as recommended | Emilio Pomares |
 | 2026-11-07 | Red: all seven fail on assertions (no intents, empty bindings); the other 253 pass. AC-2 first passed against the stub, since it only asserted absences; before committing Red it gained a positive control (plain Enter gives `Activate`), so its absences prove rejection | — |
 | 2026-11-07 | Green (`5fae969`): 260/260 on `dev`, `asan` and `tsan`; tests unchanged since Red (`7550d2d`); all gates pass. Status → Done | — |
+| 2026-12-12 | `PointerDown` carries the press's `modifiers` (SPEC-0026 rule 10), copied by the mapper. Test `PointerDownKeepsModifiers` | — |

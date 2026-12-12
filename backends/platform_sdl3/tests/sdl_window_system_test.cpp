@@ -481,6 +481,34 @@ TEST(SdlInputSource, SI1_SdlSpecifics) {
     EXPECT_TRUE(failsWith(platform_sdl3::inputSourceOf(fake), ErrorCode::InvalidArgument));
 }
 
+TEST(SdlInputSource, SI2_PressesCarryHeldModifiers) {
+    auto system = createSdlWindowSystem(headless());
+    ASSERT_TRUE(system.has_value()) << std::format("{}", system.error());
+    const auto id = (*system)->createWindow({.title = "A", .size = {.width = 100, .height = 80}});
+    ASSERT_TRUE(succeeds(id));
+    const auto source = platform_sdl3::inputSourceOf(**system);
+    ASSERT_TRUE(succeeds(source));
+    const SDL_WindowID window = sdlIdOf(**system, *id);
+    const Point at{.x = 3.0F, .y = 4.0F};
+
+    SDL_SetModState(SDL_KMOD_LSHIFT | SDL_KMOD_RCTRL);
+    pushButton(window, SDL_BUTTON_LEFT, true, at);
+    const std::vector<RawInputEvent> shifted = withoutTimeOrDevice(source->get().pollInput());
+    SDL_SetModState(SDL_KMOD_NONE);
+    pushButton(window, SDL_BUTTON_LEFT, true, at);
+    const std::vector<RawInputEvent> plain = withoutTimeOrDevice(source->get().pollInput());
+
+    const std::vector<RawInputEvent> expectedShifted{
+        PointerPressed{.window = *id,
+                       .button = PointerButton::Primary,
+                       .position = at,
+                       .modifiers = {.shift = true, .control = true}}};
+    EXPECT_EQ(shifted, expectedShifted);
+    const std::vector<RawInputEvent> expectedPlain{
+        PointerPressed{.window = *id, .button = PointerButton::Primary, .position = at}};
+    EXPECT_EQ(plain, expectedPlain);
+}
+
 // SPEC-0027: SDL keyboard specifics (SK<n>).
 
 TEST(SdlInputSource, SK1_KeyTable) {

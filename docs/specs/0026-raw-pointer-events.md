@@ -115,6 +115,9 @@ inputSourceOf(platform::WindowSystem& system);
 8. Timestamps are non-decreasing in the order returned.
 9. **Fake:** `injectInput` queues the event for `pollInput()`; it fails with `NotFound` (queuing
    nothing) if the event's window is not live.
+10. A press carries the modifier keys held when it happened (`PointerPressed::modifiers`, added
+    2026-12-12 for Shift+drag). On SDL they are the keyboard state when SDL's queue is drained,
+    which is the press's state unless a modifier changed between the press and that drain.
 
 ### 4.3 Error handling and edge cases
 | Condition | Result |
@@ -263,3 +266,4 @@ Each has a recommendation. Say "as recommended" or name the ones you want change
 | 2026-11-07 | Spec, plan, Q1–Q7 and ADR-0007 Amendment 1 approved as recommended | Emilio Pomares |
 | 2026-11-07 | Red: IN2–IN6 fail on Fake and Sdl3 (10), SI1 and FI1 fail, all on assertions (empty input batches, `injectInput` accepting unknown windows); IN1 passes with the stub as planned; the other 231 pass. `InputSource`'s destructor is pure virtual (still defined), so that adapters implementing both ports pass `misc-multiple-inheritance` | — |
 | 2026-11-07 | Green (`a07e4fc`): 243/243 on `dev`, `asan` and `tsan`; `leaks` 0 for the SDL tests; tests unchanged since Red (`ea3cbee`); all gates pass. Status → Done | — |
+| 2026-12-12 | Rule 10: `PointerPressed` carries the held `KeyModifiers` (for the viewport demo's Shift+drag pan, ADR-0020 slice 6); `KeyModifiers` moves above the pointer events in `input_source.hpp`. Test SI2 | — |

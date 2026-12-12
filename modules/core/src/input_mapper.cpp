@@ -103,7 +103,8 @@ std::vector<Intent> InputMapper::map(const platform::RawInputEvent& event) const
         intents.emplace_back(PointerDown{.window = pressed->window,
                                          .pointer = pressed->pointer,
                                          .button = pressed->button,
-                                         .position = pressed->position});
+                                         .position = pressed->position,
+                                         .modifiers = pressed->modifiers});
     } else if (const auto* released = std::get_if<platform::PointerReleased>(&event)) {
         intents.emplace_back(PointerUp{.window = released->window,
                                        .pointer = released->pointer,

@@ -54,12 +54,14 @@ struct PointerMove {
     friend constexpr bool operator==(PointerMove, PointerMove) = default;
 };
 
-/// A pointer button went down at `position` (DIPs).
+/// A pointer button went down at `position` (DIPs), with `modifiers` held, e.g. Shift for a
+/// Shift+drag.
 struct PointerDown {
     platform::WindowId window;
     platform::PointerId pointer;
     platform::PointerButton button = platform::PointerButton::Primary;
     Point position;
+    platform::KeyModifiers modifiers;
 
     friend constexpr bool operator==(PointerDown, PointerDown) = default;
 };

@@ -26,6 +26,16 @@ enum class PointerButton : std::uint8_t { Primary, Secondary, Middle, Back, Forw
 /// events of the same source are meaningful.
 using InputTimestamp = std::chrono::nanoseconds;
 
+/// Modifier keys held when an event happened, either side counting.
+struct KeyModifiers {
+    bool shift = false;
+    bool control = false;
+    bool alt = false;
+    bool super = false;
+
+    friend constexpr bool operator==(KeyModifiers, KeyModifiers) = default;
+};
+
 /// The pointer moved. `position` is in DIPs from the window's top-left corner.
 struct PointerMoved {
     WindowId window;
@@ -36,12 +46,13 @@ struct PointerMoved {
     friend constexpr bool operator==(const PointerMoved&, const PointerMoved&) = default;
 };
 
-/// A pointer button went down at `position` (DIPs).
+/// A pointer button went down at `position` (DIPs), with `modifiers` held (SPEC-0026 rule 10).
 struct PointerPressed {
     WindowId window;
     PointerId pointer;
     PointerButton button = PointerButton::Primary;
     Point position;
+    KeyModifiers modifiers;
     InputTimestamp time{};
 
     friend constexpr bool operator==(const PointerPressed&, const PointerPressed&) = default;
@@ -84,16 +95,6 @@ enum class Key : std::uint8_t {
     Left, Right, Up, Down, Home, End, PageUp, PageDown, Insert, Delete,
     Shift, Control, Alt, Super,
     // clang-format on
-};
-
-/// Modifier keys held when an event happened, either side counting.
-struct KeyModifiers {
-    bool shift = false;
-    bool control = false;
-    bool alt = false;
-    bool super = false;
-
-    friend constexpr bool operator==(KeyModifiers, KeyModifiers) = default;
 };
 
 /// A key went down in the window with keyboard focus; auto-repeat sends more with `repeat` set.

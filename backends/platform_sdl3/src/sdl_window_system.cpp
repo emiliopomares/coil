@@ -382,11 +382,13 @@ private:
             const platform::PointerId pointer{.value = event.button.which};
             const Point position{.x = event.button.x, .y = event.button.y};
             if (event.button.down) {
-                input.emplace_back(platform::PointerPressed{.window = window->id,
-                                                            .pointer = pointer,
-                                                            .button = *button,
-                                                            .position = position,
-                                                            .time = time});
+                input.emplace_back(
+                    platform::PointerPressed{.window = window->id,
+                                             .pointer = pointer,
+                                             .button = *button,
+                                             .position = position,
+                                             .modifiers = toModifiers(SDL_GetModState()),
+                                             .time = time});
             } else {
                 input.emplace_back(platform::PointerReleased{.window = window->id,
                                                              .pointer = pointer,

@@ -140,6 +140,18 @@ TEST(InputMapper, AC4_PointerAndScroll) {
                   .window = kWindow, .position = kAt, .deltaX = -1.5F, .deltaY = 2.0F}}));
 }
 
+TEST(InputMapper, PointerDownKeepsModifiers) {
+    const InputMapper mapper;
+    constexpr PointerId kMouse{.value = 3};
+    constexpr Point kAt{.x = 3.0F, .y = 4.0F};
+    constexpr coil::platform::KeyModifiers kShiftAlt{.shift = true, .alt = true};
+    const std::vector<Intent> expected{coil::core::PointerDown{
+        .window = kWindow, .pointer = kMouse, .position = kAt, .modifiers = kShiftAlt}};
+    EXPECT_EQ(mapper.map(coil::platform::PointerPressed{
+                  .window = kWindow, .pointer = kMouse, .position = kAt, .modifiers = kShiftAlt}),
+              expected);
+}
+
 TEST(InputMapper, AC5_Text) {
     const InputMapper mapper;
     EXPECT_EQ(mapper.map(coil::platform::TextEntered{.window = kWindow, .text = "\xC3\xA9"}),
