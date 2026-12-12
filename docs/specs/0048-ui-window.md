@@ -97,6 +97,10 @@ public:
 5. If the capture is not complete when `renderFrame` asks for it, `renderFrame` fails with
    `Unavailable` and presents nothing (Q3).
 6. Destroying the `UiWindow` destroys its render target and its root widget (and so the tree).
+7. *(ADR-0020 decision 5)* With a `DirectPresentation`, `create` makes the target with its
+   `createTarget` callback instead of `RenderBackend::createTarget`, and `renderFrame` calls its
+   `frameDone` callback after presenting, instead of capturing and calling `presentImage`. Its
+   errors are handled as in rule 4. Resizing and destroying the target are unchanged.
 
 ### 4.3 Error handling and edge cases
 | Condition | Result |
@@ -249,3 +253,4 @@ because the stub doesn't die. The `UiContext` scheduler accessors are written in
 | 2026-12-08 | Implementation Plan approved | Emilio Pomares |
 | 2026-12-08 | Red: the 8 new tests fail on assertions against stubs (create makes no target and requests no frame, renderFrame returns Unavailable without a thread check); AC-6 fails on its control frame, AC-8 because the stub doesn't die; 403 other tests pass | — |
 | 2026-12-08 | Green: UiWindow implemented as planned; tests unchanged since the Red commit; 411/411 on `dev` and `asan`, all gates pass. Done | — |
+| 2026-12-12 | Rule 7: direct presentation (ADR-0020 decision 5, accepted); tests AC9-AC12 | Emilio Pomares (ADR-0020) |

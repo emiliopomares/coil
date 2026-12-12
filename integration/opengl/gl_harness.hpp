@@ -35,6 +35,8 @@ public:
     }
 
     std::unique_ptr<coil::platform::WindowSystem> windows;
+    /// The hidden window, with `context` current.
+    coil::platform::WindowId window;
     std::unique_ptr<coil::platform_sdl3::SdlGlContext> context;
 
 private:

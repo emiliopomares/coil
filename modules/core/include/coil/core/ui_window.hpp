@@ -9,9 +9,23 @@
 #include <coil/platform/window_system.hpp>
 #include <coil/render/render_backend.hpp>
 
+#include <functional>
 #include <memory>
+#include <optional>
 
 namespace coil::core {
+
+/// Direct presentation (ADR-0020 decision 5): the renderer draws straight into what the window
+/// shows, so UiWindow neither captures nor calls `presentImage`. Chosen by the composition root,
+/// e.g. for a GL window whose default framebuffer is the target.
+struct DirectPresentation {
+    /// Creates the window's render target from its description (DIPs and display scale), e.g. a
+    /// framebuffer target bound to the window's default framebuffer. Required.
+    std::function<Expected<render::RenderTargetId>(const render::RenderTargetDesc&)> createTarget;
+    /// Called after each present to show the frame, e.g. to swap the window's buffers; an embedded
+    /// host passes a callback that does nothing. Required.
+    std::function<Expected<void>()> frameDone;
+};
 
 /// One window, its render target and its widget tree (EPIC-013, SPEC-0048): lays the tree out at
 /// the window's size, paints it and presents it on request, and asks the context's frame scheduler
@@ -25,19 +39,22 @@ class UiWindow {
 
 public:
     /// Binds `window` to a new render target of `renderer` with the window's size (DIPs) and
-    /// display scale, adopts `root`, and requests a frame (rule 1). Errors: those of the window
-    /// queries (e.g. NotFound) and of createTarget. Preconditions: on the UI thread; `root` is not
-    /// null and belongs to `context`; `context` has a frame scheduler; `windows` and `renderer`
-    /// outlive the UiWindow.
+    /// display scale, adopts `root`, and requests a frame (rule 1). With `direct`, the target is
+    /// made by `direct->createTarget` and frames are shown by `direct->frameDone` (rule 7).
+    /// Errors: those of the window queries (e.g. NotFound) and of creating the target.
+    /// Preconditions: on the UI thread; `root` is not null and belongs to `context`; `context` has
+    /// a frame scheduler; `windows` and `renderer` outlive the UiWindow; if `direct` is given, both
+    /// of its callbacks are set and the target it creates belongs to `renderer`.
     [[nodiscard]] static Expected<std::unique_ptr<UiWindow>>
     create(UiContext& context, platform::WindowSystem& windows, render::RenderBackend& renderer,
-           platform::WindowId window, std::unique_ptr<Widget> root);
+           platform::WindowId window, std::unique_ptr<Widget> root,
+           std::optional<DirectPresentation> direct = std::nullopt);
 
     /// For create() only (passkey).
     UiWindow(ConstructionKey key, UiContext& context, platform::WindowSystem& windows,
              render::RenderBackend& renderer, platform::WindowId window,
              render::RenderTargetId target, render::RenderTargetDesc desc,
-             std::unique_ptr<Widget> root);
+             std::unique_ptr<Widget> root, std::optional<DirectPresentation> direct);
 
     /// Destroys the render target (an error is ignored) and the tree (rule 6). Precondition: on the
     /// UI thread.
@@ -57,7 +74,8 @@ public:
     void handleWindowEvent(const platform::WindowEvent& event);
 
     /// Renders and presents one frame: lays out, paints, submits, presents, captures, shows the
-    /// capture in the window and tells the scheduler (rule 3). Returns the first failing step's
+    /// capture in the window and tells the scheduler (rule 3); with direct presentation, calls
+    /// frameDone instead of capturing and showing (rule 7). Returns the first failing step's
     /// error, leaving the frame due (rule 4); Unavailable if the capture is not complete at once
     /// (rule 5). Precondition: on the UI thread.
     [[nodiscard]] Expected<void> renderFrame();
@@ -86,6 +104,7 @@ private:
     render::RenderTargetId m_target;
     render::RenderTargetDesc m_desc;
     std::unique_ptr<Widget> m_root;
+    std::optional<DirectPresentation> m_direct;
     InputMapper m_mapper;
     /// Rooted at m_root, so declared after it.
     IntentRouter m_router;

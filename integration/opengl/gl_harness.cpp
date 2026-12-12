@@ -27,6 +27,7 @@ GlHarness::create(const coil::render::FontRasterizer* glyphs) {
     if (!window) {
         return std::unexpected{window.error()};
     }
+    harness->window = *window;
     auto context = coil::platform_sdl3::createGlContext(*harness->windows, *window);
     if (!context) {
         return std::unexpected{context.error()};

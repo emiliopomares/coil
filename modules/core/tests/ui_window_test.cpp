@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
+#include <expected>
 #include <memory>
 #include <optional>
 #include <thread>
@@ -29,6 +30,7 @@
 
 namespace {
 
+using coil::core::DirectPresentation;
 using coil::core::UiContext;
 using coil::core::UiWindow;
 using coil::core::testing::addRecordingChild;
@@ -117,9 +119,40 @@ struct Harness {
         EXPECT_TRUE(advanced.has_value());
     }
 
+    /// A direct presentation that creates targets with `renderer`, recording each description, and
+    /// counts frameDone calls, recording the presents made by then; frameDone returns `doneResult`.
+    DirectPresentation direct() {
+        return DirectPresentation{.createTarget =
+                                      [this](const RenderTargetDesc& desc) {
+                                          directDescs.push_back(desc);
+                                          return renderer.createTarget(desc);
+                                      },
+                                  .frameDone = [this] -> Expected<void> {
+                                      ++framesDone;
+                                      const Expected<std::size_t> presents =
+                                          renderer.recording().presentCount(target());
+                                      presentsAtDone.push_back(presents.value_or(0));
+                                      return doneResult;
+                                  }};
+    }
+
+    /// Creates the UiWindow with a RecordingWidget root and direct(), failing the test on error.
+    std::unique_ptr<UiWindow> makeDirectWindow() {
+        auto rootWidget = std::make_unique<RecordingWidget>(context, "R", log);
+        root = rootWidget.get();
+        Expected<std::unique_ptr<UiWindow>> ui =
+            UiWindow::create(context, windows, renderer, window, std::move(rootWidget), direct());
+        EXPECT_TRUE(ui.has_value());
+        return ui ? std::move(*ui) : nullptr;
+    }
+
     FakeClock clock;
     FakeWindowSystem windows{clock};
     CaptureBackend renderer;
+    std::vector<RenderTargetDesc> directDescs;
+    int framesDone = 0;
+    std::vector<std::size_t> presentsAtDone;
+    Expected<void> doneResult;
     FrameScheduler scheduler{clock, kInterval};
     UiContext context;
     DeliveryLog log;
@@ -248,6 +281,78 @@ TEST(UiWindow, AC7_DestroyReleasesTargetAndTree) {
     ASSERT_FALSE(desc.has_value());
     EXPECT_EQ(desc.error().code(), ErrorCode::NotFound);
     EXPECT_EQ(h.context.widgetCount(), 0U);
+}
+
+TEST(UiWindow, AC9_DirectCreatesTheTargetThroughTheCallback) {
+    Harness h;
+    const std::unique_ptr<UiWindow> ui = h.makeDirectWindow();
+    ASSERT_NE(ui, nullptr);
+    const RenderTargetDesc expected{.size = Size{.width = 200, .height = 100}, .scale = 1.0F};
+    EXPECT_EQ(h.directDescs, std::vector<RenderTargetDesc>{expected});
+    EXPECT_EQ(h.descOf(h.target()), expected);
+    EXPECT_TRUE(h.scheduler.frameDue());
+}
+
+TEST(UiWindow, AC10_DirectFrameCallsFrameDoneAfterPresentInsteadOfCapturing) {
+    Harness h;
+    const std::unique_ptr<UiWindow> ui = h.makeDirectWindow();
+    ASSERT_NE(ui, nullptr);
+    // A capture would fail (rule 5), so a successful frame proves none was taken.
+    h.renderer.setCapturesPending(true);
+
+    ASSERT_TRUE(ui->renderFrame().has_value());
+    DrawList expected;
+    h.root->paintTree(expected);
+    const auto frames = h.renderer.recording().frames(h.target());
+    ASSERT_TRUE(frames.has_value());
+    EXPECT_EQ(*frames, std::vector<DrawList>{expected});
+    EXPECT_EQ(h.framesDone, 1);
+    EXPECT_EQ(h.presentsAtDone, std::vector<std::size_t>{1U});
+    const Expected<Image> shown = h.windows.framebuffer(h.window);
+    ASSERT_TRUE(shown.has_value());
+    EXPECT_TRUE(filledWith(*shown, kBlack)); // nothing went through presentImage
+    EXPECT_FALSE(h.scheduler.frameDue());
+}
+
+TEST(UiWindow, AC11_DirectResizeResizesTheCallbacksTarget) {
+    Harness h;
+    const std::unique_ptr<UiWindow> ui = h.makeDirectWindow();
+    ASSERT_NE(ui, nullptr);
+    h.renderAndWait(*ui);
+    ASSERT_TRUE(
+        h.windows.userResize(h.window, WindowSize{.width = 300, .height = 150}).has_value());
+    h.deliverEvents(*ui);
+    ASSERT_TRUE(h.scheduler.frameDue());
+
+    h.renderAndWait(*ui);
+    EXPECT_EQ(h.descOf(h.target()),
+              (RenderTargetDesc{.size = Size{.width = 300, .height = 150}, .scale = 1.0F}));
+    EXPECT_EQ(h.directDescs.size(), 1U); // resized, not created again
+    EXPECT_EQ(h.framesDone, 2);
+}
+
+TEST(UiWindow, AC12_DirectErrorsAreReportedAndLeaveTheFrameDue) {
+    Harness h;
+    h.doneResult = std::unexpected{coil::Error{ErrorCode::Unavailable, "swap failed"}};
+    const std::unique_ptr<UiWindow> ui = h.makeDirectWindow();
+    ASSERT_NE(ui, nullptr);
+    const Expected<void> rendered = ui->renderFrame();
+    ASSERT_FALSE(rendered.has_value());
+    EXPECT_EQ(rendered.error().code(), ErrorCode::Unavailable);
+    EXPECT_TRUE(h.scheduler.frameDue());
+
+    // A target the callback cannot create fails create() with its error.
+    Harness failing;
+    DirectPresentation direct = failing.direct();
+    direct.createTarget = [](const RenderTargetDesc& /*desc*/) -> Expected<RenderTargetId> {
+        return std::unexpected{coil::Error{ErrorCode::Unavailable, "no framebuffer"}};
+    };
+    const Expected<std::unique_ptr<UiWindow>> refused = UiWindow::create(
+        failing.context, failing.windows, failing.renderer, failing.window,
+        std::make_unique<RecordingWidget>(failing.context, "R", failing.log), std::move(direct));
+    ASSERT_FALSE(refused.has_value());
+    EXPECT_EQ(refused.error().code(), ErrorCode::Unavailable);
+    EXPECT_FALSE(failing.scheduler.frameDue());
 }
 
 TEST(UiWindowDeathTest, AC8_OffThreadRenderDies) {

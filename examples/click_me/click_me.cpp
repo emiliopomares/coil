@@ -146,30 +146,36 @@ Expected<Tree> buildTree(coil::core::UiContext& context, const coil::render::Tex
     return tree;
 }
 
-} // namespace
+/// Draws with a renderer it borrows and shows captures.
+class BorrowedRendering final : public WindowRendering {
+public:
+    explicit BorrowedRendering(coil::render::RenderBackend& renderer)
+        : m_renderer{&renderer} {}
 
-std::string counterText(int clicks) {
-    return std::format("Clicked {} times", clicks);
-}
+    [[nodiscard]] coil::render::RenderBackend& renderer() override { return *m_renderer; }
 
-int runClickMe(coil::platform::WindowSystem& windows, coil::platform::InputSource& input,
-               coil::render::RenderBackend& renderer, const coil::render::TextShaper& shaper,
-               coil::render::FontId font, const coil::platform::Clock& clock, std::ostream& log) {
-    const Expected<coil::platform::WindowId> window =
-        windows.createWindow({.title = std::string{kTitle}, .size = kSize, .resizable = true});
-    if (!window) {
-        reportError(window.error());
-        return 1;
+    [[nodiscard]] std::optional<coil::core::DirectPresentation> presentation() override {
+        return std::nullopt;
     }
 
+private:
+    coil::render::RenderBackend* m_renderer;
+};
+
+/// Runs the app in `window`, drawing with `rendering`, until the user closes it. Returns the
+/// error that ended it, if any.
+Expected<void> runInWindow(coil::platform::WindowSystem& windows,
+                           coil::platform::InputSource& input, WindowRendering& rendering,
+                           coil::platform::WindowId window, const coil::render::TextShaper& shaper,
+                           coil::render::FontId font, const coil::platform::Clock& clock,
+                           std::ostream& log) {
     coil::core::UiContext context;
     coil::platform::FrameScheduler scheduler{clock, kFrameInterval};
     context.setFrameScheduler(&scheduler);
 
     Expected<Tree> tree = buildTree(context, shaper, font);
     if (!tree) {
-        reportError(tree.error());
-        return 1;
+        return std::unexpected{tree.error()};
     }
     int clicks = 0;
     std::optional<coil::Error> failure;
@@ -184,25 +190,58 @@ int runClickMe(coil::platform::WindowSystem& windows, coil::platform::InputSourc
     });
 
     Expected<std::unique_ptr<coil::core::UiWindow>> ui =
-        coil::core::UiWindow::create(context, windows, renderer, *window, std::move(tree->root));
+        coil::core::UiWindow::create(context, windows, rendering.renderer(), window,
+                                     std::move(tree->root), rendering.presentation());
     if (!ui) {
-        reportError(ui.error());
-        return 1;
+        return std::unexpected{ui.error()};
     }
-
     Loop loop{input, scheduler, **ui, failure};
     coil::platform::OwnLoopRunner runner{windows};
-    const Expected<void> ran = runner.run(loop);
-    ui->reset(); // The tree and render target go before the window.
+    return runner.run(loop);
+}
+
+} // namespace
+
+std::string counterText(int clicks) {
+    return std::format("Clicked {} times", clicks);
+}
+
+int runClickMe(coil::platform::WindowSystem& windows, coil::platform::InputSource& input,
+               const RenderingFactory& rendering, const coil::render::TextShaper& shaper,
+               coil::render::FontId font, const coil::platform::Clock& clock, std::ostream& log) {
+    const Expected<coil::platform::WindowId> window =
+        windows.createWindow({.title = std::string{kTitle}, .size = kSize, .resizable = true});
+    if (!window) {
+        reportError(window.error());
+        return 1;
+    }
+    Expected<std::unique_ptr<WindowRendering>> made = rendering(*window);
+    Expected<void> ran = made ? Expected<void>{} : std::unexpected{made.error()};
+    if (made) {
+        ran = runInWindow(windows, input, **made, *window, shaper, font, clock, log);
+        made->reset(); // The renderer (and a GL context) go before the window.
+    }
+    const Expected<void> destroyed = windows.destroyWindow(*window);
     if (!ran) {
         reportError(ran.error());
         return 1;
     }
-    if (Expected<void> destroyed = windows.destroyWindow(*window); !destroyed) {
+    if (!destroyed) {
         reportError(destroyed.error());
         return 1;
     }
     return 0;
+}
+
+int runClickMe(coil::platform::WindowSystem& windows, coil::platform::InputSource& input,
+               coil::render::RenderBackend& renderer, const coil::render::TextShaper& shaper,
+               coil::render::FontId font, const coil::platform::Clock& clock, std::ostream& log) {
+    const RenderingFactory borrowed =
+        [&renderer](
+            coil::platform::WindowId /*window*/) -> Expected<std::unique_ptr<WindowRendering>> {
+        return std::make_unique<BorrowedRendering>(renderer);
+    };
+    return runClickMe(windows, input, borrowed, shaper, font, clock, log);
 }
 
 } // namespace click_me

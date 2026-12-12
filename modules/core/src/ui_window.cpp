@@ -55,25 +55,26 @@ bool changesLook(const platform::WindowEvent& event, platform::WindowId window) 
 
 } // namespace
 
-Expected<std::unique_ptr<UiWindow>> UiWindow::create(UiContext& context,
-                                                     platform::WindowSystem& windows,
-                                                     render::RenderBackend& renderer,
-                                                     platform::WindowId window,
-                                                     std::unique_ptr<Widget> root) {
+Expected<std::unique_ptr<UiWindow>>
+UiWindow::create(UiContext& context, platform::WindowSystem& windows,
+                 render::RenderBackend& renderer, platform::WindowId window,
+                 std::unique_ptr<Widget> root, std::optional<DirectPresentation> direct) {
     COIL_EXPECTS(context.isUiThread());
     COIL_EXPECTS(root != nullptr);
     COIL_EXPECTS(&root->context() == &context);
     COIL_EXPECTS(context.frameScheduler() != nullptr);
+    COIL_EXPECTS(!direct || (direct->createTarget && direct->frameDone));
     const Expected<render::RenderTargetDesc> desc = currentDesc(windows, window);
     if (!desc) {
         return std::unexpected{desc.error()};
     }
-    const Expected<render::RenderTargetId> target = renderer.createTarget(*desc);
+    const Expected<render::RenderTargetId> target =
+        direct ? direct->createTarget(*desc) : renderer.createTarget(*desc);
     if (!target) {
         return std::unexpected{target.error()};
     }
     auto created = std::make_unique<UiWindow>(ConstructionKey{}, context, windows, renderer, window,
-                                              *target, *desc, std::move(root));
+                                              *target, *desc, std::move(root), std::move(direct));
     context.frameScheduler()->requestFrame();
     return created;
 }
@@ -81,7 +82,7 @@ Expected<std::unique_ptr<UiWindow>> UiWindow::create(UiContext& context,
 UiWindow::UiWindow(ConstructionKey /*key*/, UiContext& context, platform::WindowSystem& windows,
                    render::RenderBackend& renderer, platform::WindowId window,
                    render::RenderTargetId target, render::RenderTargetDesc desc,
-                   std::unique_ptr<Widget> root)
+                   std::unique_ptr<Widget> root, std::optional<DirectPresentation> direct)
     : m_context{&context}
     , m_windows{&windows}
     , m_renderer{&renderer}
@@ -89,6 +90,7 @@ UiWindow::UiWindow(ConstructionKey /*key*/, UiContext& context, platform::Window
     , m_target{target}
     , m_desc{desc}
     , m_root{std::move(root)}
+    , m_direct{std::move(direct)}
     , m_router{context, m_root->handle()} {}
 
 UiWindow::~UiWindow() {
@@ -143,7 +145,8 @@ Expected<void> UiWindow::renderFrame() {
     if (Expected<void> drawn = drawFrame(); !drawn) {
         return drawn;
     }
-    if (Expected<void> shown = showCapture(); !shown) {
+    // Rule 7: a direct target already holds the frame; only showing it is left.
+    if (Expected<void> shown = m_direct ? m_direct->frameDone() : showCapture(); !shown) {
         return shown;
     }
     m_context->frameScheduler()->frameRendered();

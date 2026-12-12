@@ -1,14 +1,28 @@
 #include "click_me.hpp"
 
+#include <coil/core/ui_window.hpp>
 #include <coil/foundation/error.hpp>
 #include <coil/platform/system_clock.hpp>
+#include <coil/platform/window_system.hpp>
+#include <coil/platform_sdl3/sdl_gl_context.hpp>
 #include <coil/platform_sdl3/sdl_window_system.hpp>
+#include <coil/render/font_rasterizer.hpp>
+#include <coil/render/render_backend.hpp>
+#include <coil/render/text.hpp>
+#include <coil/render_opengl/opengl_render_backend.hpp>
 #include <coil/render_software/software_render_backend.hpp>
 #include <coil/text_freetype/freetype_text_engine.hpp>
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdio>
+#include <expected>
 #include <iostream>
+#include <memory>
+#include <optional>
+#include <span>
 #include <string_view>
+#include <utility>
 
 namespace {
 
@@ -28,12 +42,65 @@ void reportError(const coil::Error& error) noexcept {
     writeToStderr("\n");
 }
 
+using coil::foundation::Expected;
+
+/// The window's GL context and an OpenGL renderer drawing straight into its default framebuffer,
+/// shown by swapping buffers (ADR-0020 decision 5).
+class GlRendering final : public click_me::WindowRendering {
+public:
+    GlRendering(std::unique_ptr<coil::platform_sdl3::SdlGlContext> context,
+                std::unique_ptr<coil::render_opengl::OpenGlRenderBackend> renderer)
+        : m_context{std::move(context)}
+        , m_renderer{std::move(renderer)} {}
+
+    [[nodiscard]] coil::render::RenderBackend& renderer() override { return *m_renderer; }
+
+    [[nodiscard]] std::optional<coil::core::DirectPresentation> presentation() override {
+        return coil::core::DirectPresentation{
+            .createTarget =
+                [renderer = m_renderer.get()](const coil::render::RenderTargetDesc& desc) {
+                    return renderer->createFramebufferTarget(
+                        desc, coil::render_opengl::FramebufferBinding{.framebuffer = 0});
+                },
+            .frameDone = [context = m_context.get()] { return context->swapBuffers(); }};
+    }
+
+private:
+    /// Declared first so that the renderer, which needs it current, is destroyed before it.
+    std::unique_ptr<coil::platform_sdl3::SdlGlContext> m_context;
+    std::unique_ptr<coil::render_opengl::OpenGlRenderBackend> m_renderer;
+};
+
+/// Draws with the software renderer and shows captures (`--software`).
+class SoftwareRendering final : public click_me::WindowRendering {
+public:
+    explicit SoftwareRendering(const coil::render::FontRasterizer& glyphs)
+        : m_renderer{glyphs} {}
+
+    [[nodiscard]] coil::render::RenderBackend& renderer() override { return m_renderer; }
+
+    [[nodiscard]] std::optional<coil::core::DirectPresentation> presentation() override {
+        return std::nullopt;
+    }
+
+private:
+    coil::render_software::SoftwareRenderBackend m_renderer;
+};
+
+/// Whether the command line asks for the software renderer.
+bool wantsSoftware(std::span<char* const> args) {
+    return std::ranges::any_of(
+        args.subspan(1), [](const char* arg) { return std::string_view{arg} == "--software"; });
+}
+
 } // namespace
 
-/// Composition root (ADR-0004): the only place that chooses SDL3, FreeType and the software
-/// renderer.
-int main() {
-    auto windows = coil::platform_sdl3::createSdlWindowSystem();
+/// Composition root (ADR-0004): the only place that chooses SDL3, FreeType and the renderer:
+/// OpenGL by default, the software renderer with `--software`.
+int main(int argc, char** argv) {
+    const bool software =
+        wantsSoftware(std::span<char* const>{argv, static_cast<std::size_t>(argc)});
+    auto windows = coil::platform_sdl3::createSdlWindowSystem({.openGl = !software});
     if (!windows) {
         reportError(windows.error());
         return 1;
@@ -53,7 +120,27 @@ int main() {
         reportError(font.error());
         return 1;
     }
-    coil::render_software::SoftwareRenderBackend renderer{**text};
+    const coil::render::FontRasterizer& glyphs = **text;
+    coil::platform::WindowSystem& system = **windows;
+    const click_me::RenderingFactory rendering = [software, &glyphs,
+                                                  &system](coil::platform::WindowId window)
+        -> Expected<std::unique_ptr<click_me::WindowRendering>> {
+        if (software) {
+            return std::make_unique<SoftwareRendering>(glyphs);
+        }
+        Expected<std::unique_ptr<coil::platform_sdl3::SdlGlContext>> context =
+            coil::platform_sdl3::createGlContext(system, window);
+        if (!context) {
+            return std::unexpected{context.error()};
+        }
+        Expected<std::unique_ptr<coil::render_opengl::OpenGlRenderBackend>> renderer =
+            coil::render_opengl::OpenGlRenderBackend::create(
+                &coil::platform_sdl3::SdlGlContext::procAddress, &glyphs);
+        if (!renderer) {
+            return std::unexpected{renderer.error()};
+        }
+        return std::make_unique<GlRendering>(std::move(*context), std::move(*renderer));
+    };
     const coil::platform::SystemClock clock;
-    return click_me::runClickMe(**windows, input->get(), renderer, **text, *font, clock, std::cout);
+    return click_me::runClickMe(system, input->get(), rendering, **text, *font, clock, std::cout);
 }

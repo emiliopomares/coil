@@ -1,6 +1,7 @@
 // click_me (Milestone 2): a "Click me" button counting clicks into a label, driven through fakes.
 #include "click_me.hpp"
 
+#include <coil/core/ui_window.hpp>
 #include <coil/foundation/error.hpp>
 #include <coil/foundation/geometry.hpp>
 #include <coil/platform/input_source.hpp>
@@ -17,7 +18,10 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <expected>
 #include <functional>
+#include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -26,6 +30,8 @@
 
 namespace {
 
+using coil::core::DirectPresentation;
+using coil::foundation::ErrorCode;
 using coil::foundation::Expected;
 using coil::foundation::Point;
 using coil::platform::Key;
@@ -42,6 +48,8 @@ using coil::render::DrawCommand;
 using coil::render::DrawGlyphRun;
 using coil::render::DrawList;
 using coil::render::FontId;
+using coil::render::RenderBackend;
+using coil::render::RenderTargetDesc;
 using coil::render::RenderTargetId;
 using coil::render::testing::FakeTextEngine;
 using coil::render::testing::RecordingRenderBackend;
@@ -186,6 +194,116 @@ TEST(ClickMe, ReleasingOffTheButtonDoesNotCount) {
     EXPECT_EQ(run.result, 0);
     EXPECT_EQ(run.log.str(), "");
     EXPECT_TRUE(lastFrameShows(run.frames, "Clicked 0 times"));
+}
+
+/// What the direct rendering below saw: frames shown, and whether the window still existed when
+/// the rendering was destroyed.
+struct DirectLog {
+    int framesDone = 0;
+    std::optional<bool> windowAliveAtDestruction;
+};
+
+/// Draws with a recording backend into a target made by its direct presentation, and counts the
+/// frames it is asked to show.
+class DirectRendering final : public click_me::WindowRendering {
+public:
+    DirectRendering(RecordingRenderBackend& renderer, FakeWindowSystem& windows, WindowId window,
+                    DirectLog& log)
+        : m_renderer{&renderer}
+        , m_windows{&windows}
+        , m_window{window}
+        , m_log{&log} {}
+
+    ~DirectRendering() override {
+        const std::vector<WindowId> ids = m_windows->windows();
+        m_log->windowAliveAtDestruction = std::ranges::find(ids, m_window) != ids.end();
+    }
+
+    DirectRendering(const DirectRendering&) = delete;
+    DirectRendering& operator=(const DirectRendering&) = delete;
+    DirectRendering(DirectRendering&&) = delete;
+    DirectRendering& operator=(DirectRendering&&) = delete;
+
+    [[nodiscard]] RenderBackend& renderer() override { return *m_renderer; }
+
+    [[nodiscard]] std::optional<DirectPresentation> presentation() override {
+        return DirectPresentation{.createTarget =
+                                      [renderer = m_renderer](const RenderTargetDesc& desc) {
+                                          return renderer->createTarget(desc);
+                                      },
+                                  .frameDone = [log = m_log] -> Expected<void> {
+                                      ++log->framesDone;
+                                      return {};
+                                  }};
+    }
+
+private:
+    RecordingRenderBackend* m_renderer;
+    FakeWindowSystem* m_windows;
+    WindowId m_window;
+    DirectLog* m_log;
+};
+
+/// What a run with DirectRendering produced.
+struct DirectRun {
+    int result = -1;
+    /// Frames the target had presented at the first wait, when the window is closed.
+    std::size_t presentsAtClose = 0;
+    DirectLog direct;
+    bool windowsLeft = true;
+};
+
+/// Runs the app with DirectRendering on fakes and closes the window at the first wait.
+DirectRun runDirect() {
+    FakeClock clock;
+    FakeWindowSystem windows{clock};
+    RecordingRenderBackend renderer;
+    FakeTextEngine engine;
+    const FontId font = engine.addFont({});
+    std::ostringstream log;
+    DirectRun run;
+    windows.setWaitHook([&windows, &renderer, &run] {
+        const std::vector<WindowId> ids = windows.windows();
+        if (!ids.empty()) {
+            run.presentsAtClose = renderer.presentCount(kTarget).value_or(0);
+            EXPECT_TRUE(windows.requestClose(ids.front()).has_value());
+        }
+    });
+    const click_me::RenderingFactory factory =
+        [&renderer, &windows,
+         &run](WindowId window) -> Expected<std::unique_ptr<click_me::WindowRendering>> {
+        return std::make_unique<DirectRendering>(renderer, windows, window, run.direct);
+    };
+    run.result = click_me::runClickMe(windows, windows, factory, engine, font, clock, log);
+    run.windowsLeft = !windows.windows().empty();
+    return run;
+}
+
+TEST(ClickMe, DirectRenderingShowsFramesThroughFrameDoneAndGoesBeforeTheWindow) {
+    const DirectRun run = runDirect();
+    EXPECT_EQ(run.result, 0);
+    EXPECT_EQ(run.presentsAtClose, 1U);
+    EXPECT_EQ(run.direct.framesDone, 1);
+    EXPECT_EQ(run.direct.windowAliveAtDestruction, std::optional<bool>{true});
+    EXPECT_FALSE(run.windowsLeft);
+}
+
+TEST(ClickMe, ARenderingThatCannotBeMadeEndsTheAppAndClosesTheWindow) {
+    FakeClock clock;
+    FakeWindowSystem windows{clock};
+    FakeTextEngine engine;
+    const FontId font = engine.addFont({});
+    std::ostringstream log;
+    std::vector<WindowId> asked;
+    const click_me::RenderingFactory factory =
+        [&asked](WindowId window) -> Expected<std::unique_ptr<click_me::WindowRendering>> {
+        asked.push_back(window);
+        return std::unexpected{coil::Error{ErrorCode::Unavailable, "no GL"}};
+    };
+
+    EXPECT_EQ(click_me::runClickMe(windows, windows, factory, engine, font, clock, log), 1);
+    EXPECT_EQ(asked.size(), 1U);
+    EXPECT_TRUE(windows.windows().empty());
 }
 
 TEST(ClickMe, IdleRendersNothing) {
