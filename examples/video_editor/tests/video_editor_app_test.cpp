@@ -1,0 +1,289 @@
+// video_editor: the whole app on fakes, driven by pointer input.
+#include "video_editor_app.hpp"
+
+#include <coil/foundation/error.hpp>
+#include <coil/foundation/geometry.hpp>
+#include <coil/foundation/image.hpp>
+#include <coil/platform/input_source.hpp>
+#include <coil/platform/testing/fake_clock.hpp>
+#include <coil/platform/testing/fake_window_system.hpp>
+#include <coil/platform/window_system.hpp>
+#include <coil/render/draw_list.hpp>
+#include <coil/render/mesh.hpp>
+#include <coil/render/paint.hpp>
+#include <coil/render/render_backend.hpp>
+#include <coil/render/surface.hpp>
+#include <coil/render/testing/fake_text_engine.hpp>
+#include <coil/render/testing/recording_render_backend.hpp>
+#include <coil/render/text.hpp>
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <sstream>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace {
+
+using coil::foundation::Expected;
+using coil::foundation::Point;
+using coil::platform::PointerButton;
+using coil::platform::PointerId;
+using coil::platform::PointerPressed;
+using coil::platform::PointerReleased;
+using coil::platform::WindowId;
+using coil::platform::testing::FakeClock;
+using coil::platform::testing::FakeWindowSystem;
+using coil::render::DrawCommand;
+using coil::render::DrawGlyphRun;
+using coil::render::DrawList;
+using coil::render::FontId;
+using coil::render::RenderTargetId;
+using coil::render::SurfaceId;
+using coil::render::testing::FakeTextEngine;
+using coil::render::testing::RecordingRenderBackend;
+
+constexpr PointerId kMouse{.value = 1};
+constexpr RenderTargetId kTarget{.value = 1};
+/// The preview's surface: the first the app makes.
+constexpr SurfaceId kPreview{.value = 1};
+constexpr int kMaxWaits = 60;
+
+/// Where the Play button is in the 1280 x 820 window. The vertical splitter gives the top
+/// round(0.6 x (820 - 6)) = 488 DIPs, the horizontal one gives the preview panel
+/// round(0.7 x (1280 - 6)) = 892. The panel's transport row is its last 40 DIPs inside a 10-DIP
+/// padding (438 to 478), with the 36-DIP buttons centred in it, 12 apart, the middle one Play.
+constexpr Point kPlay{.x = 10.0F + (872.0F / 2.0F), .y = 458.0F};
+
+/// The newest frame's texts and where each starts (baseline origin).
+struct Seen {
+    std::vector<std::string> texts;
+    std::vector<Point> origins;
+    /// The meshes filled with a gradient: the histogram's luma area.
+    std::vector<coil::render::Mesh> gradientMeshes;
+
+    [[nodiscard]] bool shows(const std::string& text) const {
+        return std::ranges::find(texts, text) != texts.end();
+    }
+
+    /// A point just above the start of `text`'s baseline, or far outside the window.
+    [[nodiscard]] Point at(const std::string& text) const {
+        const auto found = std::ranges::find(texts, text);
+        if (found == texts.end()) {
+            return Point{.x = -1000, .y = -1000};
+        }
+        const Point origin = origins.at(static_cast<std::size_t>(found - texts.begin()));
+        return Point{.x = origin.x + 2.0F, .y = origin.y - 3.0F};
+    }
+};
+
+Seen seenIn(const DrawList& frame) {
+    Seen seen;
+    for (const DrawCommand& command : frame.commands()) {
+        if (const auto* run = std::get_if<DrawGlyphRun>(&command)) {
+            std::string text;
+            for (const auto& glyph : run->run.glyphs) {
+                text.push_back(static_cast<char>(glyph.glyph.value));
+            }
+            seen.texts.push_back(std::move(text));
+            seen.origins.push_back(run->origin);
+        } else if (const auto* mesh = std::get_if<coil::render::FillMesh>(&command);
+                   mesh != nullptr &&
+                   std::holds_alternative<coil::render::LinearGradient>(mesh->paint)) {
+            seen.gradientMeshes.push_back(mesh->mesh);
+        }
+    }
+    return seen;
+}
+
+/// Runs the editor on fakes. Before each wait, `script` gets the wait's number (from 1) and what
+/// the newest frame showed, and may inject input; the window is closed once `done` holds (or
+/// after kMaxWaits waits).
+struct AppRun {
+    using Script = std::function<void(int wait, AppRun&, WindowId, const Seen&)>;
+    using Done = std::function<bool(const AppRun&, const Seen&)>;
+
+    AppRun(Script script, Done done)
+        : onWait(std::move(script))
+        , finished(std::move(done))
+        , result(run()) {}
+
+    /// Installs the wait hook and runs the editor to its end; returns its exit code.
+    int run() {
+        windows.setWaitHook([this] {
+            ++waits;
+            const std::vector<WindowId> ids = windows.windows();
+            if (ids.empty()) {
+                return;
+            }
+            const Expected<std::vector<DrawList>> frames = renderer.frames(kTarget);
+            seen = frames && !frames->empty() ? seenIn(frames->back()) : Seen{};
+            preview = renderer.surfacePixels(kPreview).value_or(std::nullopt);
+            if (finished(*this, seen) || waits >= kMaxWaits) {
+                EXPECT_TRUE(windows.requestClose(ids.front()).has_value());
+                return;
+            }
+            onWait(waits, *this, ids.front(), seen);
+        });
+        return video_editor::runVideoEditor(windows, windows, renderer, engine, font, clock, log);
+    }
+
+    void click(WindowId window, Point at) { drag(window, at, at); }
+
+    void drag(WindowId window, Point from, Point to) {
+        EXPECT_TRUE(windows
+                        .injectInput(PointerPressed{.window = window,
+                                                    .pointer = kMouse,
+                                                    .button = PointerButton::Primary,
+                                                    .position = from})
+                        .has_value());
+        EXPECT_TRUE(windows
+                        .injectInput(PointerReleased{.window = window,
+                                                     .pointer = kMouse,
+                                                     .button = PointerButton::Primary,
+                                                     .position = to})
+                        .has_value());
+    }
+
+    [[nodiscard]] bool logged(const std::string& line) const {
+        return log.str().contains(line + "\n");
+    }
+
+    Script onWait;
+    Done finished;
+    FakeClock clock;
+    FakeWindowSystem windows{clock};
+    RecordingRenderBackend renderer;
+    FakeTextEngine engine;
+    FontId font = engine.addFont({});
+    std::ostringstream log;
+    int waits = 0;
+    Seen seen;
+    std::optional<coil::Image> preview;
+    int result;
+};
+
+/// `image`'s width, or 0 when there is none.
+std::uint32_t widthOf(const std::optional<coil::Image>& image) {
+    return image.has_value() ? image->width() : 0;
+}
+
+/// Whether both images exist and hold the same pixels.
+bool samePixels(const std::optional<coil::Image>& a, const std::optional<coil::Image>& b) {
+    return a.has_value() && b.has_value() && std::ranges::equal(a->pixels(), b->pixels());
+}
+
+TEST(VideoEditor, TheFirstFrameShowsThePanelsTheTimelineAndTheGradedPreview) {
+    const AppRun run{[](int, AppRun&, WindowId, const Seen&) {},
+                     [](const AppRun&, const Seen& seen) { return !seen.texts.empty(); }};
+    EXPECT_EQ(run.result, 0);
+    for (const char* text : {"Program", "Color", "Compound", "RGB", "Hue", "Saturation",
+                             "Lightness", "Reset grade", "V1", "V2", "A1", "Sunset", "00:00:00"}) {
+        EXPECT_TRUE(run.seen.shows(text)) << text;
+    }
+    EXPECT_EQ(widthOf(run.preview), video_editor::kPreviewSize.width);
+    EXPECT_EQ(run.log.str(), "");
+}
+
+/// The timecode of the first "paused at" line, or "".
+std::string pausedAt(const std::string& log) {
+    const std::string marker = "paused at ";
+    const std::size_t at = log.find(marker);
+    return at == std::string::npos ? std::string{} : log.substr(at + marker.size(), 8);
+}
+
+/// Presses Play at wait 2, lets the clock run five half-second steps, and presses Pause at wait 8.
+void playThenPause(int wait, AppRun& app, WindowId window, const Seen& /*seen*/) {
+    if (wait == 2 || wait == 8) {
+        app.click(window, kPlay);
+    } else if (wait > 2 && wait < 8) {
+        EXPECT_TRUE(app.clock.advance(std::chrono::milliseconds{500}).has_value());
+    }
+}
+
+/// Whether the editor has paused and the frame shows the time it paused at.
+bool pausedOnScreen(const AppRun& app, const Seen& seen) {
+    const std::string paused = pausedAt(app.log.str());
+    return !paused.empty() && seen.shows(paused);
+}
+
+TEST(VideoEditor, PlayAdvancesThePlayheadWithTheClockAndPauseStopsIt) {
+    // Five half-second steps while playing; the fake's own waits add a little more.
+    const AppRun run{playThenPause, pausedOnScreen};
+    EXPECT_EQ(run.result, 0);
+    EXPECT_TRUE(run.logged("playing")) << run.log.str();
+    const std::string paused = pausedAt(run.log.str());
+    EXPECT_GE(paused, "00:02:15") << run.log.str();
+    EXPECT_LT(paused, "00:03:00") << run.log.str();
+    EXPECT_TRUE(run.seen.shows(paused)) << "the preview shows where it paused";
+}
+
+/// What the grade test saw before grading and once graded.
+struct GradeSnapshots {
+    std::optional<coil::Image> before;
+    std::optional<coil::Image> graded;
+    Seen beforeSeen;
+    Seen gradedSeen;
+};
+
+/// Drags Hue to -180° at wait 2 and presses Reset grade at wait 4, keeping what each frame showed.
+void gradeThenReset(GradeSnapshots& snapshots, int wait, AppRun& app, WindowId window,
+                    const Seen& seen) {
+    if (wait == 2) {
+        snapshots.before = app.preview;
+        snapshots.beforeSeen = seen;
+        app.click(window, seen.at("Hue")); // the far left of its track: -180°
+    } else if (wait == 4) {
+        snapshots.graded = app.preview;
+        snapshots.gradedSeen = seen;
+        app.click(window, seen.at("Reset grade"));
+    }
+}
+
+/// The histogram's luma area follows the grade: it changes when graded and comes back on reset.
+void expectHistogramFollowsTheGrade(const GradeSnapshots& snapshots, const Seen& last) {
+    EXPECT_FALSE(snapshots.beforeSeen.gradientMeshes.empty()) << "the luma area";
+    EXPECT_NE(snapshots.beforeSeen.gradientMeshes, snapshots.gradedSeen.gradientMeshes)
+        << "the histogram measures the graded frame";
+    EXPECT_EQ(snapshots.beforeSeen.gradientMeshes, last.gradientMeshes);
+}
+
+TEST(VideoEditor, GradeSlidersRegradeThePreviewAndResetUndoesIt) {
+    GradeSnapshots snapshots;
+    const AppRun run{
+        [&snapshots](int wait, AppRun& app, WindowId window, const Seen& seen) {
+            gradeThenReset(snapshots, wait, app, window, seen);
+        },
+        [](const AppRun& app, const Seen& /*seen*/) { return app.logged("grade reset"); }};
+    EXPECT_EQ(run.result, 0);
+    EXPECT_TRUE(run.logged("hue: -180°")) << run.log.str();
+    ASSERT_TRUE(snapshots.before.has_value() && snapshots.graded.has_value());
+    EXPECT_FALSE(samePixels(snapshots.before, snapshots.graded)) << "regraded";
+    EXPECT_TRUE(samePixels(snapshots.before, run.preview)) << "reset";
+    expectHistogramFollowsTheGrade(snapshots, run.seen);
+}
+
+TEST(VideoEditor, TheHistogramSwitchesToRgbAndPressingAClipSelectsIt) {
+    const AppRun run{
+        [](int wait, AppRun& app, WindowId window, const Seen& seen) {
+            if (wait == 2) {
+                app.click(window, seen.at("RGB"));
+            } else if (wait == 3) {
+                app.click(window, seen.at("Ocean"));
+            }
+        },
+        [](const AppRun& app, const Seen& /*seen*/) { return app.logged("selected: Ocean"); }};
+    EXPECT_EQ(run.result, 0);
+    EXPECT_TRUE(run.logged("histogram: RGB")) << run.log.str();
+    EXPECT_TRUE(run.logged("selected: Ocean")) << run.log.str();
+}
+
+} // namespace

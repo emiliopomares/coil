@@ -5,7 +5,7 @@ description: How to build editor-style widgets in Coil that match the look and f
 
 # Coil editor look and feel
 
-The reference implementations are in `examples/viewport/`:
+The reference implementations are in `examples/viewport/` (and, for paths, gradients and charts, `examples/video_editor/`):
 
 | What | Files |
 |---|---|
@@ -69,6 +69,8 @@ Every paint can be a solid `Color` or a linear, radial or sweep gradient. Prefer
 - **Disc:** `fillRoundedRect` of a `2r × 2r` square with `CornerRadii::all(r)`. Use it for ports (r = 6, hit radius 10). A `Path::addCircle` filled with `fillPath` works too, for example with a sweep gradient for a colour wheel.
 - **Curve (wire):** one `Path` per wire, `moveTo(from).cubicTo(c1, c2, to)` with the control points from `wireCurve(from, to)` in `node_graph.cpp`, stroked 3 DIPs wide with round caps and joins.
   - The control points sit horizontally at ±max(40, |dx| · 0.5). A wire therefore always leaves an outlet to the right and enters an inlet from the left, even when it runs backwards.
+- **Selection and guides:** stroke with `dashes = {6, 4}`, for example a selected clip's outline in `video_editor` or the preview's thirds.
+- **Charts:** build the outline once per data change and `fillPath` it under a gradient, then `strokePath` the same path for a crisp edge (`video_editor`'s histogram).
 - **Grid:** after the background fill, draw 1-DIP `fillRect` lines every 24 DIPs.
 - **Ghost (preview while dragging):** draw the real thing with every colour's alpha × 0.45 (the `faded(color, ghost)` helper). Leave interactive bits such as ports off the ghost.
 
