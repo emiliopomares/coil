@@ -98,41 +98,74 @@ coil::Image resampled(const coil::Image& source, std::uint32_t width, std::uint3
     return result;
 }
 
-ContentIcons::ContentIcons(coil::render::RenderBackend& renderer, coil::Image texture,
-                           coil::Image fbx, float side)
-    : m_renderer{&renderer}
-    , m_texture{.source = std::move(texture), .surface = std::nullopt}
-    , m_fbx{.source = std::move(fbx), .surface = std::nullopt}
+ContentIcons::ContentIcons(coil::Image texture, coil::Image fbx, float side)
+    : m_texture{std::move(texture)}
+    , m_fbx{std::move(fbx)}
     , m_side{side} {}
 
-Expected<void> ContentIcons::update(float scale) {
+Expected<void> ContentIcons::use(coil::render::RenderBackend& renderer, float scale) {
     const float pixels = std::ceil(m_side * scale);
     const auto side = std::isfinite(pixels) && pixels > 0.0F ? static_cast<std::uint32_t>(pixels)
                                                              : std::uint32_t{0};
     const coil::render::SurfaceSize size{.width = side, .height = side};
-    if (size == m_size && m_texture.surface && m_fbx.surface) {
+    auto found = std::ranges::find(m_surfaces, &renderer, &Surfaces::renderer);
+    if (found == m_surfaces.end()) {
+        m_surfaces.push_back(Surfaces{.renderer = &renderer});
+        found = std::prev(m_surfaces.end());
+    }
+    m_active = &renderer;
+    if (size == found->size && found->texture && found->fbx) {
         return {};
     }
-    if (Expected<void> made = remake(m_texture, size); !made) {
+    if (Expected<void> made = remake(renderer, found->texture, m_texture, size); !made) {
         return made;
     }
-    if (Expected<void> made = remake(m_fbx, size); !made) {
+    if (Expected<void> made = remake(renderer, found->fbx, m_fbx, size); !made) {
         return made;
     }
-    m_size = size;
+    found->size = size;
     return {};
 }
 
 std::optional<coil::render::SurfaceId> ContentIcons::surface(ContentKind kind) const noexcept {
-    return kind == ContentKind::Texture ? m_texture.surface : m_fbx.surface;
+    const auto found = std::ranges::find(m_surfaces, m_active, &Surfaces::renderer);
+    if (m_active == nullptr || found == m_surfaces.end()) {
+        return std::nullopt;
+    }
+    return kind == ContentKind::Texture ? found->texture : found->fbx;
+}
+
+Expected<void> ContentIcons::release(coil::render::RenderBackend& renderer) {
+    const auto found = std::ranges::find(m_surfaces, &renderer, &Surfaces::renderer);
+    if (found == m_surfaces.end()) {
+        return {};
+    }
+    Expected<void> destroyed = destroy(*found);
+    m_surfaces.erase(found);
+    if (m_active == &renderer) {
+        m_active = nullptr;
+    }
+    return destroyed;
 }
 
 Expected<void> ContentIcons::release() {
     Expected<void> result;
-    for (Icon* icon : {&m_texture, &m_fbx}) {
-        if (icon->surface) {
-            Expected<void> destroyed = m_renderer->destroySurface(*icon->surface);
-            icon->surface.reset();
+    for (Surfaces& surfaces : m_surfaces) {
+        if (Expected<void> destroyed = destroy(surfaces); !destroyed && result) {
+            result = std::move(destroyed);
+        }
+    }
+    m_surfaces.clear();
+    m_active = nullptr;
+    return result;
+}
+
+Expected<void> ContentIcons::destroy(Surfaces& surfaces) {
+    Expected<void> result;
+    for (std::optional<coil::render::SurfaceId>* surface : {&surfaces.texture, &surfaces.fbx}) {
+        if (surface->has_value()) {
+            Expected<void> destroyed = surfaces.renderer->destroySurface(**surface);
+            surface->reset();
             if (!destroyed && result) {
                 result = std::move(destroyed);
             }
@@ -141,20 +174,22 @@ Expected<void> ContentIcons::release() {
     return result;
 }
 
-Expected<void> ContentIcons::remake(Icon& icon, coil::render::SurfaceSize size) {
-    if (!icon.surface) {
-        const Expected<coil::render::SurfaceId> made = m_renderer->createSurface(size);
+Expected<void> ContentIcons::remake(coil::render::RenderBackend& renderer,
+                                    std::optional<coil::render::SurfaceId>& surface,
+                                    const coil::Image& source, coil::render::SurfaceSize size) {
+    if (!surface) {
+        const Expected<coil::render::SurfaceId> made = renderer.createSurface(size);
         if (!made) {
             return std::unexpected{made.error()};
         }
-        icon.surface = *made;
-    } else if (Expected<void> resized = m_renderer->resizeSurface(*icon.surface, size); !resized) {
+        surface = *made;
+    } else if (Expected<void> resized = renderer.resizeSurface(*surface, size); !resized) {
         return resized;
     }
     if (size.isEmpty()) {
         return {};
     }
-    return m_renderer->writeSurface(*icon.surface, resampled(icon.source, size.width, size.height));
+    return renderer.writeSurface(*surface, resampled(source, size.width, size.height));
 }
 
 } // namespace viewport_demo

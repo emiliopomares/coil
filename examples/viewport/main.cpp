@@ -102,6 +102,8 @@ public:
 
     [[nodiscard]] viewport_demo::SceneRenderer& scene() override { return m_scene; }
 
+    [[nodiscard]] Expected<void> makeCurrent() override { return m_context->makeCurrent(); }
+
 private:
     /// Declared first so that everything needing it current is destroyed before it.
     std::unique_ptr<coil::platform_sdl3::SdlGlContext> m_context;

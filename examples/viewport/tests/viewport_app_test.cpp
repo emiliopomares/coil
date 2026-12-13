@@ -146,6 +146,34 @@ struct Seen {
     std::optional<SurfaceSize> surfaceSize;
     std::vector<SceneDraw> draws;
 
+    /// The newest torn-off window, drawn by a renderer of its own, if one was opened.
+    struct Torn {
+        WindowId window;
+        int frames = 0;
+        std::vector<std::string> texts;
+        std::vector<Point> origins;
+        bool showsScene = false;    ///< Its newest frame shows the viewport's surface.
+        bool surfaceAlive = false;  ///< Its renderer still has surface 1.
+        std::size_t sceneDraws = 0; ///< Scene draws into its renderer's surfaces.
+        /// The surfaces its newest frame draws (icons, the viewport).
+        std::vector<SurfaceId> surfacesDrawn;
+        /// Every one of them is a surface of its own renderer.
+        bool drawsOwnSurfaces = true;
+
+        /// A point just inside the start of `text`, or far outside the window.
+        [[nodiscard]] Point at(const std::string& text) const {
+            const auto found = std::ranges::find(texts, text);
+            if (found == texts.end()) {
+                return {.x = -100.0F, .y = -100.0F};
+            }
+            const Point origin = origins.at(static_cast<std::size_t>(found - texts.begin()));
+            return {.x = origin.x + 2.0F, .y = origin.y - 3.0F};
+        }
+    };
+
+    std::optional<Torn> torn;
+    std::size_t windowCount = 0;
+
     /// The centre of the viewport, in window DIPs.
     [[nodiscard]] Point viewCentre() const {
         const Rect rect = surface.value_or(DrawSurface{}).rect;
@@ -196,6 +224,27 @@ void record(const DrawList& frame, Seen& seen) {
     }
 }
 
+/// What a torn-off window's renderer drew: the texts and the viewport surface of its newest frame.
+void recordTorn(const DrawList& frame, Seen::Torn& torn) {
+    torn.texts.clear();
+    torn.origins.clear();
+    torn.showsScene = false;
+    torn.surfacesDrawn.clear();
+    for (const DrawCommand& command : frame.commands()) {
+        if (const auto* shown = std::get_if<DrawSurface>(&command)) {
+            torn.surfacesDrawn.push_back(shown->surface);
+            torn.showsScene = torn.showsScene || shown->surface == kSurface;
+        } else if (const auto* run = std::get_if<DrawGlyphRun>(&command)) {
+            std::string text;
+            for (const auto& glyph : run->run.glyphs) {
+                text.push_back(static_cast<char>(glyph.glyph.value));
+            }
+            torn.texts.push_back(std::move(text));
+            torn.origins.push_back(run->origin);
+        }
+    }
+}
+
 /// The sample content shipped with the example, with 2 x 2 icons (red for textures, blue for FBX).
 viewport_demo::ContentSetup sampleContent() {
     coil::Image texture(2, 2);
@@ -224,6 +273,26 @@ struct AppRun {
     AppRun(const Script& script, const Done& done, Pace pace = Pace::EveryWait)
         : result{launch(script, done, pace)} {}
 
+    /// Records what the newest torn-off window's renderer has, if one was opened.
+    void seeTornWindow() {
+        if (tornRenderings.empty()) {
+            return;
+        }
+        const TornRendering& last = *tornRenderings.back();
+        Seen::Torn torn{.window = last.window};
+        const Expected<std::vector<DrawList>> tornFrames = last.renderer.frames(kTarget);
+        torn.frames = tornFrames ? static_cast<int>(tornFrames->size()) : 0;
+        if (tornFrames && !tornFrames->empty()) {
+            recordTorn(tornFrames->back(), torn);
+        }
+        torn.surfaceAlive = last.renderer.surfaceSize(kSurface).has_value();
+        torn.drawsOwnSurfaces = std::ranges::all_of(torn.surfacesDrawn, [&last](SurfaceId id) {
+            return last.renderer.surfaceSize(id).has_value();
+        });
+        torn.sceneDraws = last.draws.size();
+        seen.torn = std::move(torn);
+    }
+
     int launch(const Script& script, const Done& done, Pace pace) {
         windows.setWaitHook([this, script, done, pace] {
             ++waits;
@@ -239,6 +308,8 @@ struct AppRun {
             }
             const Expected<SurfaceSize> size = renderer.surfaceSize(kSurface);
             seen.surfaceSize = size ? std::optional{*size} : std::nullopt;
+            seen.windowCount = ids.size();
+            seeTornWindow();
             if (done(seen) || waits >= kMaxWaits) {
                 EXPECT_TRUE(windows.requestClose(ids.front()).has_value());
                 return;
@@ -248,19 +319,36 @@ struct AppRun {
                 script(waits, windows, ids.front(), seen);
             }
         });
+        // The main window draws with `renderer`; each torn-off window with a renderer of its own,
+        // so a surface used in the wrong window fails to draw.
         const viewport_demo::RenderingFactory factory =
-            [this](
-                WindowId /*window*/) -> Expected<std::unique_ptr<viewport_demo::WindowRendering>> {
-            return std::make_unique<TestRendering>(renderer, seen.draws);
+            [this](WindowId window) -> Expected<std::unique_ptr<viewport_demo::WindowRendering>> {
+            if (!mainRendered) {
+                mainRendered = true;
+                return std::make_unique<TestRendering>(renderer, seen.draws);
+            }
+            tornRenderings.push_back(std::make_unique<TornRendering>());
+            tornRenderings.back()->window = window;
+            return std::make_unique<TestRendering>(tornRenderings.back()->renderer,
+                                                   tornRenderings.back()->draws);
         };
         return viewport_demo::runViewportDemo(
             windows, windows, factory, engine, font, clock, content,
             [this](std::string_view line) { echoed.emplace_back(line); });
     }
 
+    /// A torn-off window's renderer and the scene draws into it.
+    struct TornRendering {
+        WindowId window;
+        RecordingRenderBackend renderer;
+        std::vector<SceneDraw> draws;
+    };
+
     FakeClock clock;
     FakeWindowSystem windows{clock};
     RecordingRenderBackend renderer;
+    bool mainRendered = false;
+    std::vector<std::unique_ptr<TornRendering>> tornRenderings;
     FakeTextEngine engine;
     FontId font = engine.addFont({});
     viewport_demo::ContentSetup content = sampleContent();
@@ -630,29 +718,23 @@ TEST(ViewportDemo, ARenderingThatCannotBeMadeEndsTheAppAndClosesTheWindow) {
     EXPECT_TRUE(windows.windows().empty());
 }
 
-/// Switches the bottom panel to the console and back, one step per frame: opens the dropdown,
-/// picks "Console log", checks the console (`sawConsole`), then picks "File explorer" again.
+/// Switches the bottom panel to the console and back, one step per frame: clicks the "Console log"
+/// tab, checks the console (`sawConsole`), then clicks the "File explorer" tab.
 void switchPanels(int& step, bool& sawConsole, FakeWindowSystem& windows, WindowId window,
                   const Seen& seen) {
     if (step == 0 && seen.shows("logo.png")) {
-        click(windows, window, seen.at("File explorer")); // opens the list
-        step = 1;
-    } else if (step == 1 && seen.shows("Console log")) {
-        click(windows, window, seen.at("Console log")); // its row
+        click(windows, window, seen.at("Console log"));
         step = 2;
-    } else if (step == 2 && anyContains(seen.texts, "panel switched to Console log")) {
+    } else if (step == 2 && anyContains(seen.texts, "tab activated: Console log")) {
         sawConsole = !seen.shows("logo.png") &&
                      anyContains(seen.texts, "pointer 1 pressed Primary at") &&
                      anyContains(seen.texts, "pointer 1 released Primary at");
-        click(windows, window, seen.at("Console log")); // the dropdown now
-        step = 3;
-    } else if (step == 3 && seen.shows("File explorer")) {
-        click(windows, window, seen.at("File explorer")); // its row
+        click(windows, window, seen.at("File explorer"));
         step = 4;
     }
 }
 
-TEST(PanelSwitchDemo, TheDropdownSwitchesTheBottomPanelToTheConsoleOfEveryEventAndBack) {
+TEST(PanelSwitchDemo, TheTabsSwitchTheBottomPanelToTheConsoleOfEveryEventAndBack) {
     int step = 0;
     bool sawConsole = false;
     const AppRun run{[&step, &sawConsole](int /*wait*/, FakeWindowSystem& windows, WindowId window,
@@ -665,12 +747,11 @@ TEST(PanelSwitchDemo, TheDropdownSwitchesTheBottomPanelToTheConsoleOfEveryEventA
     EXPECT_TRUE(sawConsole);
     EXPECT_EQ(step, 4);
     // The content browser is back, the console gone.
-    EXPECT_TRUE(run.seen.shows("logo.png") && !anyContains(run.seen.texts, "panel switched"));
+    EXPECT_TRUE(run.seen.shows("logo.png") && !anyContains(run.seen.texts, "tab activated"));
     // Every event also went to the echo, timestamped.
-    EXPECT_EQ(
-        missing(run.echoed, {"    0.", "pointer 1 pressed Primary at",
-                             "panel switched to Console log", "panel switched to File explorer"}),
-        std::vector<std::string>{});
+    EXPECT_EQ(missing(run.echoed, {"    0.", "pointer 1 pressed Primary at",
+                                   "tab activated: Console log", "tab activated: File explorer"}),
+              std::vector<std::string>{});
 }
 
 /// Opens Meshes/, goes back, drops logo.png on the viewport and closes the alert, one step per
@@ -710,7 +791,7 @@ TEST(PanelSwitchDemo, TheLogRecordsFoldersDropsAndAlerts) {
         std::vector<std::string>{});
 }
 
-/// Switches the main panel to the node editor, drags a Source and an Add node from the palette
+/// Clicks the main panel's "Node editor" tab, drags a Source and an Add node from the palette
 /// onto the canvas and wires the Source's outlet to the Add's first inlet, one step per frame.
 /// Nodes are dropped left of the palette's "Source node" row, so their ports are found from where
 /// they were dropped (a node is centred on its drop point). Then drops a content card where the
@@ -727,12 +808,9 @@ void buildAGraph(GraphSteps& steps, FakeWindowSystem& windows, WindowId window, 
     const Point row = seen.at("Source node");
     const Point source{.x = row.x - 450.0F, .y = row.y + 100.0F};
     const Point add{.x = row.x - 200.0F, .y = row.y + 100.0F};
-    if (step == 0 && seen.shows("3D viewport")) {
+    if (step == 0 && seen.shows("Node editor")) {
         steps.viewCentre = seen.viewCentre();
-        click(windows, window, seen.at("3D viewport")); // opens the list
-        step = 1;
-    } else if (step == 1 && seen.shows("Node editor")) {
-        click(windows, window, seen.at("Node editor")); // its row
+        click(windows, window, seen.at("Node editor"));
         step = 2;
     } else if (step == 2 && seen.shows("Source node")) {
         steps.viewportHidden = !seen.surface.has_value();
@@ -757,7 +835,7 @@ void buildAGraph(GraphSteps& steps, FakeWindowSystem& windows, WindowId window, 
     }
 }
 
-TEST(NodeEditorDemo, TheMainDropdownSwitchesToANodeEditorWhereNodesAreDroppedAndWired) {
+TEST(NodeEditorDemo, TheMainTabsSwitchToANodeEditorWhereNodesAreDroppedAndWired) {
     GraphSteps steps;
     const AppRun run{[&steps](int /*wait*/, FakeWindowSystem& windows, WindowId window,
                               const Seen& seen) { buildAGraph(steps, windows, window, seen); },
@@ -772,9 +850,152 @@ TEST(NodeEditorDemo, TheMainDropdownSwitchesToANodeEditorWhereNodesAreDroppedAnd
     EXPECT_TRUE(dropIgnored);
     EXPECT_TRUE(steps.portsShown);
     EXPECT_EQ(
-        missing(run.echoed, {"main panel switched to Node editor", "node added: Source #1 at",
+        missing(run.echoed, {"tab activated: Node editor", "node added: Source #1 at",
                              "node added: Add #2 at", "link made: Source #1.value -> Add #2.a"}),
         std::vector<std::string>{});
+}
+
+/// Where a release tears a tab off: left of the main window, which the fake puts at (100, 100).
+constexpr Point kOutside{.x = -300.0F, .y = 60.0F};
+
+/// Tears the 3D viewport's tab off, checks it draws in its new window with that window's renderer,
+/// then closes that window, which docks the viewport back; one step per frame.
+struct ViewportTearOff {
+    int step = 0;
+    bool mainSurfaceGone = false;     ///< The main renderer's viewport surface, once torn off.
+    bool tornSurfaceReleased = false; ///< The torn-off renderer's, once its window closed.
+    std::size_t mainDraws = 0;        ///< Scene draws in the main window before it came back.
+};
+
+void tearOffTheViewport(ViewportTearOff& steps, FakeWindowSystem& windows, WindowId window,
+                        const Seen& seen) {
+    if (steps.step == 0 && seen.shows("3D viewport") && seen.surface.has_value()) {
+        drag(windows, window, PointerButton::Primary, seen.at("3D viewport"), kOutside);
+        steps.step = 1;
+    } else if (steps.step == 1 && seen.torn && seen.torn->showsScene && seen.torn->sceneDraws > 0) {
+        steps.mainSurfaceGone = !seen.surfaceSize.has_value();
+        steps.mainDraws = seen.draws.size();
+        EXPECT_TRUE(windows.requestClose(seen.torn->window).has_value());
+        steps.step = 2;
+    } else if (steps.step == 2 && seen.windowCount == 1 && seen.draws.size() > steps.mainDraws) {
+        steps.tornSurfaceReleased = seen.torn && !seen.torn->surfaceAlive;
+        steps.step = 3;
+    }
+}
+
+TEST(DockingDemo, ATornOffViewportDrawsInItsOwnWindowAndDocksBackWhenThatWindowCloses) {
+    ViewportTearOff steps;
+    const AppRun run{
+        [&steps](int /*wait*/, FakeWindowSystem& windows, WindowId window, const Seen& seen) {
+            tearOffTheViewport(steps, windows, window, seen);
+        },
+        [&steps](const Seen& /*seen*/) { return steps.step == 3; }, AppRun::Pace::OncePerFrame};
+    EXPECT_EQ(run.result, 0);
+    EXPECT_EQ(steps.step, 3);
+    EXPECT_TRUE(steps.mainSurfaceGone) << "the surface left the main window's renderer";
+    EXPECT_TRUE(steps.tornSurfaceReleased) << "and was destroyed in the closed window's";
+    const bool redrawnInANewSurface =
+        !run.seen.draws.empty() && run.seen.draws.back().surface != kSurface;
+    EXPECT_TRUE(redrawnInANewSurface) << "drawn into a new main surface";
+    EXPECT_EQ(missing(run.echoed, {"tab torn off: 3D viewport into a new window",
+                                   "tab docked: 3D viewport into stack 1"}),
+              std::vector<std::string>{});
+}
+
+/// Tears the Console log's tab off, then drags it from its window back onto the main window's
+/// bottom tab bar; one step per frame.
+void tearOffAndRedockTheConsole(int& step, FakeWindowSystem& windows, WindowId window,
+                                const Seen& seen) {
+    if (step == 0 && seen.shows("Console log")) {
+        drag(windows, window, PointerButton::Primary, seen.at("Console log"), kOutside);
+        step = 1;
+    } else if (step == 1 && seen.torn && seen.windowCount == 2 &&
+               anyContains(seen.torn->texts, "tab torn off: Console log")) {
+        // The File explorer tab's spot, on the desktop, then in the torn-off window.
+        const Point target = seen.at("File explorer");
+        const coil::platform::ScreenPoint main = windows.position(window).value_or({});
+        const coil::platform::ScreenPoint torn = windows.position(seen.torn->window).value_or({});
+        drag(windows, seen.torn->window, PointerButton::Primary, seen.torn->at("Console log"),
+             Point{.x = target.x + static_cast<float>(main.x - torn.x),
+                   .y = target.y + static_cast<float>(main.y - torn.y)});
+        step = 2;
+    } else if (step == 2 && seen.windowCount == 1 && seen.shows("Console log")) {
+        step = 3;
+    }
+}
+
+TEST(DockingDemo, ATornOffConsoleShowsTheLogAndDocksBackWhenItsTabIsDraggedHome) {
+    int step = 0;
+    const AppRun run{
+        [&step](int /*wait*/, FakeWindowSystem& windows, WindowId window, const Seen& seen) {
+            tearOffAndRedockTheConsole(step, windows, window, seen);
+        },
+        [&step](const Seen& /*seen*/) { return step == 3; }, AppRun::Pace::OncePerFrame};
+    EXPECT_EQ(run.result, 0);
+    EXPECT_EQ(step, 3);
+    EXPECT_EQ(missing(run.echoed, {"tab torn off: Console log into a new window",
+                                   "tab docked: Console log into stack 2 at position 1"}),
+              std::vector<std::string>{});
+}
+
+/// Tears the File explorer's tab off, then drops a card from its window where the viewport is in
+/// the main window; one step per frame.
+struct ExplorerTearOff {
+    int step = 0;
+    Point viewCentre{};
+    bool ownIcons = false;   ///< The torn-off window drew the card icons from its own renderer.
+    bool ghostShown = false; ///< Mid-drag, the drag ghost showed in the torn-off window.
+};
+
+void dropFromATornOffExplorer(ExplorerTearOff& steps, FakeWindowSystem& windows, WindowId window,
+                              const Seen& seen) {
+    if (steps.step == 0 && seen.shows("File explorer") && seen.surface.has_value()) {
+        steps.viewCentre = seen.viewCentre();
+        drag(windows, window, PointerButton::Primary, seen.at("File explorer"), kOutside);
+        steps.step = 1;
+    } else if (steps.step == 1 && seen.torn &&
+               std::ranges::find(seen.torn->texts, "logo.png") != seen.torn->texts.end()) {
+        steps.ownIcons = !seen.torn->surfacesDrawn.empty() && seen.torn->drawsOwnSurfaces;
+        const Point card = seen.torn->at("logo.png");
+        inject(windows, PointerPressed{.window = seen.torn->window,
+                                       .pointer = kMouse,
+                                       .button = PointerButton::Primary,
+                                       .position = card});
+        inject(windows, PointerMoved{.window = seen.torn->window,
+                                     .pointer = kMouse,
+                                     .position = Point{.x = card.x + 40.0F, .y = card.y + 40.0F}});
+        steps.step = 2;
+    } else if (steps.step == 2 && seen.torn) {
+        // The card's name, and the ghost's under the pointer.
+        steps.ghostShown = std::ranges::count(seen.torn->texts, "logo.png") >= 2;
+        inject(windows, PointerMoved{.window = seen.torn->window,
+                                     .pointer = kMouse,
+                                     .position = steps.viewCentre});
+        inject(windows, PointerReleased{.window = seen.torn->window,
+                                        .pointer = kMouse,
+                                        .button = PointerButton::Primary,
+                                        .position = steps.viewCentre});
+        steps.step = 3;
+    } else if (steps.step == 3) {
+        steps.step = 4; // A frame after the card was dropped.
+    }
+}
+
+TEST(DockingDemo, ACardFromATornOffExplorerCannotDropOnTheViewportInAnotherWindow) {
+    ExplorerTearOff steps;
+    const AppRun run{
+        [&steps](int /*wait*/, FakeWindowSystem& windows, WindowId window, const Seen& seen) {
+            dropFromATornOffExplorer(steps, windows, window, seen);
+        },
+        [&steps](const Seen& /*seen*/) { return steps.step == 4; }, AppRun::Pace::OncePerFrame};
+    EXPECT_EQ(run.result, 0);
+    EXPECT_EQ(steps.step, 4);
+    EXPECT_TRUE(anyContains(run.echoed, "tab torn off: File explorer"));
+    EXPECT_TRUE(steps.ownIcons);
+    EXPECT_TRUE(steps.ghostShown);
+    const bool dropIgnored = !anyContains(run.echoed, "dropped") &&
+                             !run.seen.shows(std::string{viewport_demo::kDropTitle});
+    EXPECT_TRUE(dropIgnored);
 }
 
 } // namespace

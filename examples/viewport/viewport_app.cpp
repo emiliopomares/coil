@@ -9,12 +9,14 @@
 #include "node_canvas.hpp"
 #include "node_palette.hpp"
 #include "orbit_camera.hpp"
-#include "panel_switcher.hpp"
 
 #include <coil/core/routing.hpp>
 #include <coil/core/ui_context.hpp>
 #include <coil/core/ui_window.hpp>
 #include <coil/core/widget.hpp>
+#include <coil/core/widget_handle.hpp>
+#include <coil/docking/dock_model.hpp>
+#include <coil/docking/dock_space.hpp>
 #include <coil/foundation/error.hpp>
 #include <coil/foundation/geometry.hpp>
 #include <coil/layout/alignment.hpp>
@@ -32,11 +34,11 @@
 #include <coil/render/text_shaper.hpp>
 #include <coil/widgets/alert_dialog.hpp>
 #include <coil/widgets/button.hpp>
-#include <coil/widgets/dropdown.hpp>
 #include <coil/widgets/label.hpp>
 #include <coil/widgets/splitter.hpp>
 #include <coil/widgets/viewport.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -45,7 +47,6 @@
 #include <filesystem>
 #include <format>
 #include <functional>
-#include <iterator>
 #include <memory>
 #include <numbers>
 #include <optional>
@@ -120,57 +121,260 @@ public:
 /// Work deferred until the current input batch is over (see Defer).
 using DeferredWork = std::vector<std::function<void()>>;
 
-/// The loop body: logs every window event and input event, quits on a close request, hands window
-/// events and input to the window, runs the work deferred meanwhile, renders when a frame is due
-/// and waits as long as the scheduler allows. Ends with `failure` once set.
+/// One OS window of the app: its renderer and its UiWindow, which owns the tree under `root`.
+/// Members go in reverse order: the UiWindow (and its render target) before the renderer.
+struct DemoWindow {
+    coil::platform::WindowId id;
+    std::unique_ptr<WindowRendering> rendering;
+    std::unique_ptr<coil::core::UiWindow> ui;
+    Stack* root = nullptr; ///< Owned by ui.
+
+    /// Makes the window's renderer current and renders a frame.
+    [[nodiscard]] Expected<void> render() const {
+        if (Expected<void> current = rendering->makeCurrent(); !current) {
+            return current;
+        }
+        return ui->renderFrame();
+    }
+};
+
+/// The windows tabs were torn off into (SPEC-0053): each has its own renderer from the factory and
+/// a stacking root holding the tab stack's view. Closing waits for the current input batch to end.
+class TornOffWindows final : public coil::docking::FloatingWindows {
+public:
+    /// Called on a new window once its UiWindow exists, e.g. to set its after-layout work.
+    using Prepare = std::function<void(DemoWindow&)>;
+    /// Called before a window goes, with its renderer current, e.g. to destroy its surfaces.
+    using BeforeClose = std::function<Expected<void>(DemoWindow&)>;
+
+    TornOffWindows(coil::core::UiContext& context, coil::platform::WindowSystem& windows,
+                   const RenderingFactory& factory, Defer defer, ReportError reportError)
+        : m_context{&context}
+        , m_windows{&windows}
+        , m_factory{&factory}
+        , m_defer{std::move(defer)}
+        , m_reportError{std::move(reportError)} {}
+
+    TornOffWindows(const TornOffWindows&) = delete;
+    TornOffWindows& operator=(const TornOffWindows&) = delete;
+    TornOffWindows(TornOffWindows&&) = delete;
+    TornOffWindows& operator=(TornOffWindows&&) = delete;
+    ~TornOffWindows() override = default;
+
+    void setHooks(Prepare prepare, BeforeClose beforeClose) {
+        m_prepare = std::move(prepare);
+        m_beforeClose = std::move(beforeClose);
+    }
+
+    [[nodiscard]] Expected<coil::platform::WindowId>
+    open(coil::docking::ScreenRect rect, std::unique_ptr<coil::core::Widget> view) override {
+        const Expected<coil::platform::WindowId> id =
+            m_windows->createWindow({.title = std::string{kFloatingTitle},
+                                     .size = rect.size,
+                                     .resizable = true,
+                                     .position = rect.origin});
+        if (!id) {
+            return id;
+        }
+        auto window = std::make_unique<DemoWindow>();
+        window->id = *id;
+        Expected<void> made = attach(*window, std::move(view));
+        if (!made) {
+            window->ui.reset();
+            window->rendering.reset();
+            if (const Expected<void> destroyed = m_windows->destroyWindow(*id); !destroyed) {
+                m_reportError(destroyed.error()); // the first error is returned
+            }
+            return std::unexpected{made.error()};
+        }
+        if (m_prepare) {
+            m_prepare(*window);
+        }
+        m_open.push_back(std::move(window));
+        return id;
+    }
+
+    [[nodiscard]] Expected<void> close(coil::platform::WindowId window) override {
+        if (find(window) == nullptr) {
+            return coil::foundation::makeUnexpected(
+                coil::ErrorCode::NotFound, std::format("no torn-off window {}", window.value));
+        }
+        m_defer([this, window] {
+            if (Expected<void> closed = destroy(window); !closed) {
+                m_reportError(closed.error());
+            }
+        });
+        return {};
+    }
+
+    /// Closes every window now, e.g. when the app ends. Returns the first error.
+    [[nodiscard]] Expected<void> closeAll() {
+        Expected<void> result;
+        while (!m_open.empty()) {
+            if (Expected<void> closed = destroy(m_open.back()->id); !closed && result) {
+                result = std::move(closed);
+            }
+        }
+        return result;
+    }
+
+    [[nodiscard]] std::size_t count() const noexcept { return m_open.size(); }
+
+    [[nodiscard]] DemoWindow& at(std::size_t index) const { return *m_open.at(index); }
+
+    /// The open window `id`, or nullptr.
+    [[nodiscard]] DemoWindow* find(coil::platform::WindowId id) const {
+        const auto found = std::ranges::find_if(
+            m_open, [id](const std::unique_ptr<DemoWindow>& each) { return each->id == id; });
+        return found == m_open.end() ? nullptr : found->get();
+    }
+
+private:
+    /// Gives `window` a renderer and a UiWindow showing `view`.
+    [[nodiscard]] Expected<void> attach(DemoWindow& window,
+                                        std::unique_ptr<coil::core::Widget> view) {
+        Expected<std::unique_ptr<WindowRendering>> rendering = (*m_factory)(window.id);
+        if (!rendering) {
+            return std::unexpected{rendering.error()};
+        }
+        window.rendering = std::move(*rendering);
+        if (Expected<void> current = window.rendering->makeCurrent(); !current) {
+            return current;
+        }
+        auto root = std::make_unique<Stack>(*m_context);
+        window.root = root.get();
+        root->addChild(std::move(view));
+        Expected<std::unique_ptr<coil::core::UiWindow>> ui = coil::core::UiWindow::create(
+            *m_context, *m_windows, window.rendering->renderer(), window.id, std::move(root),
+            window.rendering->presentation());
+        if (!ui) {
+            return std::unexpected{ui.error()};
+        }
+        window.ui = std::move(*ui);
+        return {};
+    }
+
+    /// Runs the before-close work, then destroys the window, its tree and its renderer.
+    [[nodiscard]] Expected<void> destroy(coil::platform::WindowId id) {
+        const auto found = std::ranges::find_if(
+            m_open, [id](const std::unique_ptr<DemoWindow>& each) { return each->id == id; });
+        if (found == m_open.end()) {
+            return {}; // already gone
+        }
+        std::unique_ptr<DemoWindow> window = std::move(*found);
+        m_open.erase(found);
+        Expected<void> result = window->rendering->makeCurrent();
+        if (result && m_beforeClose) {
+            result = m_beforeClose(*window);
+        }
+        window->ui.reset();
+        window->rendering.reset();
+        if (const Expected<void> destroyed = m_windows->destroyWindow(id); !destroyed && result) {
+            result = destroyed;
+        }
+        return result;
+    }
+
+    coil::core::UiContext* m_context;
+    coil::platform::WindowSystem* m_windows;
+    const RenderingFactory* m_factory;
+    Defer m_defer;
+    ReportError m_reportError;
+    Prepare m_prepare;
+    BeforeClose m_beforeClose;
+    std::vector<std::unique_ptr<DemoWindow>> m_open;
+};
+
+/// The loop body: logs every window event and input event, quits when the main window is asked to
+/// close (a torn-off one goes to `onClose`), hands window events and input to every window, runs
+/// the work deferred meanwhile, and when a frame is due runs `beforeFrame` and renders every
+/// window; then waits as long as the scheduler allows. Ends with `failure` once set.
 class Loop final : public coil::platform::AppDelegate {
 public:
-    Loop(coil::platform::InputSource& input, coil::platform::FrameScheduler& scheduler,
-         coil::core::UiWindow& ui, DeferredWork& deferred, EventLog& log,
-         const std::optional<coil::Error>& failure)
-        : m_input{&input}
-        , m_scheduler{&scheduler}
-        , m_ui{&ui}
-        , m_deferred{&deferred}
-        , m_log{&log}
-        , m_failure{&failure} {}
+    using OnClose = std::function<void(coil::platform::WindowId)>;
+    using BeforeFrame = std::function<Expected<void>()>;
+
+    struct Parts {
+        coil::platform::InputSource* input;
+        coil::platform::FrameScheduler* scheduler;
+        const DemoWindow* main;
+        const TornOffWindows* torn;
+        DeferredWork* deferred;
+        EventLog* log;
+        const std::optional<coil::Error>* failure;
+        OnClose onClose;
+        BeforeFrame beforeFrame;
+    };
+
+    explicit Loop(Parts parts)
+        : m_parts{std::move(parts)} {}
 
     [[nodiscard]] Expected<coil::platform::IterationResult>
     iterate(std::span<const coil::platform::WindowEvent> events) override {
         for (const coil::platform::WindowEvent& event : events) {
-            m_log->add(describe(event));
-            if (const auto* close = std::get_if<coil::platform::CloseRequested>(&event);
-                close != nullptr && close->window == m_ui->window()) {
-                return coil::platform::IterationResult{.wait = std::nullopt, .quit = true};
+            m_parts.log->add(describe(event));
+            if (const auto* close = std::get_if<coil::platform::CloseRequested>(&event)) {
+                if (close->window == m_parts.main->id) {
+                    return coil::platform::IterationResult{.wait = std::nullopt, .quit = true};
+                }
+                m_parts.onClose(close->window);
+                continue;
             }
-            m_ui->handleWindowEvent(event);
+            visitWindows(
+                [&event](const DemoWindow& window) { window.ui->handleWindowEvent(event); });
         }
-        for (const coil::platform::RawInputEvent& raw : m_input->pollInput()) {
-            m_log->add(describe(raw), mergeKey(raw));
-            m_ui->handleInput(raw);
+        for (const coil::platform::RawInputEvent& raw : m_parts.input->pollInput()) {
+            m_parts.log->add(describe(raw), mergeKey(raw));
+            visitWindows([&raw](const DemoWindow& window) { window.ui->handleInput(raw); });
         }
         // In order; work deferred by this work waits for the next iteration.
-        for (const std::function<void()>& work : std::exchange(*m_deferred, {})) {
+        for (const std::function<void()>& work : std::exchange(*m_parts.deferred, {})) {
             work();
         }
-        if (m_failure->has_value()) {
-            return std::unexpected{**m_failure};
+        if (m_parts.failure->has_value()) {
+            return std::unexpected{**m_parts.failure};
         }
-        if (m_scheduler->frameDue()) {
-            if (Expected<void> rendered = m_ui->renderFrame(); !rendered) {
+        if (m_parts.scheduler->frameDue()) {
+            if (Expected<void> ready = m_parts.beforeFrame(); !ready) {
+                return std::unexpected{ready.error()};
+            }
+            if (Expected<void> rendered =
+                    forEachWindow([](const DemoWindow& window) { return window.render(); });
+                !rendered) {
                 return std::unexpected{rendered.error()};
             }
         }
-        return coil::platform::IterationResult{.wait = m_scheduler->waitBudget(), .quit = false};
+        return coil::platform::IterationResult{.wait = m_parts.scheduler->waitBudget(),
+                                               .quit = false};
     }
 
 private:
-    coil::platform::InputSource* m_input;
-    coil::platform::FrameScheduler* m_scheduler;
-    coil::core::UiWindow* m_ui;
-    DeferredWork* m_deferred;
-    EventLog* m_log;
-    const std::optional<coil::Error>* m_failure;
+    /// Runs `visit` on the main window, then on each torn-off one (counted again each time, as
+    /// input may open one).
+    template <typename Visit>
+    void visitWindows(const Visit& visit) const {
+        visit(*m_parts.main);
+        for (std::size_t i = 0; i < m_parts.torn->count(); ++i) {
+            visit(m_parts.torn->at(i));
+        }
+    }
+
+    /// Runs `work` on the main window, then on each torn-off one (counted again each time, as
+    /// input may open one); stops at the first error.
+    template <typename Work>
+    [[nodiscard]] Expected<void> forEachWindow(const Work& work) const {
+        if (Expected<void> done = work(*m_parts.main); !done) {
+            return done;
+        }
+        for (std::size_t i = 0; i < m_parts.torn->count(); ++i) {
+            if (Expected<void> done = work(m_parts.torn->at(i)); !done) {
+                return done;
+            }
+        }
+        return {};
+    }
+
+    Parts m_parts;
 };
 
 /// A label placed `top` DIPs below its pane's top edge, kMargin from its left edge.
@@ -193,11 +397,8 @@ Expected<std::unique_ptr<coil::widgets::Label>> placedLabel(coil::core::UiContex
     return label;
 }
 
-/// The root and the widgets the app talks to.
+/// The widgets the app talks to.
 struct Editor {
-    std::unique_ptr<coil::core::Widget> root;
-    PanelSwitcher* main = nullptr;                          ///< The viewport or the node editor.
-    std::unique_ptr<coil::widgets::DropdownPopup> mainList; ///< main's list, for the top layer.
     coil::widgets::Viewport* viewport = nullptr;
     coil::widgets::Label* status = nullptr;
     coil::widgets::Button* reset = nullptr;
@@ -270,21 +471,6 @@ Expected<std::unique_ptr<Panel>> buildStatusBar(coil::core::UiContext& context,
     return panel;
 }
 
-/// A dropdown offering `names`, the first chosen.
-Expected<std::unique_ptr<coil::widgets::Dropdown>>
-makeDropdown(coil::core::UiContext& context, const coil::render::TextShaper& shaper,
-             coil::render::FontId font, std::span<const std::string_view> names) {
-    std::vector<std::string> options;
-    options.reserve(names.size());
-    for (const std::string_view name : names) {
-        options.emplace_back(name);
-    }
-    return coil::widgets::Dropdown::create(
-        context, shaper,
-        coil::widgets::DropdownStyle{.text = {.font = font, .size = kFontSize, .color = kText}},
-        std::move(options));
-}
-
 /// The node editor: its canvas | the palette feeding it, split by a draggable divider.
 Expected<std::unique_ptr<coil::core::Widget>>
 buildNodeEditor(coil::core::UiContext& context, const coil::render::TextShaper& shaper,
@@ -306,11 +492,11 @@ buildNodeEditor(coil::core::UiContext& context, const coil::render::TextShaper& 
     return split;
 }
 
-/// Outliner | (main panel / status bar), split by two draggable dividers: the top of the window.
-/// The main panel shows the viewport or the node editor, which tells `report` about graph changes.
-Expected<Editor> buildEditor(coil::core::UiContext& context, const coil::render::TextShaper& shaper,
-                             coil::render::FontId font, GraphReport report) {
-    Editor editor;
+/// Outliner | (main tab stack / status bar), split by two draggable dividers: the top of the
+/// window.
+Expected<std::unique_ptr<coil::core::Widget>>
+buildEditor(coil::core::UiContext& context, const coil::render::TextShaper& shaper,
+            coil::render::FontId font, Editor& editor, std::unique_ptr<coil::core::Widget> main) {
     Expected<std::unique_ptr<Panel>> outliner = buildOutliner(context, shaper, font, editor);
     if (!outliner) {
         return std::unexpected{outliner.error()};
@@ -319,28 +505,6 @@ Expected<Editor> buildEditor(coil::core::UiContext& context, const coil::render:
     if (!statusBar) {
         return std::unexpected{statusBar.error()};
     }
-    std::unique_ptr<coil::widgets::Viewport> viewport = coil::widgets::Viewport::create(context);
-    viewport->setBackground(kViewportFill);
-    editor.viewport = viewport.get();
-    Expected<std::unique_ptr<coil::core::Widget>> nodes =
-        buildNodeEditor(context, shaper, font, std::move(report));
-    if (!nodes) {
-        return std::unexpected{nodes.error()};
-    }
-    Expected<std::unique_ptr<coil::widgets::Dropdown>> dropdown =
-        makeDropdown(context, shaper, font, kMainPanelNames);
-    if (!dropdown) {
-        return std::unexpected{dropdown.error()};
-    }
-    editor.mainList = (*dropdown)->takePopup();
-    std::vector<std::unique_ptr<coil::core::Widget>> panels;
-    panels.reserve(kMainPanelNames.size());
-    panels.push_back(std::move(viewport));
-    panels.push_back(std::move(*nodes));
-    auto main =
-        std::make_unique<PanelSwitcher>(context, std::move(*dropdown), std::move(panels), 0);
-    editor.main = main.get();
-
     std::unique_ptr<coil::widgets::Splitter> right = coil::widgets::Splitter::create(
         context, coil::widgets::SplitAxis::Vertical, std::move(main), std::move(*statusBar));
     right->setFraction(kViewportFraction);
@@ -349,21 +513,19 @@ Expected<Editor> buildEditor(coil::core::UiContext& context, const coil::render:
         context, coil::widgets::SplitAxis::Horizontal, std::move(*outliner), std::move(right));
     root->setFraction(kOutlinerFraction);
     root->setMinimums({.first = kMinPanel, .second = kMinView});
-    editor.root = std::move(root);
-    return editor;
+    return root;
 }
 
 /// Keeps the viewport's surface the size of its content and the scene in it up to date. Runs after
-/// each layout, before paint, so a resized view never shows a stretched frame.
+/// each layout of the window showing the viewport, before paint, so a resized view never shows a
+/// stretched frame. The surface belongs to that window's renderer: when the viewport moves to
+/// another window, release() it (with the old renderer current) and the next update makes a new
+/// one in the new window's renderer.
 class SceneView {
 public:
-    SceneView(coil::platform::WindowSystem& windows, coil::platform::WindowId window,
-              coil::render::RenderBackend& renderer, SceneRenderer& scene,
-              coil::widgets::Viewport& viewport, const CameraController& controller)
+    SceneView(coil::platform::WindowSystem& windows, coil::widgets::Viewport& viewport,
+              const CameraController& controller)
         : m_windows{&windows}
-        , m_window{window}
-        , m_renderer{&renderer}
-        , m_scene{&scene}
         , m_viewport{&viewport}
         , m_controller{&controller} {}
 
@@ -374,13 +536,19 @@ public:
 
     ~SceneView() = default;
 
-    /// Destroys the surface, if any; call once frames have stopped.
+    /// The window whose renderer holds the surface, if there is one.
+    [[nodiscard]] std::optional<coil::platform::WindowId> window() const noexcept {
+        return m_surface ? std::optional{m_window} : std::nullopt;
+    }
+
+    /// Destroys the surface, if any; call with its renderer current.
     [[nodiscard]] Expected<void> release() {
         if (!m_surface) {
             return {};
         }
         const coil::render::SurfaceId surface = *m_surface;
         m_surface.reset();
+        m_size = {};
         m_viewport->setSurface(std::nullopt);
         return m_renderer->destroySurface(surface);
     }
@@ -391,8 +559,20 @@ public:
         m_viewport->invalidate();
     }
 
-    [[nodiscard]] Expected<void> update() {
-        const Expected<float> scale = m_windows->displayScale(m_window);
+    /// Sizes the surface in `window`'s `renderer` and redraws the scene into it with `scene` if
+    /// needed. Internal error if the surface is still in another renderer (release() it first).
+    [[nodiscard]] Expected<void> update(coil::platform::WindowId window,
+                                        coil::render::RenderBackend& renderer,
+                                        SceneRenderer& scene) {
+        if (m_surface && m_renderer != &renderer) {
+            // Releasing it here would run with the wrong renderer current (another GL context).
+            return coil::foundation::makeUnexpected(
+                coil::ErrorCode::Internal,
+                "the viewport's surface is still in another window's renderer");
+        }
+        m_window = window;
+        m_renderer = &renderer;
+        const Expected<float> scale = m_windows->displayScale(window);
         if (!scale) {
             return std::unexpected{scale.error()};
         }
@@ -404,7 +584,7 @@ public:
             return {};
         }
         m_stale = false;
-        return m_scene->draw(*m_surface, m_controller->camera(), m_viewport->contentBounds().size);
+        return scene.draw(*m_surface, m_controller->camera(), m_viewport->contentBounds().size);
     }
 
 private:
@@ -428,11 +608,10 @@ private:
     }
 
     coil::platform::WindowSystem* m_windows;
-    coil::platform::WindowId m_window;
-    coil::render::RenderBackend* m_renderer;
-    SceneRenderer* m_scene;
     coil::widgets::Viewport* m_viewport;
     const CameraController* m_controller;
+    coil::platform::WindowId m_window;
+    coil::render::RenderBackend* m_renderer = nullptr;
     std::optional<coil::render::SurfaceId> m_surface;
     coil::render::SurfaceSize m_size{};
     bool m_stale = true;
@@ -510,52 +689,202 @@ private:
     return (error ? file : absolute).lexically_normal().string();
 }
 
-/// The bottom panel's dropdown, its panels in kPanelNames' order (the content browser's folders |
-/// cards, the console) and the log.
-struct BottomPanel {
-    std::unique_ptr<coil::widgets::Dropdown> dropdown;
-    std::unique_ptr<coil::core::Widget> console;
-};
+/// The editor on top, the bottom tab stack under it, and over both the drag ghost, in a stacking
+/// root.
+std::unique_ptr<Stack> buildWindowTree(coil::core::UiContext& context,
+                                       std::unique_ptr<coil::core::Widget> editor,
+                                       std::unique_ptr<coil::core::Widget> bottom,
+                                       std::unique_ptr<DragGhost> ghost) {
+    auto root = std::make_unique<Stack>(context);
+    std::unique_ptr<coil::widgets::Splitter> split = coil::widgets::Splitter::create(
+        context, coil::widgets::SplitAxis::Vertical, std::move(editor), std::move(bottom));
+    split->setFraction(kEditorFraction);
+    split->setMinimums({.first = kMinView + kMinStatus, .second = kMinBrowser});
+    root->addChild(std::move(split));
+    root->addChild(std::move(ghost));
+    return root;
+}
 
-/// The window's tree and the widgets the app talks to.
-struct WindowTree {
-    std::unique_ptr<Stack> root;
-    PanelSwitcher* bottom = nullptr;
-};
-
-/// The editor on top, the bottom panel (the content browser's folders | cards or the console,
-/// picked by a dropdown) under it, and over both the drag ghost and the dropdown's list, in a
-/// stacking root.
-WindowTree buildWindowTree(coil::core::UiContext& context, Editor& editor, ContentBrowser& browser,
-                           BottomPanel bottomPanel, std::unique_ptr<DragGhost> ghost) {
+/// The browser's folders | cards, split by a draggable divider: the File explorer tab.
+std::unique_ptr<coil::core::Widget> buildFileExplorer(coil::core::UiContext& context,
+                                                      ContentBrowser& browser) {
     std::unique_ptr<coil::widgets::Splitter> content =
         coil::widgets::Splitter::create(context, coil::widgets::SplitAxis::Horizontal,
                                         browser.takeFolderPane(), browser.takeCardGrid());
     content->setFraction(kFolderFraction);
     content->setMinimums({.first = kMinPanel, .second = kMinView});
-    std::unique_ptr<coil::widgets::DropdownPopup> list = bottomPanel.dropdown->takePopup();
-    std::vector<std::unique_ptr<coil::core::Widget>> panels;
-    panels.reserve(kPanelNames.size());
-    panels.push_back(std::move(content));
-    panels.push_back(std::move(bottomPanel.console));
-    auto bottom = std::make_unique<PanelSwitcher>(context, std::move(bottomPanel.dropdown),
-                                                  std::move(panels), 0);
-    WindowTree tree{.root = std::make_unique<Stack>(context), .bottom = bottom.get()};
-    std::unique_ptr<coil::widgets::Splitter> split = coil::widgets::Splitter::create(
-        context, coil::widgets::SplitAxis::Vertical, std::move(editor.root), std::move(bottom));
-    split->setFraction(kEditorFraction);
-    split->setMinimums({.first = kMinView + kMinStatus, .second = kMinBrowser});
-    tree.root->addChild(std::move(split));
-    tree.root->addChild(std::move(ghost));
-    tree.root->addChild(std::move(editor.mainList));
-    tree.root->addChild(std::move(list));
-    return tree;
+    return content;
 }
 
-/// Runs the app in `window`, drawing with `rendering`, until the user closes it.
+/// The panels the app docks: which is which, and the stack each docks back to when the window it
+/// was torn off into closes.
+struct DockedPanels {
+    coil::docking::PanelId viewport;
+    coil::docking::PanelId explorer;
+    std::vector<std::pair<coil::docking::PanelId, coil::docking::StackId>> homes;
+};
+
+/// What docking means for the rest of the app: the viewport's surface and the card icons live in
+/// the renderer of the window showing them, the drag ghost goes with the file explorer, and drops
+/// reach the viewport only from the same window.
+class DockGlue {
+public:
+    struct Parts {
+        coil::core::UiContext* context;
+        coil::platform::WindowSystem* windows;
+        DemoWindow* main;
+        TornOffWindows* torn;
+        ContentIcons* icons;
+        EventLog* log;
+        Defer defer;
+        ReportError reportError;
+    };
+
+    explicit DockGlue(Parts parts)
+        : m_parts{std::move(parts)} {}
+
+    /// Set once they exist, before any window event is handled.
+    void bind(coil::docking::DockSpace& space, coil::widgets::Viewport& viewport, SceneView& scene,
+              DockedPanels panels, coil::core::WidgetHandle ghost) {
+        m_space = &space;
+        m_viewport = &viewport;
+        m_scene = &scene;
+        m_panels = std::move(panels);
+        m_ghost = ghost;
+    }
+
+    /// The viewport's rectangle while it is shown in the file explorer's window.
+    [[nodiscard]] std::optional<coil::foundation::Rect> dropTarget() const {
+        const coil::docking::DockModel& model = m_space->model();
+        const std::optional<coil::docking::StackId> stack = model.stackOf(m_panels.viewport);
+        if (!stack || model.activePanel(*stack) != m_panels.viewport ||
+            windowOf(m_panels.viewport) != windowOf(m_panels.explorer)) {
+            return std::nullopt;
+        }
+        return m_viewport->contentBounds();
+    }
+
+    /// A dock change: log it, and move the drag ghost after the current input batch.
+    void changed(std::string line) {
+        m_parts.log->add(std::move(line));
+        m_parts.defer([this] { placeGhost(); });
+    }
+
+    /// Puts the drag ghost on top of the window showing the file explorer.
+    void placeGhost() {
+        coil::core::Widget* ghost = m_parts.context->resolve(m_ghost);
+        const std::optional<coil::platform::WindowId> window = windowOf(m_panels.explorer);
+        const DemoWindow* target = window ? find(*window) : nullptr;
+        if (ghost == nullptr || target == nullptr || ghost->parent() == target->root ||
+            ghost->parent() == nullptr) {
+            return;
+        }
+        target->root->addChild(ghost->parent()->takeChild(*ghost));
+    }
+
+    /// Gives `window` its after-layout work: the scene if it shows the viewport, then the icons.
+    void prepare(DemoWindow& window) {
+        window.ui->setAfterLayout([this, shown = &window] { return afterLayout(*shown); });
+    }
+
+    /// Before `window` goes (its renderer current): the ghost leaves it, and its surfaces go.
+    [[nodiscard]] Expected<void> beforeClose(DemoWindow& window) {
+        placeGhost();
+        if (m_scene->window() == window.id) {
+            if (Expected<void> released = m_scene->release(); !released) {
+                return released;
+            }
+        }
+        return m_parts.icons->release(window.rendering->renderer());
+    }
+
+    /// The user closed a torn-off window: its tabs dock back where they started (which closes it).
+    void closeRequested(coil::platform::WindowId window) {
+        const std::optional<coil::docking::StackId> stack = m_space->floatingIn(window);
+        const coil::docking::TabStack* floating = stack ? m_space->model().stack(*stack) : nullptr;
+        if (floating == nullptr) {
+            return;
+        }
+        const std::vector<coil::docking::PanelId> panels = floating->panels; // it goes away
+        for (const coil::docking::PanelId panel : panels) {
+            const auto home = std::ranges::find(
+                m_panels.homes, panel,
+                &std::pair<coil::docking::PanelId, coil::docking::StackId>::first);
+            const coil::docking::TabStack* target =
+                home == m_panels.homes.end() ? nullptr : m_space->model().stack(home->second);
+            if (target == nullptr) {
+                continue;
+            }
+            if (Expected<void> moved = m_space->move(panel, target->id, target->panels.size());
+                !moved) {
+                m_parts.reportError(moved.error());
+                return;
+            }
+        }
+    }
+
+    /// Before a frame: if the viewport left the window whose renderer holds its surface, the
+    /// surface goes (with that renderer current), to be made again in the new window.
+    [[nodiscard]] Expected<void> beforeFrame() {
+        const std::optional<coil::platform::WindowId> bound = m_scene->window();
+        if (!bound || bound == windowOf(m_panels.viewport)) {
+            return {};
+        }
+        const DemoWindow* old = find(*bound);
+        if (old == nullptr) {
+            return {};
+        }
+        if (Expected<void> current = old->rendering->makeCurrent(); !current) {
+            return current;
+        }
+        return m_scene->release();
+    }
+
+private:
+    [[nodiscard]] std::optional<coil::platform::WindowId>
+    windowOf(coil::docking::PanelId panel) const {
+        const std::optional<coil::docking::StackId> stack = m_space->model().stackOf(panel);
+        return stack ? m_space->windowOf(*stack) : std::nullopt;
+    }
+
+    [[nodiscard]] DemoWindow* find(coil::platform::WindowId id) const {
+        return id == m_parts.main->id ? m_parts.main : m_parts.torn->find(id);
+    }
+
+    [[nodiscard]] Expected<void> afterLayout(const DemoWindow& window) {
+        if (windowOf(m_panels.viewport) == window.id) {
+            if (Expected<void> updated = m_scene->update(window.id, window.rendering->renderer(),
+                                                         window.rendering->scene());
+                !updated) {
+                return updated;
+            }
+        }
+        const Expected<float> scale = m_parts.windows->displayScale(window.id);
+        if (!scale) {
+            return std::unexpected{scale.error()};
+        }
+        return m_parts.icons->use(window.rendering->renderer(), *scale);
+    }
+
+    Parts m_parts;
+    coil::docking::DockSpace* m_space = nullptr;
+    coil::widgets::Viewport* m_viewport = nullptr;
+    SceneView* m_scene = nullptr;
+    DockedPanels m_panels;
+    coil::core::WidgetHandle m_ghost;
+};
+
+/// The app's state that the callbacks share, so each captures one reference.
+struct Shared {
+    DeferredWork deferred;
+    std::optional<coil::Error> failure;
+};
+
+/// Runs the app in `main`, whose rendering exists, until the user closes it. Torn-off tabs get
+/// windows drawn by renderers from `factory`.
 Expected<void> runInWindow(coil::platform::WindowSystem& windows,
-                           coil::platform::InputSource& input, WindowRendering& rendering,
-                           coil::platform::WindowId window, const coil::render::TextShaper& shaper,
+                           coil::platform::InputSource& input, const RenderingFactory& factory,
+                           DemoWindow& main, const coil::render::TextShaper& shaper,
                            coil::render::FontId font, const coil::platform::Clock& clock,
                            const ContentSetup& content, const LogEcho& echo) {
     Expected<ContentNavigator> navigator = ContentNavigator::open(content.root);
@@ -565,45 +894,57 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
     coil::core::UiContext context;
     coil::platform::FrameScheduler scheduler{clock, kFrameInterval};
     context.setFrameScheduler(&scheduler);
-    DeferredWork deferred;
-    const Defer defer = [&deferred](std::function<void()> work) {
-        deferred.push_back(std::move(work));
+    Shared shared;
+    const Defer defer = [&shared](std::function<void()> work) {
+        shared.deferred.push_back(std::move(work));
     };
-    std::optional<coil::Error> failure;
     // Reported by the loop on its next iteration.
-    const ReportError reportError = [&failure](const coil::Error& error) { failure = error; };
+    const ReportError reportError = [&shared](const coil::Error& error) { shared.failure = error; };
     // Before the widgets: the console borrows it.
     EventLog log{clock};
     log.setEcho(echo);
-
-    Expected<Editor> editor =
-        buildEditor(context, shaper, font, [&log](std::string line) { log.add(std::move(line)); });
-    if (!editor) {
-        return std::unexpected{editor.error()};
+    // Before the dock space, which closes torn-off windows, and the panels, which draw icons.
+    TornOffWindows torn{context, windows, factory, defer, reportError};
+    ContentIcons icons{content.textureIcon, content.fbxIcon, kCardIcon};
+    DockGlue glue{DockGlue::Parts{.context = &context,
+                                  .windows = &windows,
+                                  .main = &main,
+                                  .torn = &torn,
+                                  .icons = &icons,
+                                  .log = &log,
+                                  .defer = defer,
+                                  .reportError = reportError}};
+    Expected<std::unique_ptr<coil::docking::DockSpace>> space =
+        coil::docking::DockSpace::create(context, shaper, font, kFontSize, windows, torn);
+    if (!space) {
+        return std::unexpected{space.error()};
     }
-    ContentIcons icons{rendering.renderer(), content.textureIcon, content.fbxIcon, kCardIcon};
+    coil::docking::DockSpace::Docked mainDock = (*space)->addStack(main.id);
+    coil::docking::DockSpace::Docked bottomDock = (*space)->addStack(main.id);
+
+    Editor editor;
+    std::unique_ptr<coil::widgets::Viewport> viewport = coil::widgets::Viewport::create(context);
+    viewport->setBackground(kViewportFill);
+    editor.viewport = viewport.get();
+    Expected<std::unique_ptr<coil::core::Widget>> nodes = buildNodeEditor(
+        context, shaper, font, [&log](std::string line) { log.add(std::move(line)); });
+    if (!nodes) {
+        return std::unexpected{nodes.error()};
+    }
     Expected<std::unique_ptr<DragGhost>> ghost = DragGhost::create(
-        context, shaper, font, icons,
-        [viewport = editor->viewport,
-         main = editor->main] -> std::optional<coil::foundation::Rect> {
-            if (main->shown() != 0) {
-                return std::nullopt; // The viewport is not on screen.
-            }
-            return viewport->contentBounds();
-        },
-        reportError);
+        context, shaper, font, icons, [&glue] { return glue.dropTarget(); }, reportError);
     if (!ghost) {
         return std::unexpected{ghost.error()};
     }
     std::unique_ptr<Alerts> alerts;
     Expected<std::unique_ptr<ContentBrowser>> browser = ContentBrowser::create(
         context, shaper, font, std::move(*navigator), icons, **ghost, defer, reportError,
-        [&alerts, &defer, &failure, &log](const ContentFile& file, coil::foundation::Point at) {
+        [&alerts, &shared, &log](const ContentFile& file, coil::foundation::Point at) {
             log.add(std::format("dropped {} on the viewport at ({:.0f}, {:.0f})",
                                 absolutePath(file.path), at.x, at.y));
-            defer([&alerts, &failure, path = absolutePath(file.path)] {
+            shared.deferred.emplace_back([&alerts, &shared, path = absolutePath(file.path)] {
                 if (Expected<void> shown = alerts->show(std::string{kDropTitle}, path); !shown) {
-                    failure = shown.error();
+                    shared.failure = shown.error();
                 }
             });
         });
@@ -613,44 +954,74 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
     (*browser)->setOnFolderChanged([&log](const std::string& location) {
         log.add(std::format("folder opened: {}", location));
     });
-    Expected<std::unique_ptr<coil::widgets::Dropdown>> dropdown =
-        makeDropdown(context, shaper, font, kPanelNames);
-    if (!dropdown) {
-        return std::unexpected{dropdown.error()};
-    }
-    WindowTree tree = buildWindowTree(
-        context, *editor, **browser,
-        BottomPanel{
-            .dropdown = std::move(*dropdown),
-            .console = std::make_unique<ConsoleView>(
+
+    DockedPanels panels;
+
+    struct Tab {
+        coil::docking::StackId stack;
+        std::string_view title;
+        std::unique_ptr<coil::core::Widget> content;
+        coil::docking::PanelId* id;
+    };
+
+    coil::docking::PanelId nodeEditor;
+    coil::docking::PanelId console;
+    std::array tabs{
+        Tab{.stack = mainDock.stack,
+            .title = kMainPanelNames.front(),
+            .content = std::move(viewport),
+            .id = &panels.viewport},
+        Tab{.stack = mainDock.stack,
+            .title = kMainPanelNames.back(),
+            .content = std::move(*nodes),
+            .id = &nodeEditor},
+        Tab{.stack = bottomDock.stack,
+            .title = kPanelNames.front(),
+            .content = buildFileExplorer(context, **browser),
+            .id = &panels.explorer},
+        Tab{.stack = bottomDock.stack,
+            .title = kPanelNames.back(),
+            .content = std::make_unique<ConsoleView>(
                 context, shaper,
                 coil::widgets::TextStyle{.font = font, .size = kFontSize, .color = kDimText}, log,
-                reportError)},
-        std::move(*ghost));
-    tree.bottom->dropdown().setOnSelect([&log, &defer, bottom = tree.bottom](std::size_t index) {
-        log.add(std::format("panel switched to {}",
-                            *std::next(kPanelNames.begin(), static_cast<std::ptrdiff_t>(index))));
-        defer([bottom, index] { bottom->show(index); });
-    });
-    editor->main->dropdown().setOnSelect([&log, &defer, main = editor->main](std::size_t index) {
-        log.add(
-            std::format("main panel switched to {}",
-                        *std::next(kMainPanelNames.begin(), static_cast<std::ptrdiff_t>(index))));
-        defer([main, index] { main->show(index); });
-    });
-    alerts = std::make_unique<Alerts>(context, shaper, font, *tree.root, defer, log);
+                reportError),
+            .id = &console}};
+    for (Tab& tab : tabs) {
+        const Expected<coil::docking::PanelId> added =
+            (*space)->addPanel(tab.stack, std::string{tab.title}, std::move(tab.content));
+        if (!added) {
+            return std::unexpected{added.error()};
+        }
+        *tab.id = *added;
+        panels.homes.emplace_back(*added, tab.stack);
+    }
+
+    Expected<std::unique_ptr<coil::core::Widget>> top =
+        buildEditor(context, shaper, font, editor, std::move(mainDock.view));
+    if (!top) {
+        return std::unexpected{top.error()};
+    }
+    const coil::core::WidgetHandle ghostHandle = (*ghost)->handle();
+    std::unique_ptr<Stack> root =
+        buildWindowTree(context, std::move(*top), std::move(bottomDock.view), std::move(*ghost));
+    main.root = root.get();
+    alerts = std::make_unique<Alerts>(context, shaper, font, *main.root, defer, log);
 
     CameraController controller{homeCamera()};
-    SceneView view{windows,           window,    rendering.renderer(), rendering.scene(),
-                   *editor->viewport, controller};
-    const auto cameraMoved = [&view, &failure, status = editor->status, &controller] {
+    SceneView view{windows, *editor.viewport, controller};
+    glue.bind(**space, *editor.viewport, view, std::move(panels), ghostHandle);
+    torn.setHooks([&glue](DemoWindow& window) { glue.prepare(window); },
+                  [&glue](DemoWindow& window) { return glue.beforeClose(window); });
+    (*space)->setOnChange([&glue](std::string line) { glue.changed(std::move(line)); });
+
+    const auto cameraMoved = [&view, &shared, status = editor.status, &controller] {
         view.cameraMoved();
         if (Expected<void> set = status->setText(cameraText(controller.camera())); !set) {
-            failure = set.error(); // Reported by the loop on its next iteration.
+            shared.failure = set.error(); // Reported by the loop on its next iteration.
         }
     };
-    editor->viewport->setOnInput([&controller, &cameraMoved, viewport = editor->viewport](
-                                     const coil::core::RoutedIntent& event) -> coil::core::Reply {
+    editor.viewport->setOnInput([&controller, &cameraMoved, viewport = editor.viewport](
+                                    const coil::core::RoutedIntent& event) -> coil::core::Reply {
         const CameraController::Outcome outcome =
             controller.handle(event, viewport->contentBounds());
         if (outcome.moved) {
@@ -658,38 +1029,52 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
         }
         return outcome.reply;
     });
-    editor->reset->setOnClick([&controller, &cameraMoved, &log] {
+    editor.reset->setOnClick([&controller, &cameraMoved, &log] {
         log.add("Reset view clicked");
         controller.reset();
         cameraMoved();
     });
 
+    if (Expected<void> current = main.rendering->makeCurrent(); !current) {
+        return current;
+    }
     Expected<std::unique_ptr<coil::core::UiWindow>> ui =
-        coil::core::UiWindow::create(context, windows, rendering.renderer(), window,
-                                     std::move(tree.root), rendering.presentation());
+        coil::core::UiWindow::create(context, windows, main.rendering->renderer(), main.id,
+                                     std::move(root), main.rendering->presentation());
     if (!ui) {
         return std::unexpected{ui.error()};
     }
-    alerts->setRouter((*ui)->router());
-    (*ui)->setAfterLayout([&view, &icons, &windows, window] -> Expected<void> {
-        if (Expected<void> updated = view.update(); !updated) {
-            return updated;
-        }
-        const Expected<float> scale = windows.displayScale(window);
-        if (!scale) {
-            return std::unexpected{scale.error()};
-        }
-        return icons.update(*scale);
-    });
-    Loop loop{input, scheduler, **ui, deferred, log, failure};
+    main.ui = std::move(*ui);
+    alerts->setRouter(main.ui->router());
+    glue.prepare(main);
+    Loop loop{Loop::Parts{
+        .input = &input,
+        .scheduler = &scheduler,
+        .main = &main,
+        .torn = &torn,
+        .deferred = &shared.deferred,
+        .log = &log,
+        .failure = &shared.failure,
+        .onClose = [&glue](coil::platform::WindowId window) { glue.closeRequested(window); },
+        .beforeFrame = [&glue] { return glue.beforeFrame(); }}};
     coil::platform::OwnLoopRunner runner{windows};
     const Expected<void> ran = runner.run(loop);
-    const Expected<void> released = view.release();
-    const Expected<void> iconsReleased = icons.release();
-    if (!ran) {
-        return ran;
+    // Torn-off windows first (each releasing its surfaces), then the main window's surfaces and
+    // tree, while everything its widgets borrow is still alive.
+    const Expected<void> closed = torn.closeAll();
+    Expected<void> released = main.rendering->makeCurrent();
+    if (released) {
+        released = view.release();
     }
-    return released ? iconsReleased : released;
+    const Expected<void> iconsReleased = icons.release();
+    main.ui.reset();
+    const std::array<const Expected<void>*, 4> results{&ran, &closed, &released, &iconsReleased};
+    for (const Expected<void>* result : results) {
+        if (!*result) {
+            return *result;
+        }
+    }
+    return {};
 }
 
 } // namespace
@@ -736,11 +1121,14 @@ int runViewportDemo(coil::platform::WindowSystem& windows, coil::platform::Input
         reportError(window.error());
         return 1;
     }
+    DemoWindow main{.id = *window};
     Expected<std::unique_ptr<WindowRendering>> made = rendering(*window);
     Expected<void> ran = made ? Expected<void>{} : std::unexpected{made.error()};
     if (made) {
-        ran = runInWindow(windows, input, **made, *window, shaper, font, clock, content, echo);
-        made->reset(); // The renderer (and a GL context) go before the window.
+        main.rendering = std::move(*made);
+        ran = runInWindow(windows, input, rendering, main, shaper, font, clock, content, echo);
+        main.ui.reset();
+        main.rendering.reset(); // The renderer (and a GL context) go before the window.
     }
     const Expected<void> destroyed = windows.destroyWindow(*window);
     if (!ran) {

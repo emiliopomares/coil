@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <vector>
 
 namespace viewport_demo {
 
@@ -18,13 +19,14 @@ namespace viewport_demo {
 [[nodiscard]] coil::Image resampled(const coil::Image& source, std::uint32_t width,
                                     std::uint32_t height);
 
-/// The card icons, as surfaces of the window's renderer drawn 1:1: kept at `side` DIPs times the
-/// display scale in pixels, made again from the source images whenever that changes.
+/// The card icons, as surfaces drawn 1:1, kept at `side` DIPs times the display scale in pixels.
+/// Each window has its own renderer, and a surface belongs to one renderer, so every renderer gets
+/// its own surfaces: use() picks the renderer whose surfaces surface() returns, before that
+/// window paints.
 class ContentIcons {
 public:
-    /// Borrows `renderer`, which must outlive the icons. Makes no surface yet.
-    ContentIcons(coil::render::RenderBackend& renderer, coil::Image texture, coil::Image fbx,
-                 float side);
+    /// Makes no surface yet.
+    ContentIcons(coil::Image texture, coil::Image fbx, float side);
 
     ContentIcons(const ContentIcons&) = delete;
     ContentIcons& operator=(const ContentIcons&) = delete;
@@ -32,33 +34,46 @@ public:
     ContentIcons& operator=(ContentIcons&&) = delete;
     ~ContentIcons() = default;
 
-    /// Makes or remakes the surfaces for display `scale`. Nothing to do if the pixel size is the
-    /// same as last time.
-    [[nodiscard]] coil::foundation::Expected<void> update(float scale);
+    /// Makes `renderer`'s surfaces for display `scale` (or remakes them if the pixel size changed)
+    /// and has surface() return them from now on. Borrows `renderer` until release(renderer).
+    [[nodiscard]] coil::foundation::Expected<void> use(coil::render::RenderBackend& renderer,
+                                                       float scale);
 
-    /// The surface showing `kind`'s icon, or nullopt before update() made one.
+    /// The surface showing `kind`'s icon in the renderer last given to use(), or nullopt before
+    /// that (or after that renderer was released).
     [[nodiscard]] std::optional<coil::render::SurfaceId> surface(ContentKind kind) const noexcept;
 
     /// The icons' side in DIPs.
     [[nodiscard]] float side() const noexcept { return m_side; }
 
-    /// Destroys the surfaces; call once frames have stopped.
+    /// Destroys `renderer`'s surfaces and forgets it; call with its context current, before it
+    /// goes. Nothing to do for a renderer never used.
+    [[nodiscard]] coil::foundation::Expected<void> release(coil::render::RenderBackend& renderer);
+
+    /// Destroys every renderer's surfaces; call once frames have stopped.
     [[nodiscard]] coil::foundation::Expected<void> release();
 
 private:
-    struct Icon {
-        coil::Image source;
-        std::optional<coil::render::SurfaceId> surface;
+    /// One renderer's surfaces.
+    struct Surfaces {
+        coil::render::RenderBackend* renderer;
+        std::optional<coil::render::SurfaceId> texture;
+        std::optional<coil::render::SurfaceId> fbx;
+        coil::render::SurfaceSize size{};
     };
 
-    [[nodiscard]] coil::foundation::Expected<void> remake(Icon& icon,
-                                                          coil::render::SurfaceSize size);
+    /// Makes or resizes `surface` in `renderer` at `size` and writes `source` into it.
+    [[nodiscard]] static coil::foundation::Expected<void>
+    remake(coil::render::RenderBackend& renderer, std::optional<coil::render::SurfaceId>& surface,
+           const coil::Image& source, coil::render::SurfaceSize size);
+    [[nodiscard]] static coil::foundation::Expected<void> destroy(Surfaces& surfaces);
 
-    coil::render::RenderBackend* m_renderer;
-    Icon m_texture;
-    Icon m_fbx;
+    coil::Image m_texture;
+    coil::Image m_fbx;
     float m_side;
-    coil::render::SurfaceSize m_size{};
+    std::vector<Surfaces> m_surfaces;
+    /// The renderer use() picked last, if not released since.
+    coil::render::RenderBackend* m_active = nullptr;
 };
 
 } // namespace viewport_demo

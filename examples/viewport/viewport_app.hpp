@@ -44,13 +44,14 @@ inline constexpr float kMinPanel = 120.0F;
 inline constexpr float kMinStatus = 48.0F;
 inline constexpr float kMinView = 160.0F;
 inline constexpr float kMinBrowser = 120.0F;
-/// What the bottom panel can show, in its dropdown's order.
+/// The bottom panel's tabs, in order.
 inline constexpr std::array<std::string_view, 2> kPanelNames{"File explorer", "Console log"};
-/// What the main panel (right of the outliner, above the status bar) can show, in its dropdown's
-/// order.
+/// The main panel's tabs (right of the outliner, above the status bar), in order.
 inline constexpr std::array<std::string_view, 2> kMainPanelNames{"3D viewport", "Node editor"};
 /// The share of the node editor's width the canvas takes; the palette has the rest.
 inline constexpr float kNodeCanvasFraction = 0.8F;
+/// The title of a window a tab was torn off into.
+inline constexpr std::string_view kFloatingTitle = "Coil viewport panel";
 /// The alert shown when a content file is dropped on the viewport.
 inline constexpr std::string_view kDropTitle = "Dropped on the viewport";
 
@@ -113,26 +114,33 @@ public:
     [[nodiscard]] virtual std::optional<coil::core::DirectPresentation> presentation() = 0;
     /// Draws the scene into the viewport's surface.
     [[nodiscard]] virtual SceneRenderer& scene() = 0;
+
+    /// Makes this window's renderer the one GPU calls go to (e.g. its GL context current), before
+    /// it draws or its surfaces change. Default: nothing to do.
+    [[nodiscard]] virtual coil::foundation::Expected<void> makeCurrent() { return {}; }
 };
 
-/// Sets up rendering for the app's window once it is created.
+/// Sets up rendering for one of the app's windows once it is created.
 using RenderingFactory = std::function<coil::foundation::Expected<std::unique_ptr<WindowRendering>>(
     coil::platform::WindowId)>;
 
 /// Opens one resizable window (kTitle, kSize) laid out as an editor: an outliner on the left with a
-/// "Reset view" button, on the right a main panel whose header dropdown switches it between
-/// kMainPanelNames: a 3D viewport or a node editor (a canvas of Source, Add and Result nodes, wired
-/// outlet to inlet, fed by dragging from a palette on its right; see NodeCanvas), and a status bar
-/// under it showing cameraText;
-/// under all three, a bottom panel whose header dropdown switches it between kPanelNames: a content
-/// browser of `content`'s folders (see ContentBrowser) or a console listing every event the app
-/// receives (window events, input, and what the app does with them: folders opened, drops, alerts,
-/// panel switches, node graph changes), each line also given to `echo` if set (e.g. to print it).
-/// Every divider can be dragged. A content card dropped on the viewport opens an alert (kDropTitle)
-/// with the file's absolute path, closed with OK or Escape. The viewport shows a surface the size
-/// of its content, which the scene renderer redraws whenever the camera moves or the surface
-/// changes size; the camera is driven by CameraController. Frames are rendered only when something
-/// changed, at most one per kFrameInterval of `clock`. Runs until the user asks to close the
+/// "Reset view" button, on the right a main panel of tabs (kMainPanelNames): a 3D viewport and a
+/// node editor (a canvas of Source, Add and Result nodes, wired outlet to inlet, fed by dragging
+/// from a palette on its right; see NodeCanvas), and a status bar under it showing cameraText;
+/// under all three, a bottom panel of tabs (kPanelNames): a content browser of `content`'s folders
+/// (see ContentBrowser) and a console listing every event the app receives (window events, input,
+/// and what the app does with them: folders opened, drops, alerts, tab changes, node graph
+/// changes), each line also given to `echo` if set (e.g. to print it). The tabs are dockable
+/// (SPEC-0053): dragged along a bar they reorder, onto the other bar they move there, and out of
+/// every window they open in a window of their own (kFloatingTitle, drawn by a renderer from
+/// `rendering`); dragged back onto a bar they dock again, and closing such a window docks its tabs
+/// back where they started. Every divider can be dragged. A content card dropped on the viewport
+/// (when both are in one window) opens an alert (kDropTitle) with the file's absolute path, closed
+/// with OK or Escape. The viewport shows a surface of its window's renderer the size of its
+/// content, which the scene renderer redraws whenever the camera moves or the surface changes
+/// size; the camera is driven by CameraController. Frames are rendered only when something
+/// changed, at most one per kFrameInterval of `clock`. Runs until the user asks to close the main
 /// window; returns 0, or 1 on an error (on stderr).
 [[nodiscard]] int runViewportDemo(coil::platform::WindowSystem& windows,
                                   coil::platform::InputSource& input,

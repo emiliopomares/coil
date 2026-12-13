@@ -90,9 +90,9 @@ constexpr Pixel kBlue{.r = 0, .g = 0, .b = 200, .a = 255};
 
 TEST(ContentIcons, MakesSurfacesAtTheIconSizeForTheScaleAndWritesThem) {
     RecordingRenderBackend renderer;
-    ContentIcons icons{renderer, filled(8, 8, kRed), filled(8, 8, kBlue), 4.0F};
+    ContentIcons icons{filled(8, 8, kRed), filled(8, 8, kBlue), 4.0F};
     EXPECT_EQ(icons.surface(ContentKind::Texture), std::nullopt);
-    ASSERT_TRUE(icons.update(1.0F));
+    ASSERT_TRUE(icons.use(renderer, 1.0F));
     const std::optional<SurfaceId> texture = icons.surface(ContentKind::Texture);
     const std::optional<SurfaceId> fbx = icons.surface(ContentKind::Fbx);
     ASSERT_TRUE(texture.has_value() && fbx.has_value());
@@ -106,15 +106,43 @@ TEST(ContentIcons, MakesSurfacesAtTheIconSizeForTheScaleAndWritesThem) {
               std::optional{filled(4, 4, kBlue)});
 
     // A new scale remakes them in place; the same scale again does nothing.
-    ASSERT_TRUE(icons.update(1.5F));
+    ASSERT_TRUE(icons.use(renderer, 1.5F));
     EXPECT_EQ(icons.surface(ContentKind::Texture), texture);
     EXPECT_EQ(renderer.surfaceSize(textureId).value_or(SurfaceSize{}),
               (SurfaceSize{.width = 6, .height = 6}));
-    ASSERT_TRUE(icons.update(1.5F));
+    ASSERT_TRUE(icons.use(renderer, 1.5F));
 
     ASSERT_TRUE(icons.release());
     EXPECT_EQ(renderer.surfaceSize(textureId).error().code(), ErrorCode::NotFound);
     EXPECT_EQ(icons.surface(ContentKind::Fbx), std::nullopt);
+}
+
+TEST(ContentIcons, EachRendererGetsItsOwnSurfacesAndSurfaceFollowsUse) {
+    RecordingRenderBackend first;
+    RecordingRenderBackend second;
+    ContentIcons icons{filled(8, 8, kRed), filled(8, 8, kBlue), 4.0F};
+    ASSERT_TRUE(icons.use(first, 1.0F));
+    const SurfaceId inFirst = icons.surface(ContentKind::Texture).value_or(SurfaceId{});
+    ASSERT_TRUE(icons.use(second, 2.0F));
+    const SurfaceId inSecond = icons.surface(ContentKind::Texture).value_or(SurfaceId{});
+    EXPECT_EQ(second.surfaceSize(inSecond).value_or(SurfaceSize{}),
+              (SurfaceSize{.width = 8, .height = 8}));
+    EXPECT_EQ(second.surfacePixels(inSecond).value_or(std::nullopt),
+              std::optional{filled(8, 8, kRed)});
+    EXPECT_EQ(first.surfaceSize(inFirst).value_or(SurfaceSize{}),
+              (SurfaceSize{.width = 4, .height = 4}))
+        << "the first renderer's surfaces keep their own size";
+
+    ASSERT_TRUE(icons.use(first, 1.0F));
+    EXPECT_EQ(icons.surface(ContentKind::Texture), std::optional{inFirst});
+
+    ASSERT_TRUE(icons.release(second));
+    EXPECT_EQ(second.surfaceSize(inSecond).error().code(), ErrorCode::NotFound);
+    EXPECT_TRUE(first.surfaceSize(inFirst).has_value()) << "only the released renderer's go";
+    EXPECT_EQ(icons.surface(ContentKind::Texture), std::optional{inFirst});
+    ASSERT_TRUE(icons.release(first));
+    EXPECT_EQ(icons.surface(ContentKind::Texture), std::nullopt) << "the active one was released";
+    EXPECT_TRUE(icons.release(first).has_value()) << "releasing twice does nothing";
 }
 
 } // namespace
