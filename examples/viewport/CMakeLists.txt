@@ -4,7 +4,7 @@
 # is a second library (GPU-tested in integration/opengl); main.cpp chooses SDL3, OpenGL and
 # FreeType, and decodes the content browser's icons with libspng.
 add_library(coil_example_viewport
-    orbit_camera.cpp scene_outline.cpp camera_controller.cpp content_model.cpp content_icons.cpp content_browser.cpp
+    orbit_camera.cpp scene_outline.cpp scene_icons.cpp camera_controller.cpp content_model.cpp content_icons.cpp content_browser.cpp
     event_log.cpp console_view.cpp node_graph.cpp node_canvas.cpp
     node_palette.cpp viewport_app.cpp)
 add_library(coil::example_viewport ALIAS coil_example_viewport)

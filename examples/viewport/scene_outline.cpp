@@ -1,5 +1,7 @@
 #include "scene_outline.hpp"
 
+#include "orbit_camera.hpp"
+
 #include <coil/render/color.hpp>
 #include <coil/widgets/tree_view.hpp>
 
@@ -21,14 +23,19 @@ using coil::widgets::TreeItemId;
 /// Builds objects with ids counted up from 1, in the order they are made.
 class SceneBuilder {
 public:
-    [[nodiscard]] SceneObject leaf(std::string name, SceneKind kind) {
-        return SceneObject{.id = next(), .name = std::move(name), .kind = kind, .children = {}};
+    [[nodiscard]] SceneObject leaf(std::string name, SceneKind kind, std::optional<Vec3> position) {
+        return SceneObject{.id = next(),
+                           .name = std::move(name),
+                           .kind = kind,
+                           .position = position,
+                           .children = {}};
     }
 
     [[nodiscard]] SceneObject group(std::string name, std::vector<SceneObject> children) {
         return SceneObject{.id = next(),
                            .name = std::move(name),
                            .kind = SceneKind::Group,
+                           .position = std::nullopt,
                            .children = std::move(children)};
     }
 
@@ -80,28 +87,31 @@ std::vector<SceneObject> demoScene() {
     SceneBuilder b;
     // Children are made before their group, so a group's id is above its children's: ids only
     // need to be unique.
-    SceneObject grid = b.leaf("World grid", SceneKind::Grid);
-    SceneObject camera = b.leaf("Main camera", SceneKind::Camera);
-    SceneObject sun = b.leaf("Sun", SceneKind::Light);
-    SceneObject fill = b.leaf("Fill light", SceneKind::Light);
-    SceneObject rim = b.leaf("Rim light", SceneKind::Light);
+    SceneObject grid = b.leaf("World grid", SceneKind::Grid, std::nullopt);
+    SceneObject camera =
+        b.leaf("Main camera", SceneKind::Camera, Vec3{.x = -5.0F, .y = 2.0F, .z = 4.0F});
+    SceneObject sun = b.leaf("Sun", SceneKind::Light, Vec3{.x = 2.0F, .y = 5.0F, .z = -3.0F});
+    SceneObject fill =
+        b.leaf("Fill light", SceneKind::Light, Vec3{.x = -3.0F, .y = 3.0F, .z = 2.0F});
+    SceneObject rim = b.leaf("Rim light", SceneKind::Light, Vec3{.x = 3.0F, .y = 3.0F, .z = -4.5F});
     SceneObject lights = b.group("Lights", {std::move(sun), std::move(fill), std::move(rim)});
-    SceneObject terrain = b.leaf("Terrain", SceneKind::Mesh);
-    SceneObject water = b.leaf("Water", SceneKind::Mesh);
-    SceneObject pine1 = b.leaf("Pine 01", SceneKind::Mesh);
-    SceneObject pine2 = b.leaf("Pine 02", SceneKind::Mesh);
-    SceneObject oak = b.leaf("Oak 01", SceneKind::Mesh);
+    SceneObject terrain =
+        b.leaf("Terrain", SceneKind::Mesh, Vec3{.x = -1.5F, .y = 0.0F, .z = -1.5F});
+    SceneObject water = b.leaf("Water", SceneKind::Mesh, Vec3{.x = 4.0F, .y = 0.0F, .z = 2.0F});
+    SceneObject pine1 = b.leaf("Pine 01", SceneKind::Mesh, Vec3{.x = -4.0F, .y = 0.0F, .z = -3.0F});
+    SceneObject pine2 = b.leaf("Pine 02", SceneKind::Mesh, Vec3{.x = -5.5F, .y = 0.0F, .z = -0.5F});
+    SceneObject oak = b.leaf("Oak 01", SceneKind::Mesh, Vec3{.x = -2.5F, .y = 0.0F, .z = -4.5F});
     SceneObject trees = b.group("Trees", {std::move(pine1), std::move(pine2), std::move(oak)});
     SceneObject environment =
         b.group("Environment", {std::move(terrain), std::move(water), std::move(trees)});
-    SceneObject crate = b.leaf("Crate", SceneKind::Mesh);
-    SceneObject barrel = b.leaf("Barrel", SceneKind::Mesh);
-    SceneObject pole = b.leaf("Pole", SceneKind::Mesh);
-    SceneObject bulb = b.leaf("Bulb", SceneKind::Light);
+    SceneObject crate = b.leaf("Crate", SceneKind::Mesh, Vec3{.x = 1.0F, .y = 0.5F, .z = 3.0F});
+    SceneObject barrel = b.leaf("Barrel", SceneKind::Mesh, Vec3{.x = 2.5F, .y = 0.5F, .z = 4.0F});
+    SceneObject pole = b.leaf("Pole", SceneKind::Mesh, Vec3{.x = -0.5F, .y = 1.5F, .z = 5.0F});
+    SceneObject bulb = b.leaf("Bulb", SceneKind::Light, Vec3{.x = -0.5F, .y = 3.0F, .z = 5.0F});
     SceneObject lamp = b.group("Lamp post", {std::move(pole), std::move(bulb)});
     SceneObject props = b.group("Props", {std::move(crate), std::move(barrel), std::move(lamp)});
-    SceneObject wind = b.leaf("Wind", SceneKind::Audio);
-    SceneObject birds = b.leaf("Birds", SceneKind::Audio);
+    SceneObject wind = b.leaf("Wind", SceneKind::Audio, Vec3{.x = 0.0F, .y = 4.0F, .z = -5.5F});
+    SceneObject birds = b.leaf("Birds", SceneKind::Audio, Vec3{.x = -4.0F, .y = 5.0F, .z = -5.0F});
     SceneObject audio = b.group("Ambience", {std::move(wind), std::move(birds)});
     std::vector<SceneObject> children;
     children.push_back(std::move(grid));
@@ -137,6 +147,25 @@ const SceneObject* findObject(const std::vector<SceneObject>& objects, TreeItemI
         }
     }
     return nullptr;
+}
+
+namespace {
+
+void collectPlaced(const std::vector<SceneObject>& objects, std::vector<const SceneObject*>& out) {
+    for (const SceneObject& object : objects) {
+        if (object.position) {
+            out.push_back(&object);
+        }
+        collectPlaced(object.children, out);
+    }
+}
+
+} // namespace
+
+std::vector<const SceneObject*> placedObjects(const std::vector<SceneObject>& objects) {
+    std::vector<const SceneObject*> placed;
+    collectPlaced(objects, placed);
+    return placed;
 }
 
 std::string describe(const SceneObject& object) {

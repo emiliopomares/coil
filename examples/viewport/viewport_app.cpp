@@ -10,6 +10,7 @@
 #include "node_graph.hpp"
 #include "node_palette.hpp"
 #include "orbit_camera.hpp"
+#include "scene_icons.hpp"
 #include "scene_outline.hpp"
 
 #include <coil/core/routing.hpp>
@@ -412,6 +413,7 @@ struct Editor {
     coil::widgets::Label* status = nullptr;
     coil::widgets::Button* reset = nullptr;
     coil::widgets::TreeView* outliner = nullptr;
+    SceneIcons* icons = nullptr;
 };
 
 /// The outliner: a heading, the "Reset view" button, then the scene's objects as a tree that fills
@@ -504,12 +506,22 @@ buildNodeEditor(coil::core::UiContext& context, const coil::render::TextShaper& 
     return split;
 }
 
-/// Reports what the user does in the outliner to `log`, one line each: "outliner: selected Sun
-/// (light)", "outliner: selection cleared", "outliner: unfolded Lights", "outliner: folded Lights",
-/// "outliner: activated Crate (mesh)". Activating a camera also calls `viewFromCamera`.
-void connectOutliner(coil::widgets::TreeView& tree, const std::vector<SceneObject>& scene,
-                     EventLog& log, std::function<void()> viewFromCamera) {
-    tree.setOnSelect([&scene, &log](std::optional<coil::widgets::TreeItemId> id) {
+/// Reports what the user does in the outliner and on the scene icons to `log`, one line each:
+/// "outliner: selected Sun (light)", "outliner: selection cleared", "outliner: unfolded Lights",
+/// "outliner: folded Lights", "outliner: activated Crate (mesh)", "viewport: selected Sun (light)".
+/// The two share one selection: picking an icon selects (and reveals) its row, and selecting a row
+/// highlights its icon. Activating a camera also calls `viewFromCamera`.
+void connectOutliner(coil::widgets::TreeView& tree, SceneIcons& icons,
+                     const std::vector<SceneObject>& scene, EventLog& log,
+                     std::function<void()> viewFromCamera) {
+    icons.setOnSelect([&tree, &scene, &log](coil::widgets::TreeItemId id) {
+        tree.select(id);
+        if (const SceneObject* object = findObject(scene, id)) {
+            log.add(std::format("viewport: selected {}", describe(*object)));
+        }
+    });
+    tree.setOnSelect([&icons, &scene, &log](std::optional<coil::widgets::TreeItemId> id) {
+        icons.setSelected(id);
         const SceneObject* object = id ? findObject(scene, *id) : nullptr;
         log.add(object != nullptr ? std::format("outliner: selected {}", describe(*object))
                                   : std::string{"outliner: selection cleared"});
@@ -1217,7 +1229,10 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
 
     const std::vector<SceneObject> scene = demoScene();
     Editor editor;
+    CameraController controller{homeCamera()};
     std::unique_ptr<coil::widgets::Viewport> viewport = coil::widgets::Viewport::create(context);
+    editor.icons = &viewport->addChild(std::make_unique<SceneIcons>(
+        context, scene, [&controller] { return controller.camera(); }));
     viewport->setBackground(kViewportFill);
     editor.viewport = viewport.get();
     NodeCanvas* canvas = nullptr; // Owned by the node editor, which lives as long as the app.
@@ -1330,7 +1345,6 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
                      .separatorAbove = true}});
     });
 
-    CameraController controller{homeCamera()};
     SceneView view{windows, *editor.viewport, controller};
     glue.bind(**space, *editor.viewport, view, std::move(panels), ghostHandle);
     torn.setHooks(
@@ -1344,6 +1358,7 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
         menus.open(request.window, request.position, tabMenu(request, glue, defer));
     });
 
+    // The scene icons are drawn with the viewport, so the frame it asks for redraws them too.
     const auto cameraMoved = [&view, &shared, status = editor.status, &controller] {
         view.cameraMoved();
         if (Expected<void> set = status->setText(cameraText(controller.camera())); !set) {
@@ -1364,7 +1379,7 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
         controller.reset();
         cameraMoved();
     });
-    connectOutliner(*editor.outliner, scene, log, [&controller, &cameraMoved] {
+    connectOutliner(*editor.outliner, *editor.icons, scene, log, [&controller, &cameraMoved] {
         controller.reset();
         cameraMoved();
     });

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "orbit_camera.hpp"
+
 #include <coil/render/color.hpp>
 #include <coil/widgets/tree_view.hpp>
 
@@ -25,11 +27,14 @@ struct SceneObject {
     coil::widgets::TreeItemId id;
     std::string name;
     SceneKind kind = SceneKind::Group;
+    /// Where it is in the world; groups have no place of their own.
+    std::optional<Vec3> position;
     std::vector<SceneObject> children;
 };
 
 /// The demo scene: one "Scene" root with the world grid, the main camera, lights, an environment,
-/// props and audio, some of them nested a few levels deep. Ids are fixed and unique.
+/// props and audio, some of them nested a few levels deep. Ids are fixed and unique. Every object
+/// but the groups and the (endless) world grid has a position within 6 units of the origin.
 [[nodiscard]] std::vector<SceneObject> demoScene();
 
 /// The outliner's items for `objects`: their names, with their kind's colour as the swatch.
@@ -39,6 +44,10 @@ outlineOf(const std::vector<SceneObject>& objects);
 /// The object with `id` among `objects` and their descendants, or nullptr.
 [[nodiscard]] const SceneObject* findObject(const std::vector<SceneObject>& objects,
                                             coil::widgets::TreeItemId id);
+
+/// The objects of `objects` and their descendants that have a position, depth first.
+[[nodiscard]] std::vector<const SceneObject*>
+placedObjects(const std::vector<SceneObject>& objects);
 
 /// "Sun (light)": the object's name and kind, for the console.
 [[nodiscard]] std::string describe(const SceneObject& object);

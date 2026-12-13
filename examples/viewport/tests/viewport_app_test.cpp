@@ -3,6 +3,7 @@
 #include "content_browser.hpp"
 #include "node_graph.hpp"
 #include "orbit_camera.hpp"
+#include "scene_outline.hpp"
 #include "viewport_app.hpp"
 
 #include <coil/core/ui_window.hpp>
@@ -144,6 +145,8 @@ struct Seen {
     std::vector<Point> origins;
     /// The colours of the newest frame's rounded rectangles (card bodies and headers, buttons).
     std::vector<Color> roundedFills;
+    /// The solid colours of the newest frame's meshes (paths: wires, scene icons, arrows).
+    std::vector<Color> meshColors;
     std::optional<SurfaceSize> surfaceSize;
     std::vector<SceneDraw> draws;
 
@@ -206,6 +209,7 @@ void record(const DrawList& frame, Seen& seen) {
     seen.texts.clear();
     seen.origins.clear();
     seen.roundedFills.clear();
+    seen.meshColors.clear();
     for (const DrawCommand& command : frame.commands()) {
         if (const auto* shown = std::get_if<DrawSurface>(&command);
             shown != nullptr && shown->surface == kSurface) {
@@ -220,6 +224,10 @@ void record(const DrawList& frame, Seen& seen) {
         } else if (const auto* fill = std::get_if<FillRoundedRect>(&command)) {
             if (const auto* color = std::get_if<Color>(&fill->paint)) {
                 seen.roundedFills.push_back(*color);
+            }
+        } else if (const auto* mesh = std::get_if<coil::render::FillMesh>(&command)) {
+            if (const auto* color = std::get_if<Color>(&mesh->paint)) {
+                seen.meshColors.push_back(*color);
             }
         }
     }
@@ -593,6 +601,60 @@ TEST(ViewportDemo, TheOutlinerUnfoldsSelectsAndActivatesSceneObjects) {
     EXPECT_EQ(missing(run.echoed, {"outliner: unfolded Lights", "outliner: selected Sun (light)",
                                    "outliner: activated Sun (light)"}),
               std::vector<std::string>{});
+}
+
+/// Where the home camera shows the demo scene's object `name` in the viewport (window DIPs).
+Point iconOf(const Seen& seen, const std::string& name) {
+    const std::vector<viewport_demo::SceneObject> scene = viewport_demo::demoScene();
+    for (const viewport_demo::SceneObject* object : viewport_demo::placedObjects(scene)) {
+        if (object->name == name) {
+            const Rect rect = seen.surface.value_or(DrawSurface{}).rect;
+            const Point local =
+                viewport_demo::homeCamera()
+                    .project(object->position.value_or(viewport_demo::Vec3{}), rect.size)
+                    .value_or(Point{.x = -1000.0F, .y = -1000.0F});
+            return {.x = rect.left() + local.x, .y = rect.top() + local.y};
+        }
+    }
+    return {.x = -1000.0F, .y = -1000.0F};
+}
+
+constexpr Color kIconAccent = Color::fromHex(0x4C9AFFFFU);
+
+/// One step per frame: picks the Sun's icon in the viewport, then the Fill light's row in the
+/// outliner, noting whether the frame between showed an accent-ringed icon.
+void pickIconThenRow(int& step, bool& accentAfterIcon, FakeWindowSystem& windows, WindowId window,
+                     const Seen& seen) {
+    if (step == 0 && seen.surface) {
+        click(windows, window, iconOf(seen, "Sun"));
+        step = 1;
+    } else if (step == 1 && seen.shows("Fill light")) {
+        accentAfterIcon = std::ranges::contains(seen.meshColors, kIconAccent);
+        click(windows, window, seen.at("Fill light"));
+        step = 2;
+    } else if (step == 2) {
+        step = 3;
+    }
+}
+
+TEST(ViewportDemo, SceneIconsAndTheOutlinerShareOneSelection) {
+    int step = 0;
+    bool accentAfterIcon = false;
+    const AppRun run{[&step, &accentAfterIcon](int /*wait*/, FakeWindowSystem& windows,
+                                               WindowId window, const Seen& seen) {
+                         pickIconThenRow(step, accentAfterIcon, windows, window, seen);
+                     },
+                     [&step](const Seen& /*seen*/) { return step == 3; },
+                     AppRun::Pace::OncePerFrame};
+    EXPECT_EQ(run.result, 0);
+    EXPECT_TRUE(accentAfterIcon) << "the picked icon is ringed";
+    EXPECT_EQ(missing(run.echoed,
+                      {"viewport: selected Sun (light)", "outliner: selected Fill light (light)"}),
+              std::vector<std::string>{});
+    EXPECT_FALSE(anyContains(run.echoed, "outliner: selected Sun"))
+        << "picking an icon selects its row without echoing it back";
+    EXPECT_TRUE(std::ranges::contains(run.seen.meshColors, kIconAccent))
+        << "the row's object is now the ringed icon";
 }
 
 TEST(ViewportDemo, ActivatingTheMainCameraInTheOutlinerResetsTheView) {

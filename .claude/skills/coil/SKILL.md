@@ -12,6 +12,7 @@ The reference implementations are in `examples/viewport/` (and, for paths, gradi
 | Node editor canvas (nodes, ports, wires, ghost preview) | `node_canvas.hpp/.cpp`, `node_graph.hpp/.cpp` |
 | Node palette (drag a node type into the canvas) | `node_palette.hpp/.cpp` |
 | Scene outliner (a `coil::widgets::TreeView` of the scene, kind swatches) | `scene_outline.hpp/.cpp`, `connectOutliner` in `viewport_app.cpp` |
+| Icons pinned over the 3D view (projected per frame, shared selection with the outliner) | `scene_icons.hpp/.cpp` |
 | Content cards, icons, drag ghost and drop highlight | `content_browser.hpp/.cpp`, `content_icons.hpp/.cpp` |
 | Icon source art (PNG, RGBA) | `examples/viewport/assets/` |
 
