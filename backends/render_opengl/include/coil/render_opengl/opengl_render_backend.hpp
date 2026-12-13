@@ -2,6 +2,7 @@
 
 #include <coil/foundation/error.hpp>
 #include <coil/foundation/geometry.hpp>
+#include <coil/foundation/image.hpp>
 #include <coil/render/draw_list.hpp>
 #include <coil/render/font_rasterizer.hpp>
 #include <coil/render/render_backend.hpp>
@@ -89,6 +90,7 @@ public:
     [[nodiscard]] Expected<void> resizeSurface(render::SurfaceId id,
                                                render::SurfaceSize size) override;
     [[nodiscard]] Expected<void> destroySurface(render::SurfaceId id) override;
+    [[nodiscard]] Expected<void> writeSurface(render::SurfaceId id, const Image& image) override;
     /// Surface `id`'s GL objects, for the application to draw into. NotFound for an unknown id.
     [[nodiscard]] Expected<GlSurface> glSurface(render::SurfaceId id) const;
 

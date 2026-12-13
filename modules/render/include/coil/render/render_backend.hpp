@@ -89,6 +89,9 @@ public:
     [[nodiscard]] virtual Expected<void> resizeSurface(SurfaceId id, SurfaceSize size);
     /// Destroys a surface. NotFound for an unknown or destroyed id.
     [[nodiscard]] virtual Expected<void> destroySurface(SurfaceId id);
+    /// Replaces a surface's pixels with `image` (straight-alpha sRGB, row 0 on top), e.g. a decoded
+    /// icon. NotFound for an unknown id; InvalidArgument if `image` is not the surface's size.
+    [[nodiscard]] virtual Expected<void> writeSurface(SurfaceId id, const Image& image);
 
 protected:
     RenderBackend() = default;

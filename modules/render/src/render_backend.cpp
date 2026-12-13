@@ -1,5 +1,6 @@
 #include <coil/foundation/error.hpp>
 #include <coil/foundation/geometry.hpp>
+#include <coil/foundation/image.hpp>
 #include <coil/render/render_backend.hpp>
 #include <coil/render/surface.hpp>
 
@@ -30,6 +31,10 @@ Expected<void> RenderBackend::resizeSurface(SurfaceId /*id*/, SurfaceSize /*size
 }
 
 Expected<void> RenderBackend::destroySurface(SurfaceId /*id*/) {
+    return noSurfaces();
+}
+
+Expected<void> RenderBackend::writeSurface(SurfaceId /*id*/, const Image& /*image*/) {
     return noSurfaces();
 }
 

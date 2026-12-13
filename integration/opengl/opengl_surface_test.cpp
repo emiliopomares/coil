@@ -254,6 +254,33 @@ TEST(OpenGlSurface, WhatTheApplicationDrawsIsShown) {
     }
 }
 
+TEST(OpenGlSurface, WrittenPixelsAreShownLikeSoftware) {
+    auto harness = gpu_tests::GlHarness::create();
+    ASSERT_TRUE(harness.has_value()) << std::format("no GL context: {}", harness.error());
+    RenderBackend& gl = (*harness)->renderer();
+    coil::render_software::SoftwareRenderBackend software;
+    const Image image = pattern(5, 3);
+    const SurfaceSize size{.width = 5, .height = 3};
+    const auto glId = gl.createSurface(size);
+    const auto swId = software.createSurface(size);
+    ASSERT_TRUE(glId.has_value() && swId.has_value());
+    ASSERT_TRUE(gl.writeSurface(*glId, image).has_value()); // through the port, no GL calls
+    ASSERT_TRUE(software.writeSurface(*swId, image).has_value());
+    const auto scene = [](SurfaceId id) {
+        return std::vector<DrawCommand>{FillRect{.rect = rect(0, 0, 20, 12), .paint = kRed},
+                                        DrawSurface{.rect = rect(1, 1, 5, 3), .surface = id},
+                                        DrawSurface{.rect = rect(8, 2, 10, 9), .surface = id}};
+    };
+    EXPECT_TRUE(matches(renderOn(gl, 20, 12, 1.0F, scene(*glId)),
+                        renderOn(software, 20, 12, 1.0F, scene(*swId))));
+
+    EXPECT_EQ(gl.writeSurface(*glId, pattern(3, 5)).error().code(), ErrorCode::InvalidArgument);
+    EXPECT_EQ(gl.writeSurface(SurfaceId{.value = 99}, image).error().code(), ErrorCode::NotFound);
+    const auto empty = gl.createSurface(SurfaceSize{});
+    ASSERT_TRUE(empty.has_value());
+    EXPECT_TRUE(gl.writeSurface(*empty, Image{}).has_value());
+}
+
 TEST(OpenGlSurface, ResizingClearsDestroyingForgetsAndUnknownSurfacesFailTheFrame) {
     auto harness = gpu_tests::GlHarness::create();
     ASSERT_TRUE(harness.has_value()) << std::format("no GL context: {}", harness.error());

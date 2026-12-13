@@ -59,7 +59,8 @@ public:
     [[nodiscard]] Expected<void> destroySurface(render::SurfaceId id) override;
     /// Replaces surface `id`'s pixels with `image` (straight-alpha sRGB, row 0 on top). Fails with
     /// NotFound for an unknown id and InvalidArgument if `image` is not the surface's size.
-    [[nodiscard]] Expected<void> writeSurface(render::SurfaceId id, const render::Image& image);
+    [[nodiscard]] Expected<void> writeSurface(render::SurfaceId id,
+                                              const render::Image& image) override;
 
     /// The image the last submit() rendered. NotFound for an unknown or destroyed id.
     [[nodiscard]] Expected<render::Image> backBuffer(render::RenderTargetId id) const;

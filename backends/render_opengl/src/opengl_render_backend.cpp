@@ -21,6 +21,7 @@
 #include <cstdint>
 #include <expected>
 #include <format>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
@@ -371,6 +372,30 @@ struct OpenGlRenderBackend::Impl {
         gl.clearColor(0.0F, 0.0F, 0.0F, 0.0F);
         gl.clear(gl::kGlColorBufferBit);
         return checkGl(gl, "surface allocation");
+    }
+
+    /// Copies `image` (row 0 on top, already the surface's size) into `surface`'s texture, whose
+    /// row 0 is at the bottom.
+    [[nodiscard]] Expected<void> uploadToSurface(const GlSurface& surface,
+                                                 const Image& image) const {
+        if (surface.texture == 0) {
+            return {}; // an empty surface has no pixels
+        }
+        std::vector<Pixel> flipped;
+        flipped.reserve(image.pixels().size());
+        const auto width = static_cast<std::ptrdiff_t>(image.width());
+        for (std::uint32_t row = image.height(); row-- > 0;) {
+            const auto first =
+                std::next(image.pixels().begin(), static_cast<std::ptrdiff_t>(row) * width);
+            flipped.insert(flipped.end(), first, std::next(first, width));
+        }
+        const StateGuard guard{gl};
+        gl.bindTexture(gl::kGlTexture2d, surface.texture);
+        gl.pixelStorei(gl::kGlUnpackAlignment, 1);
+        gl.texSubImage2D(gl::kGlTexture2d, 0, 0, 0, static_cast<GLsizei>(surface.width),
+                         static_cast<GLsizei>(surface.height), gl::kGlRgba, gl::kGlUnsignedByte,
+                         flipped.data());
+        return checkGl(gl, "surface upload");
     }
 
     /// Deletes `surface`'s GL objects; its size is kept.
@@ -743,6 +768,21 @@ Expected<void> OpenGlRenderBackend::destroySurface(render::SurfaceId id) {
     m_impl->releaseGpuSurface(found->second);
     m_impl->gpuSurfaces.erase(found);
     return {};
+}
+
+Expected<void> OpenGlRenderBackend::writeSurface(render::SurfaceId id, const Image& image) {
+    const auto found = m_impl->gpuSurfaces.find(id.value);
+    if (found == m_impl->gpuSurfaces.end()) {
+        return unknownSurface(id);
+    }
+    const GlSurface& surface = found->second;
+    if (image.width() != surface.width || image.height() != surface.height) {
+        return makeUnexpected(ErrorCode::InvalidArgument,
+                              std::format("surface {} is {}x{}, the image {}x{}", id.value,
+                                          surface.width, surface.height, image.width(),
+                                          image.height()));
+    }
+    return m_impl->uploadToSurface(surface, image);
 }
 
 Expected<GlSurface> OpenGlRenderBackend::glSurface(render::SurfaceId id) const {

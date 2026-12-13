@@ -141,6 +141,7 @@ Expected<void> RecordingRenderBackend::resizeSurface(SurfaceId id, SurfaceSize s
         return unknownSurface(id);
     }
     surface->second = size;
+    m_surfacePixels.erase(id.value); // a resize clears the pixels
     return {};
 }
 
@@ -148,7 +149,31 @@ Expected<void> RecordingRenderBackend::destroySurface(SurfaceId id) {
     if (m_surfaces.erase(id.value) == 0) {
         return unknownSurface(id);
     }
+    m_surfacePixels.erase(id.value);
     return {};
+}
+
+Expected<void> RecordingRenderBackend::writeSurface(SurfaceId id, const Image& image) {
+    const auto surface = m_surfaces.find(id.value);
+    if (surface == m_surfaces.end()) {
+        return unknownSurface(id);
+    }
+    if (image.width() != surface->second.width || image.height() != surface->second.height) {
+        return makeUnexpected(ErrorCode::InvalidArgument,
+                              std::format("surface {} is {}x{}, the image {}x{}", id.value,
+                                          surface->second.width, surface->second.height,
+                                          image.width(), image.height()));
+    }
+    m_surfacePixels.insert_or_assign(id.value, image);
+    return {};
+}
+
+Expected<std::optional<Image>> RecordingRenderBackend::surfacePixels(SurfaceId id) const {
+    if (!m_surfaces.contains(id.value)) {
+        return unknownSurface(id);
+    }
+    const auto pixels = m_surfacePixels.find(id.value);
+    return pixels == m_surfacePixels.end() ? std::nullopt : std::optional<Image>{pixels->second};
 }
 
 Expected<SurfaceSize> RecordingRenderBackend::surfaceSize(SurfaceId id) const {

@@ -2,6 +2,7 @@
 // port's defaults for renderers without surfaces, and the recording double.
 #include <coil/foundation/error.hpp>
 #include <coil/foundation/geometry.hpp>
+#include <coil/foundation/image.hpp>
 #include <coil/render/draw_list.hpp>
 #include <coil/render/painter.hpp>
 #include <coil/render/render_backend.hpp>
@@ -17,6 +18,8 @@
 
 namespace {
 
+using coil::Image;
+using coil::Pixel;
 using coil::Rect;
 using coil::foundation::ErrorCode;
 using coil::foundation::Expected;
@@ -83,6 +86,8 @@ TEST(Surface, RenderersWithoutSurfacesReportUnavailable) {
     EXPECT_EQ(backend.resizeSurface(SurfaceId{.value = 1}, SurfaceSize{}).error().code(),
               ErrorCode::Unavailable);
     EXPECT_EQ(backend.destroySurface(SurfaceId{.value = 1}).error().code(), ErrorCode::Unavailable);
+    EXPECT_EQ(backend.writeSurface(SurfaceId{.value = 1}, Image{1, 1}).error().code(),
+              ErrorCode::Unavailable);
 }
 
 TEST(Surface, TheRecordingDoubleKeepsSurfaceSizes) {
@@ -102,6 +107,24 @@ TEST(Surface, TheRecordingDoubleKeepsSurfaceSizes) {
     EXPECT_TRUE(SurfaceSize{}.isEmpty());
     EXPECT_TRUE((SurfaceSize{.width = 2, .height = 0}).isEmpty());
     EXPECT_FALSE((SurfaceSize{.width = 2, .height = 1}).isEmpty());
+}
+
+TEST(Surface, TheRecordingDoubleChecksAndKeepsWrittenPixels) {
+    RecordingRenderBackend backend;
+    const auto id = backend.createSurface(SurfaceSize{.width = 2, .height = 1});
+    ASSERT_TRUE(id.has_value());
+    EXPECT_EQ(backend.surfacePixels(*id).value_or(Image{1, 1}), std::nullopt);
+    Image image{2, 1};
+    image.pixels().back() = Pixel{.r = 9, .g = 8, .b = 7, .a = 255};
+    ASSERT_TRUE(backend.writeSurface(*id, image).has_value());
+    EXPECT_EQ(backend.surfacePixels(*id).value_or(std::nullopt), std::optional<Image>{image});
+    EXPECT_EQ(backend.writeSurface(*id, Image{1, 2}).error().code(), ErrorCode::InvalidArgument);
+    EXPECT_EQ(backend.writeSurface(SurfaceId{.value = 99}, image).error().code(),
+              ErrorCode::NotFound);
+    ASSERT_TRUE(backend.resizeSurface(*id, SurfaceSize{.width = 2, .height = 1}).has_value());
+    EXPECT_EQ(backend.surfacePixels(*id).value_or(Image{1, 1}), std::nullopt); // a resize clears
+    ASSERT_TRUE(backend.destroySurface(*id).has_value());
+    EXPECT_EQ(backend.surfacePixels(*id).error().code(), ErrorCode::NotFound);
 }
 
 } // namespace
