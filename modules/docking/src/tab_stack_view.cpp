@@ -11,6 +11,7 @@
 #include <coil/foundation/geometry.hpp>
 #include <coil/layout/box_constraints.hpp>
 #include <coil/platform/input_source.hpp>
+#include <coil/platform/window_system.hpp>
 #include <coil/render/color.hpp>
 #include <coil/render/draw_list.hpp>
 #include <coil/render/painter.hpp>
@@ -132,6 +133,9 @@ core::Reply TabStackView::onIntent(const core::RoutedIntent& event) {
         COIL_EXPECTS(activated.has_value()); // the panel is in this stack
         return core::Reply::handled().capturePointer();
     }
+    if (const auto* request = std::get_if<core::OpenContextMenu>(&intent)) {
+        return onContextMenu(*request);
+    }
     if (!m_press) {
         return core::Reply::unhandled();
     }
@@ -157,6 +161,20 @@ core::Reply TabStackView::onIntent(const core::RoutedIntent& event) {
         return core::Reply::handled().releasePointer();
     }
     return core::Reply::handled();
+}
+
+core::Reply TabStackView::onContextMenu(const core::OpenContextMenu& request) {
+    const TabStack* stack = m_space->model().stack(m_stack);
+    const std::optional<platform::WindowId> window = m_space->windowOf(m_stack);
+    if (stack == nullptr || !window || !contains(m_bar, request.position)) {
+        return core::Reply::unhandled();
+    }
+    const std::optional<std::size_t> tab = tabAt(request.position);
+    const TabMenuRequest menu{.panel = tab ? std::optional{stack->panels.at(*tab)} : std::nullopt,
+                              .stack = m_stack,
+                              .window = *window,
+                              .position = request.position};
+    return m_space->requestTabMenu(menu) ? core::Reply::handled() : core::Reply::unhandled();
 }
 
 foundation::Size TabStackView::measureContent(const layout::BoxConstraints& constraints) {

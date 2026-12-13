@@ -43,6 +43,15 @@ public:
     [[nodiscard]] virtual foundation::Expected<void> close(platform::WindowId window) = 0;
 };
 
+/// A context-menu request on a tab bar (an OpenContextMenu there), for the app to show a menu.
+struct TabMenuRequest {
+    std::optional<PanelId> panel; ///< The tab under the pointer; nullopt beside the tabs.
+    StackId stack;                ///< The stack whose bar it was.
+    platform::WindowId window;    ///< The window showing that stack.
+    foundation::Point position;   ///< In that window's root coordinates.
+    friend bool operator==(const TabMenuRequest&, const TabMenuRequest&) = default;
+};
+
 /// The size of a torn-off window when the stack it came from is smaller.
 inline constexpr platform::WindowSize kMinFloatingSize{.width = 240, .height = 160};
 
@@ -101,6 +110,20 @@ public:
     /// Moves every panel of `from` to the end of `to`, e.g. when the user closes a floating
     /// window. NotFound for an unknown stack.
     [[nodiscard]] foundation::Expected<void> dockAll(StackId from, StackId to);
+
+    /// Removes `panel` and gives back its widget, e.g. for the app to keep it and add it again
+    /// later (as a new panel). Its stack shows another of its panels; a floating stack left empty
+    /// has its window closed. NotFound for an unknown panel.
+    [[nodiscard]] foundation::Expected<std::unique_ptr<core::Widget>> close(PanelId panel);
+
+    /// Called for a context-menu request on any tab bar, inside the view's event handling (so it
+    /// must not destroy that view: defer it). Without one, requests go on to the views' ancestors.
+    void setOnTabMenu(std::function<void(const TabMenuRequest&)> onTabMenu) {
+        m_onTabMenu = std::move(onTabMenu);
+    }
+
+    /// For TabStackView: passes `request` on; false if nothing is set to receive it.
+    [[nodiscard]] bool requestTabMenu(const TabMenuRequest& request) const;
 
     /// Reports each change to `report` (nothing by default).
     void setOnChange(Report report) { m_report = std::move(report); }
@@ -193,6 +216,7 @@ private:
     std::vector<StackSlot> m_stacks;
     std::optional<Drag> m_drag;
     Report m_report;
+    std::function<void(const TabMenuRequest&)> m_onTabMenu;
 };
 
 } // namespace coil::docking

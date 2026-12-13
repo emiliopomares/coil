@@ -111,6 +111,12 @@ struct TestWindow {
         layout();
     }
 
+    /// A context-menu request at `at`; whether something handled it.
+    bool menu(Point at) {
+        layout();
+        return router.route(core::OpenContextMenu{.window = window, .position = at}).isHandled();
+    }
+
     /// Press at `from`, move to `to` in two steps, release there.
     void drag(Point from, Point to) {
         down(from);
@@ -484,6 +490,72 @@ TEST(DockSpace, AnEmptyDockedStackSaysWhereToDropTabs) {
     EXPECT_TRUE(saysIt);
     h.main->drag(Point{.x = 28, .y = 15}, Point{.x = 400, .y = 12}); // and back into the empty one
     EXPECT_EQ(h.panelsOf(h.rightStack), std::vector{h.alpha});
+}
+
+TEST(DockSpace, AMenuRequestOnATabBarNamesTheTabItsStackAndWindow) {
+    Harness h;
+    std::vector<TabMenuRequest> requests;
+    h.space->setOnTabMenu(
+        [&requests](const TabMenuRequest& request) { requests.push_back(request); });
+    EXPECT_TRUE(h.main->menu(Point{.x = 77, .y = 15}));
+    EXPECT_TRUE(h.main->menu(Point{.x = 200, .y = 15}));
+    EXPECT_TRUE(h.main->menu(Point{.x = 320, .y = 15}));
+    EXPECT_FALSE(h.main->menu(Point{.x = 150, .y = 200})) << "in a panel: not the tab bar's";
+    const std::vector<TabMenuRequest> expected{
+        {.panel = h.beta, .stack = h.leftStack, .window = h.mainId, .position = {.x = 77, .y = 15}},
+        {.panel = std::nullopt,
+         .stack = h.leftStack,
+         .window = h.mainId,
+         .position = {.x = 200, .y = 15}},
+        {.panel = h.delta,
+         .stack = h.rightStack,
+         .window = h.mainId,
+         .position = {.x = 320, .y = 15}}};
+    EXPECT_EQ(requests, expected);
+    EXPECT_EQ(h.space->model().activePanel(h.leftStack), h.alpha) << "a request activates nothing";
+}
+
+TEST(DockSpace, WithoutATabMenuCallbackRequestsGoOn) {
+    Harness h;
+    EXPECT_FALSE(h.main->menu(Point{.x = 77, .y = 15}));
+}
+
+TEST(DockSpace, ClosingTheShownPanelGivesBackItsWidgetAndShowsAnother) {
+    Harness h;
+    const Widget* alphaWidget = h.space->content(h.alpha);
+    const foundation::Expected<std::unique_ptr<Widget>> closed = h.space->close(h.alpha);
+    ASSERT_TRUE(closed.has_value());
+    EXPECT_EQ(closed.value().get(), alphaWidget);
+    EXPECT_EQ(closed.value()->parent(), nullptr);
+    EXPECT_EQ(h.panelsOf(h.leftStack), (std::vector{h.beta, h.gamma}));
+    EXPECT_EQ(h.space->model().panel(h.alpha), nullptr);
+    EXPECT_EQ(h.space->content(h.alpha), nullptr);
+    EXPECT_TRUE(h.showsIn(h.beta, *h.leftView));
+    EXPECT_EQ(h.lines, std::vector<std::string>{"tab closed: Alpha"});
+    h.main->layout();
+    EXPECT_EQ(h.leftView->tabBounds().size(), 2U);
+    EXPECT_EQ(h.space->close(h.alpha).error().code(), foundation::ErrorCode::NotFound);
+}
+
+TEST(DockSpace, ClosingAHiddenPanelGivesBackItsParkedWidget) {
+    Harness h;
+    const Widget* gammaWidget = h.space->content(h.gamma);
+    const foundation::Expected<std::unique_ptr<Widget>> closed = h.space->close(h.gamma);
+    ASSERT_TRUE(closed.has_value());
+    EXPECT_EQ(closed.value().get(), gammaWidget);
+    EXPECT_EQ(h.panelsOf(h.leftStack), (std::vector{h.alpha, h.beta}));
+    EXPECT_TRUE(h.showsIn(h.alpha, *h.leftView));
+}
+
+TEST(DockSpace, ClosingTheLastPanelOfAFloatingWindowClosesTheWindow) {
+    Harness h;
+    h.main->drag(Point{.x = 77, .y = 15}, Point{.x = -50, .y = 15});
+    ASSERT_EQ(h.floating.windows.size(), 1U);
+    const WindowId tornId = h.floating.windows.front()->window;
+    ASSERT_TRUE(h.space->close(h.beta).has_value());
+    EXPECT_EQ(h.floating.closed, std::vector{tornId});
+    EXPECT_EQ(h.space->floatingIn(tornId), std::nullopt);
+    EXPECT_EQ(h.space->model().stacks().size(), 2U);
 }
 
 } // namespace

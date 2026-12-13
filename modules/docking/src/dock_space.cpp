@@ -142,7 +142,8 @@ foundation::Expected<void> DockSpace::move(PanelId panel, StackId to, std::size_
 foundation::Expected<StackId> DockSpace::tearOff(PanelId panel, ScreenPoint origin) {
     const std::optional<StackId> from = m_model.stackOf(panel);
     if (!from) {
-        return std::unexpected{m_model.activate(panel).error()}; // NotFound
+        return foundation::makeUnexpected(foundation::ErrorCode::NotFound,
+                                          std::format("no panel {} to close", panel.value));
     }
     const std::size_t index = indexOf(*m_model.stack(*from), panel).value_or(0);
     platform::WindowSize size = kMinFloatingSize;
@@ -192,6 +193,37 @@ foundation::Expected<void> DockSpace::dockAll(StackId from, StackId to) {
     sync();
     report(std::format("tabs docked: {} into stack {}", panels.size(), to.value));
     return {};
+}
+
+foundation::Expected<std::unique_ptr<core::Widget>> DockSpace::close(PanelId panel) {
+    const std::optional<StackId> stack = m_model.stackOf(panel);
+    PanelSlot* slot = panelSlot(panel);
+    if (!stack || slot == nullptr) {
+        return foundation::makeUnexpected(foundation::ErrorCode::NotFound,
+                                          std::format("no panel {} to close", panel.value));
+    }
+    const std::string title = titleOf(panel);
+    if (TabStackView* shown = view(*stack); shown != nullptr && shown->shownPanel() == panel) {
+        slot->parked = shown->takeShown();
+    }
+    std::unique_ptr<core::Widget> widget = std::move(slot->parked);
+    const foundation::Expected<void> closed = m_model.close(panel);
+    COIL_EXPECTS(closed.has_value()); // the panel exists
+    std::erase_if(m_panels, [panel](const PanelSlot& each) { return each.panel == panel; });
+    if (m_drag && m_drag->panel == panel) {
+        m_drag.reset();
+    }
+    sync();
+    report(std::format("tab closed: {}", title));
+    return widget;
+}
+
+bool DockSpace::requestTabMenu(const TabMenuRequest& request) const {
+    if (!m_onTabMenu) {
+        return false;
+    }
+    m_onTabMenu(request);
+    return true;
 }
 
 std::optional<platform::WindowId> DockSpace::windowOf(StackId stack) const noexcept {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <coil/core/intent.hpp>
 #include <coil/core/routing.hpp>
 #include <coil/core/ui_context.hpp>
 #include <coil/core/widget.hpp>
@@ -77,6 +78,8 @@ private:
         bool dragging = false;
     };
 
+    /// A context-menu request: passed to the DockSpace if it is on the tab bar.
+    [[nodiscard]] core::Reply onContextMenu(const core::OpenContextMenu& request);
     /// The index of the tab under `position`, if any.
     [[nodiscard]] std::optional<std::size_t> tabAt(foundation::Point position) const;
 
