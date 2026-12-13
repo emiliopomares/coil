@@ -1,0 +1,117 @@
+---
+name: coil
+description: How to build editor-style widgets in Coil that match the look and feel of the viewport demo — the node editor (nodes, ports, curved wires, palette drag-in), the content browser icons and cards, and the drag ghost. Use when adding or restyling a Coil widget, panel, card, icon, drag-and-drop interaction or node/graph view, so new UI matches the existing aesthetic.
+---
+
+# Coil editor look and feel
+
+The reference implementations are in `examples/viewport/`:
+
+| What | Files |
+|---|---|
+| Node editor canvas (nodes, ports, wires, ghost preview) | `node_canvas.hpp/.cpp`, `node_graph.hpp/.cpp` |
+| Node palette (drag a node type into the canvas) | `node_palette.hpp/.cpp` |
+| Content cards, icons, drag ghost and drop highlight | `content_browser.hpp/.cpp`, `content_icons.hpp/.cpp` |
+| Icon source art (PNG, RGBA) | `examples/viewport/assets/` |
+
+Read the matching file before you build something similar. Copy its structure, not just its colours.
+
+## 1. Palette
+
+The UI is dark and low in contrast. Surfaces are blue-grey, and colour appears only where it means something: a kind, a state or a target. Write colours as `constexpr Color kName = Color::fromHex(0xRRGGBBAAU);` in the anonymous namespace of the `.cpp`.
+
+**Surfaces, darkest to lightest**
+
+| Role | Hex |
+|---|---|
+| 3D viewport fill | `101014` |
+| Console fill | `141418` |
+| Canvas / grid area background | `15151A` |
+| Status bar | `17171C` |
+| Panel header (dropdown strip) | `1A1A20` |
+| Side pane (folders) | `1B1B21` |
+| Panel / palette fill | `1E1E24` |
+| Grid lines (1 DIP, every 24 DIPs) | `1D1D24` |
+| Card fill | `24242C` |
+| Node body, palette row | `2A2A33` |
+| Row hover | `2E2E3A` |
+| Row pressed | `3A3A48` |
+| Node border (1 DIP) | `4A4A56` |
+| Card hover / drag border (1 DIP) | `6A6A7A` |
+
+**Text:** primary `E8E8EC`, node titles `F2F2F5`, row text `D0D0D8`, port labels `B4B4C0`, dim text `9A9AA6`, and text on a light header `1A1A1A`.
+
+**Kind colours** (header strips, swatches, accent bars):
+- Node kinds: Source `2E7D32` (green), Add `1565C0` (blue), Result `6A1B9A` (purple).
+- Content kinds: texture `C62828` (red), FBX `F2C230` (amber).
+- Give each new kind its own saturated mid-tone in the same family (Material 700–800 shades). Use the same colour everywhere that kind appears: the palette swatch, the node header and the drag ghost.
+
+**State colours:**
+- Idle port `6A6A78`.
+- Connected wire or port `8AB4F8` (soft blue).
+- Wire being dragged, and its anchor port, `F2C230` (amber).
+- Valid drop target port `66BB6A` (green).
+- Drop-zone highlight `4C9AFF`, drawn as a 3-DIP border around the target rect.
+
+## 2. Shapes
+
+The `Painter` has only `fillRect`, `fillRoundedRect`, `strokeBorder`, `drawGlyphRun` and `drawSurface`. There is no line or path primitive. Do not add one for decoration. Build what you need from these:
+
+- **Card or node:** `fillRoundedRect(rect, CornerRadii::all(6), body)`. Then fill the header strip with only the top corners rounded, `CornerRadii{.topLeft = 6, .topRight = 6}`, in the kind colour. Then `strokeBorder(rect, all(6), 1, border)`.
+  - Node header height 26, card header height 22.
+  - Corner radius 6 for cards and nodes, 4 for list rows.
+- **List row with a kind swatch:** a rounded row with radius 4. Over its left edge, fill a 4-DIP-wide strip rounded only on the left (`.topLeft`, `.bottomLeft`) in the kind colour. Start the text at 2× padding.
+- **Disc:** `fillRoundedRect` of a `2r × 2r` square with `CornerRadii::all(r)`. Use it for ports (r = 6, hit radius 10).
+- **Curve (wire):** sample a cubic bezier and draw a disc of diameter 3 every 1 DIP along it. This is `wirePoints(from, to, spacing)` in `node_graph.cpp`:
+  - 48 segments, resampled at equal arc length, with both ends included.
+  - The control points sit horizontally at ±max(40, |dx| · 0.5). A wire therefore always leaves an outlet to the right and enters an inlet from the left, even when it runs backwards.
+- **Grid:** after the background fill, draw 1-DIP `fillRect` lines every 24 DIPs.
+- **Ghost (preview while dragging):** draw the real thing with every colour's alpha × 0.45 (the `faded(color, ghost)` helper). Leave interactive bits such as ports off the ghost.
+
+Paint order inside a canvas: background and grid, then links, then nodes (the last in the list is on top), then the wire being dragged, then the ghost preview.
+
+## 3. Text
+
+- Font size 14 for the app (`kFontSize`) and 13 inside the content browser.
+- Measure every static string once, at `create()`, with `render::measureText(shaper, font, size, text)`. Keep the `MeasuredText` and paint its `run`.
+- To centre text vertically in a band: `y = top + (bandHeight - text.size.height) / 2 + text.baseline`.
+- Inset text 12 DIPs from a node's edge. Left-align inlet labels at `port.x + 12`. Right-align outlet labels so they end at `port.x - 12`.
+
+## 4. Icons
+
+The icons are PNG art in `assets/`, drawn 1:1 as renderer surfaces. They are never scaled by the GPU at draw time.
+
+- `ContentIcons` (`content_icons.cpp`) keeps one surface per kind at `side × displayScale` pixels. It remakes the surface only when that pixel size changes, which is why `update(scale)` runs every frame.
+- Downscaling uses `resampled()`: an area average weighted by alpha, so transparent pixels add no colour to the edges. Use it for any new icon and do not use nearest-neighbour.
+- Sizes: card icon 72 DIPs, centred under the header with an 8-DIP gap. Drag-ghost icon 28 DIPs.
+- Call `release()` on the surfaces once frames have stopped.
+
+## 5. Drag and drop
+
+Every drag works the same way, so the content browser, palette and canvas feel like one app:
+
+1. **Press** on the source: reply `Reply::handled().capturePointer()` and remember the press point. Do nothing visible yet.
+2. **Move** past a 4-DIP threshold (`kDragThreshold`, `kPaletteDragThreshold`): the drag begins. Below the threshold a press-release is a click, and a click must not add or move anything (there is a test for this).
+3. **During the drag**, show what will happen:
+   - **Content cards:** a floating `DragGhost` overlay follows the pointer at +8, +8. It is a 160×40 rounded card in `24242CCC` (80 % alpha) with a 4-DIP kind-colour bar on the left and a 28-DIP icon, then the name. Over a valid target, the target rect gets the 3-DIP `4C9AFF` border.
+   - **Node palette:** the canvas paints a ghost node (alpha 0.45) centred on the pointer, only while the pointer is over the canvas (`accepts(pos)`).
+   - **Wires:** an amber wire from the anchor port to the pointer. It snaps to a valid target port, which lights green.
+4. **Release:**
+   - Over a target: perform the drop. Round positions to whole DIPs and centre the item on the pointer.
+   - Anywhere else: drop nothing.
+   - In both cases, clear the preview and reply `releasePointer()`.
+5. **Report** every change as one readable line through the injected callback, for example `"node added: Add #2 at (125, 109)"` or `"link made: Source #1.value -> Add #2.a (replacing ...)"`. The demo sends these to the console log.
+
+Hit-testing respects z-order: test the topmost item first, and an item on top hides the ports and items under it. The port takes priority over the node body. Pressing empty canvas is left unhandled so parents can use it.
+
+## 6. Structure and tests
+
+- Keep the model pure and separate from the widget, so the rules can be unit-tested without UI. For example, `NodeGraph` holds the connect/replace/cycle rules plus the geometry functions, and `NodeCanvas` holds the gestures and paint.
+- Widgets are created with `static Expected<std::unique_ptr<T>> create(...)`, which measures text up front. Gesture state is a `std::variant<std::monostate, ...>`.
+- Pass the report callback and other collaborators in. Never use globals.
+- Tests drive real intents (`PointerDown/Move/Up`) on a sized root, and assert on the model plus the recorded draw list. For example, the number of wire discs must equal `wirePoints().size()`.
+  - See `examples/viewport/tests/node_editor_test.cpp` and the end-to-end `NodeEditorDemo` test in `viewport_app_test.cpp`.
+- Lint rules that this style of code often trips:
+  - No `operator[]` on spans or vectors: use `.at()`, `std::next` or `front()`/`back()`.
+  - No optional access that clang-tidy cannot prove safe.
+  - Cognitive complexity ≤ 25: move gtest checks into helpers.
