@@ -35,6 +35,14 @@ void writeToStderr(std::string_view text) noexcept {
     static_cast<void>(std::fwrite(text.data(), 1, text.size(), stderr));
 }
 
+/// Prints an event log line to stdout. Cannot throw.
+void printLogLine(std::string_view line) noexcept {
+    // A failed write to stdout cannot be reported anywhere, so its results are deliberately unused.
+    static_cast<void>(std::fwrite(line.data(), 1, line.size(), stdout));
+    static_cast<void>(std::fputc('\n', stdout));
+    static_cast<void>(std::fflush(stdout));
+}
+
 /// Prints "viewport: <Code>[: <message>]" to stderr. Cannot throw, so nothing escapes main.
 void reportError(const coil::Error& error) noexcept {
     writeToStderr("viewport: ");
@@ -163,5 +171,5 @@ int main(int argc, char** argv) {
     };
     const coil::platform::SystemClock clock;
     return viewport_demo::runViewportDemo(system, input->get(), rendering, **text, *font, clock,
-                                          *content);
+                                          *content, &printLogLine);
 }

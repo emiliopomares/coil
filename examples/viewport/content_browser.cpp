@@ -510,6 +510,13 @@ void ContentBrowser::showOrReport(Expected<void> moved) {
     if (Expected<void> shown = show(moved ? nullptr : &problem); !shown && m_reportError) {
         m_reportError(shown.error());
     }
+    if (moved && m_onFolderChanged) {
+        m_onFolderChanged(m_navigator.location());
+    }
+}
+
+void ContentBrowser::setOnFolderChanged(std::function<void(const std::string&)> onFolderChanged) {
+    m_onFolderChanged = std::move(onFolderChanged);
 }
 
 Expected<void> ContentBrowser::show(const std::string* problem) {

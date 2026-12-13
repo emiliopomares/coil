@@ -1,6 +1,6 @@
 coil_add_tests(example_viewport
     SOURCES orbit_camera_test.cpp camera_controller_test.cpp content_model_test.cpp
-            content_icons_test.cpp viewport_app_test.cpp
+            content_icons_test.cpp event_log_test.cpp console_view_test.cpp viewport_app_test.cpp
     DEPENDS coil::platform_testing coil::render_testing
     TIMEOUT 30)
 

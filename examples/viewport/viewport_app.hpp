@@ -1,5 +1,6 @@
 #pragma once
 
+#include "event_log.hpp"
 #include "orbit_camera.hpp"
 
 #include <coil/core/ui_window.hpp>
@@ -14,6 +15,7 @@
 #include <coil/render/text.hpp>
 #include <coil/render/text_shaper.hpp>
 
+#include <array>
 #include <chrono>
 #include <filesystem>
 #include <functional>
@@ -42,6 +44,8 @@ inline constexpr float kMinPanel = 120.0F;
 inline constexpr float kMinStatus = 48.0F;
 inline constexpr float kMinView = 160.0F;
 inline constexpr float kMinBrowser = 120.0F;
+/// What the bottom panel can show, in its dropdown's order.
+inline constexpr std::array<std::string_view, 2> kPanelNames{"File explorer", "Console log"};
 /// The alert shown when a content file is dropped on the viewport.
 inline constexpr std::string_view kDropTitle = "Dropped on the viewport";
 
@@ -112,8 +116,11 @@ using RenderingFactory = std::function<coil::foundation::Expected<std::unique_pt
 
 /// Opens one resizable window (kTitle, kSize) laid out as an editor: an outliner on the left with a
 /// "Reset view" button, a 3D viewport on the right, and a status bar under it showing cameraText;
-/// under all three, a content browser of `content`'s folders (see ContentBrowser). Every divider
-/// can be dragged. A content card dropped on the viewport opens an alert (kDropTitle) with the
+/// under all three, a bottom panel whose header dropdown switches it between kPanelNames: a content
+/// browser of `content`'s folders (see ContentBrowser) or a console listing every event the app
+/// receives (window events, input, and what the app does with them: folders opened, drops, alerts,
+/// panel switches), each line also given to `echo` if set (e.g. to print it). Every divider can be
+/// dragged. A content card dropped on the viewport opens an alert (kDropTitle) with the
 /// file's absolute path, closed with OK or Escape. The viewport shows a surface the size of its
 /// content, which the scene renderer redraws whenever the camera moves or the surface changes size;
 /// the camera is driven by CameraController. Frames are rendered only when something changed, at
@@ -123,6 +130,7 @@ using RenderingFactory = std::function<coil::foundation::Expected<std::unique_pt
                                   coil::platform::InputSource& input,
                                   const RenderingFactory& rendering,
                                   const coil::render::TextShaper& shaper, coil::render::FontId font,
-                                  const coil::platform::Clock& clock, const ContentSetup& content);
+                                  const coil::platform::Clock& clock, const ContentSetup& content,
+                                  const LogEcho& echo = {});
 
 } // namespace viewport_demo

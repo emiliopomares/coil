@@ -132,6 +132,10 @@ public:
     void enter(std::size_t index);
     void up();
 
+    /// Called with the new location (ContentNavigator::location()) each time enter() or up() moves
+    /// to another folder. Replaces any earlier callback.
+    void setOnFolderChanged(std::function<void(const std::string&)> onFolderChanged);
+
 private:
     /// Rebuilds both panes for the current folder; heading shows `problem` if given.
     [[nodiscard]] coil::foundation::Expected<void> show(const std::string* problem);
@@ -146,6 +150,7 @@ private:
     Defer m_defer;
     ReportError m_reportError;
     std::function<void(const ContentFile&, coil::foundation::Point)> m_onDrop;
+    std::function<void(const std::string&)> m_onFolderChanged;
     std::unique_ptr<coil::core::Widget> m_folderPaneOwned;
     std::unique_ptr<coil::core::Widget> m_cardGridOwned;
     FolderPane* m_folderPane = nullptr; ///< Owned by the tree once taken.

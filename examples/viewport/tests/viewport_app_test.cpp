@@ -28,10 +28,13 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <format>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -249,8 +252,9 @@ struct AppRun {
                 WindowId /*window*/) -> Expected<std::unique_ptr<viewport_demo::WindowRendering>> {
             return std::make_unique<TestRendering>(renderer, seen.draws);
         };
-        return viewport_demo::runViewportDemo(windows, windows, factory, engine, font, clock,
-                                              content);
+        return viewport_demo::runViewportDemo(
+            windows, windows, factory, engine, font, clock, content,
+            [this](std::string_view line) { echoed.emplace_back(line); });
     }
 
     FakeClock clock;
@@ -262,8 +266,26 @@ struct AppRun {
     int waits = 0;
     int scriptedFrame = 0;
     Seen seen;
+    /// Every line the app's event log echoed.
+    std::vector<std::string> echoed;
     int result;
 };
+
+/// Whether any of `texts` contains `fragment`.
+bool anyContains(const std::vector<std::string>& texts, std::string_view fragment) {
+    return std::ranges::any_of(
+        texts, [fragment](const std::string& text) { return text.contains(fragment); });
+}
+
+/// The `fragments` that none of `texts` contains.
+std::vector<std::string> missing(const std::vector<std::string>& texts,
+                                 const std::vector<std::string>& fragments) {
+    std::vector<std::string> absent;
+    std::ranges::copy_if(
+        fragments, std::back_inserter(absent),
+        [&texts](const std::string& fragment) { return !anyContains(texts, fragment); });
+    return absent;
+}
 
 void inject(FakeWindowSystem& windows, const RawInputEvent& event) {
     EXPECT_TRUE(windows.injectInput(event).has_value()) << "injectInput failed";
@@ -605,6 +627,86 @@ TEST(ViewportDemo, ARenderingThatCannotBeMadeEndsTheAppAndClosesTheWindow) {
                                              sampleContent()),
               1);
     EXPECT_TRUE(windows.windows().empty());
+}
+
+/// Switches the bottom panel to the console and back, one step per frame: opens the dropdown,
+/// picks "Console log", checks the console (`sawConsole`), then picks "File explorer" again.
+void switchPanels(int& step, bool& sawConsole, FakeWindowSystem& windows, WindowId window,
+                  const Seen& seen) {
+    if (step == 0 && seen.shows("logo.png")) {
+        click(windows, window, seen.at("File explorer")); // opens the list
+        step = 1;
+    } else if (step == 1 && seen.shows("Console log")) {
+        click(windows, window, seen.at("Console log")); // its row
+        step = 2;
+    } else if (step == 2 && anyContains(seen.texts, "panel switched to Console log")) {
+        sawConsole = !seen.shows("logo.png") &&
+                     anyContains(seen.texts, "pointer 1 pressed Primary at") &&
+                     anyContains(seen.texts, "pointer 1 released Primary at");
+        click(windows, window, seen.at("Console log")); // the dropdown now
+        step = 3;
+    } else if (step == 3 && seen.shows("File explorer")) {
+        click(windows, window, seen.at("File explorer")); // its row
+        step = 4;
+    }
+}
+
+TEST(PanelSwitchDemo, TheDropdownSwitchesTheBottomPanelToTheConsoleOfEveryEventAndBack) {
+    int step = 0;
+    bool sawConsole = false;
+    const AppRun run{[&step, &sawConsole](int /*wait*/, FakeWindowSystem& windows, WindowId window,
+                                          const Seen& seen) {
+                         switchPanels(step, sawConsole, windows, window, seen);
+                     },
+                     [&step](const Seen& seen) { return step == 4 && seen.shows("logo.png"); },
+                     AppRun::Pace::OncePerFrame};
+    EXPECT_EQ(run.result, 0);
+    EXPECT_TRUE(sawConsole);
+    EXPECT_EQ(step, 4);
+    // The content browser is back, the console gone.
+    EXPECT_TRUE(run.seen.shows("logo.png") && !anyContains(run.seen.texts, "panel switched"));
+    // Every event also went to the echo, timestamped.
+    EXPECT_EQ(
+        missing(run.echoed, {"    0.", "pointer 1 pressed Primary at",
+                             "panel switched to Console log", "panel switched to File explorer"}),
+        std::vector<std::string>{});
+}
+
+/// Opens Meshes/, goes back, drops logo.png on the viewport and closes the alert, one step per
+/// frame.
+void browseDropAndClose(int& step, FakeWindowSystem& windows, WindowId window, const Seen& seen) {
+    if (step == 0 && seen.shows("Meshes/")) {
+        click(windows, window, seen.at("Meshes/"));
+        step = 1;
+    } else if (step == 1 && seen.shows("content/Meshes")) {
+        click(windows, window, seen.at("../"));
+        step = 2;
+    } else if (step == 2 && seen.shows("logo.png")) {
+        drag(windows, window, PointerButton::Primary, seen.at("logo.png"), seen.viewCentre());
+        step = 3;
+    } else if (step == 3 && seen.shows(std::string{viewport_demo::kDropTitle})) {
+        click(windows, window, seen.at("OK"));
+        step = 4;
+    }
+}
+
+TEST(PanelSwitchDemo, TheLogRecordsFoldersDropsAndAlerts) {
+    const std::string path = samplePath("logo.png");
+    int step = 0;
+    const AppRun run{[&step](int /*wait*/, FakeWindowSystem& windows, WindowId window,
+                             const Seen& seen) { browseDropAndClose(step, windows, window, seen); },
+                     [&step](const Seen& seen) {
+                         return step == 4 && !seen.shows(std::string{viewport_demo::kDropTitle});
+                     },
+                     AppRun::Pace::OncePerFrame};
+    EXPECT_EQ(run.result, 0);
+    EXPECT_EQ(step, 4);
+    EXPECT_EQ(
+        missing(run.echoed, {"folder opened: content/Meshes", "folder opened: content",
+                             std::format("dropped {} on the viewport at", path),
+                             std::format("alert shown: {}: {}", viewport_demo::kDropTitle, path),
+                             "alert closed", "pointer 1 moved to"}),
+        std::vector<std::string>{});
 }
 
 } // namespace
