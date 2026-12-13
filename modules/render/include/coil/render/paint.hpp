@@ -61,4 +61,10 @@ using Paint = std::variant<Color, LinearGradient, RadialGradient, SweepGradient>
 [[nodiscard]] Expected<Paint> sweepGradient(Point center, float startAngle,
                                             std::vector<GradientStop> stops);
 
+/// The colour `paint` gives at `point` (DIPs), in straight alpha (SPEC-0054 rule 7): a solid
+/// colour as it is; a gradient at its `t` for the point, clamped to [0, 1], interpolated in
+/// premultiplied form between the stops around it (the later of equal offsets wins). A gradient
+/// without stops gives transparent black.
+[[nodiscard]] Color paintAt(const Paint& paint, Point point);
+
 } // namespace coil::render

@@ -2,6 +2,7 @@
 
 #include <coil/foundation/geometry.hpp>
 #include <coil/render/color.hpp>
+#include <coil/render/mesh.hpp>
 #include <coil/render/paint.hpp>
 #include <coil/render/surface.hpp>
 #include <coil/render/text.hpp>
@@ -88,9 +89,18 @@ struct DrawSurface {
     friend constexpr bool operator==(DrawSurface, DrawSurface) = default;
 };
 
+/// Fills `mesh`'s triangles with `paint` (SPEC-0054): each vertex resolved by vertexPixel and
+/// vertexCoverage at the target's scale, coverage interpolated across each triangle.
+struct FillMesh {
+    Mesh mesh;
+    Paint paint;
+
+    friend bool operator==(const FillMesh&, const FillMesh&) = default;
+};
+
 /// One recorded drawing operation (ADR-0009).
 using DrawCommand = std::variant<FillRect, FillRoundedRect, StrokeBorder, PushClip, PopClip,
-                                 DrawGlyphRun, DrawSurface>;
+                                 DrawGlyphRun, DrawSurface, FillMesh>;
 
 /// Recorded drawing, in painting order. Plain data: copyable, movable, comparable.
 class DrawList {

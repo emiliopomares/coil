@@ -8,6 +8,7 @@
 #include <coil/render/color.hpp>
 #include <coil/render/draw_list.hpp>
 #include <coil/render/image.hpp>
+#include <coil/render/mesh.hpp>
 #include <coil/render/paint.hpp>
 #include <coil/render/text.hpp>
 
@@ -147,6 +148,37 @@ struct Premultiplied {
     float a = 0.0F;
 };
 
+/// A mesh corner in pixels, snapped to 1/256 pixel (SPEC-0054 rule 5), with its coverage.
+struct Corner {
+    std::int64_t x = 0;
+    std::int64_t y = 0;
+    float coverage = 0.0F;
+};
+
+/// Subpixel steps per pixel.
+constexpr std::int64_t kSubpixels = 256;
+/// Coordinates are kept within this many pixels of the origin, so products fit in 64 bits.
+constexpr float kFarthestPixel = static_cast<float>(1U << 20U);
+
+std::int64_t snap(float pixels) {
+    return std::llround(std::clamp(pixels, -kFarthestPixel, kFarthestPixel) *
+                        static_cast<float>(kSubpixels));
+}
+
+/// Twice the signed area of (a, b, p): positive when p is on the inner side of edge a -> b of a
+/// triangle with positive area.
+std::int64_t edgeFunction(const Corner& a, const Corner& b, std::int64_t px, std::int64_t py) {
+    return ((b.x - a.x) * (py - a.y)) - ((b.y - a.y) * (px - a.x));
+}
+
+/// Whether edge a -> b of a positive triangle owns the pixel centres on it (rule 5): left edges,
+/// and flat edges with the triangle above them. That is GL's top-left rule in its bottom-up window
+/// coordinates, which render_opengl must match.
+bool ownsCentresOn(const Corner& a, const Corner& b) {
+    const std::int64_t dy = b.y - a.y;
+    return dy < 0 || (dy == 0 && b.x < a.x);
+}
+
 class Canvas {
 public:
     Canvas(std::uint32_t width, std::uint32_t height, float scale, GlyphSource glyphs,
@@ -277,6 +309,120 @@ private:
         }
     }
 
+    /// Each triangle covers the pixels whose centres it holds, by the coverage interpolated there
+    /// (SPEC-0054 rule 5).
+    void drawCommand(const render::FillMesh& command) {
+        const render::Mesh& mesh = command.mesh;
+        m_corners.clear();
+        for (const render::MeshVertex& vertex : mesh.vertices) {
+            const Point pixel = render::vertexPixel(mesh, vertex, m_scale);
+            m_corners.push_back(Corner{.x = snap(pixel.x),
+                                       .y = snap(pixel.y),
+                                       .coverage = render::vertexCoverage(mesh, vertex, m_scale)});
+        }
+        for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+            triangle(m_corners.at(mesh.indices.at(i)), m_corners.at(mesh.indices.at(i + 1)),
+                     m_corners.at(mesh.indices.at(i + 2)), command.paint);
+        }
+    }
+
+    void triangle(Corner a, Corner b, Corner c, const Paint& paint) {
+        std::int64_t area = edgeFunction(a, b, c.x, c.y);
+        if (area == 0) {
+            return;
+        }
+        if (area < 0) {
+            std::swap(b, c);
+            area = -area;
+        }
+        const Box clip = m_clips.back();
+        const auto pixelOf = [](std::int64_t subpixels) {
+            return static_cast<float>(subpixels) / static_cast<float>(kSubpixels);
+        };
+        const Box bounds{.x0 = pixelOf(std::min({a.x, b.x, c.x})),
+                         .y0 = pixelOf(std::min({a.y, b.y, c.y})),
+                         .x1 = pixelOf(std::max({a.x, b.x, c.x})) + 1.0F,
+                         .y1 = pixelOf(std::max({a.y, b.y, c.y})) + 1.0F};
+        const Box region = intersect(bounds, clip);
+        if (region.isEmpty()) {
+            return;
+        }
+        const auto firstX = static_cast<std::uint32_t>(std::max(0.0F, std::floor(region.x0)));
+        const auto firstY = static_cast<std::uint32_t>(std::max(0.0F, std::floor(region.y0)));
+        const auto endX =
+            static_cast<std::uint32_t>(std::min(static_cast<float>(m_width), std::ceil(region.x1)));
+        const auto endY = static_cast<std::uint32_t>(
+            std::min(static_cast<float>(m_height), std::ceil(region.y1)));
+        const bool ownsA = ownsCentresOn(b, c);
+        const bool ownsB = ownsCentresOn(c, a);
+        const bool ownsC = ownsCentresOn(a, b);
+        const auto inside = [](std::int64_t weight, bool owns) {
+            return weight > 0 || (weight == 0 && owns);
+        };
+        const auto* color = std::get_if<Color>(&paint);
+        const Premultiplied solid = color != nullptr ? premultipliedColor(*color) : Premultiplied{};
+        const auto whole = static_cast<double>(area);
+        for (std::uint32_t y = firstY; y < endY; ++y) {
+            const std::int64_t cy = (static_cast<std::int64_t>(y) * kSubpixels) + (kSubpixels / 2);
+            for (std::uint32_t x = firstX; x < endX; ++x) {
+                const std::int64_t cx =
+                    (static_cast<std::int64_t>(x) * kSubpixels) + (kSubpixels / 2);
+                const std::int64_t wa = edgeFunction(b, c, cx, cy);
+                const std::int64_t wb = edgeFunction(c, a, cx, cy);
+                const std::int64_t wc = edgeFunction(a, b, cx, cy);
+                if (!inside(wa, ownsA) || !inside(wb, ownsB) || !inside(wc, ownsC)) {
+                    continue;
+                }
+                const auto coverage = static_cast<float>(((static_cast<double>(wa) * a.coverage) +
+                                                          (static_cast<double>(wb) * b.coverage) +
+                                                          (static_cast<double>(wc) * c.coverage)) /
+                                                         whole);
+                const auto px = static_cast<float>(x);
+                const auto py = static_cast<float>(y);
+                const float amount = coverage * areaCoverage(clip, px, py);
+                if (amount > 0.0F) {
+                    blend(pixelAt(x, y), color != nullptr ? solid : paintAt(paint, px, py), amount);
+                }
+            }
+        }
+    }
+
+    /// Blends a gradient into `area` (already within the clip) pixel by pixel (SPEC-0054 rule 7).
+    template <typename Coverage>
+    void fillGradient(const Paint& paint, Box area, Coverage coverage) {
+        const Box clip = m_clips.back();
+        const auto firstX = static_cast<std::uint32_t>(std::max(0.0F, std::floor(area.x0)));
+        const auto firstY = static_cast<std::uint32_t>(std::max(0.0F, std::floor(area.y0)));
+        const auto endX =
+            static_cast<std::uint32_t>(std::min(static_cast<float>(m_width), std::ceil(area.x1)));
+        const auto endY =
+            static_cast<std::uint32_t>(std::min(static_cast<float>(m_height), std::ceil(area.y1)));
+        for (std::uint32_t y = firstY; y < endY; ++y) {
+            const auto py = static_cast<float>(y);
+            for (std::uint32_t x = firstX; x < endX; ++x) {
+                const auto px = static_cast<float>(x);
+                const float amount = coverage(px, py) * areaCoverage(clip, px, py);
+                if (amount > 0.0F) {
+                    blend(pixelAt(x, y), paintAt(paint, px, py), amount);
+                }
+            }
+        }
+    }
+
+    /// The paint at pixel (x, y)'s centre, premultiplied.
+    [[nodiscard]] Premultiplied paintAt(const Paint& paint, float x, float y) const {
+        return premultipliedColor(
+            render::paintAt(paint, Point{.x = (x + 0.5F) / m_scale, .y = (y + 0.5F) / m_scale}));
+    }
+
+    static Premultiplied premultipliedColor(Color color) {
+        const float alpha = clampComponent(color.a);
+        return Premultiplied{.r = clampComponent(color.r) * alpha,
+                             .g = clampComponent(color.g) * alpha,
+                             .b = clampComponent(color.b) * alpha,
+                             .a = alpha};
+    }
+
     void drawCommand(const render::PopClip& /*command*/) {
         if (m_clips.size() > 1) {
             m_clips.pop_back();
@@ -338,11 +484,15 @@ private:
     /// is the same, only faster: most of a large shape is its interior.
     template <typename Coverage>
     void fill(const Paint& paint, Box bounds, Box solid, Coverage coverage) {
-        const auto* color = std::get_if<Color>(&paint);
         const Box clip = m_clips.back();
         const Box area = intersect(bounds, clip);
-        if (color == nullptr || area.isEmpty()) {
-            return; // gradient paints draw nothing yet (rule 6)
+        if (area.isEmpty()) {
+            return;
+        }
+        const auto* color = std::get_if<Color>(&paint);
+        if (color == nullptr) {
+            fillGradient(paint, area, coverage);
+            return;
         }
         const float alpha = clampComponent(color->a);
         const Premultiplied source{.r = clampComponent(color->r) * alpha,
@@ -432,7 +582,8 @@ private:
     const SurfaceImages* m_surfaces;
     std::optional<Error> m_error;
     std::vector<Premultiplied> m_pixels;
-    std::vector<Box> m_clips; ///< The first entry is the whole target.
+    std::vector<Box> m_clips;      ///< The first entry is the whole target.
+    std::vector<Corner> m_corners; ///< The current mesh's vertices, reused between meshes.
 };
 
 } // namespace

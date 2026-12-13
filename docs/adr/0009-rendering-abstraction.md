@@ -1,5 +1,5 @@
 # ADR-0009: DrawList and RenderBackend port; GPU surfaces
-Status: Accepted (2026-11-01), including Amendments 1–3
+Status: Accepted (2026-11-01), including Amendments 1–4
 
 ## Decision
 - Widgets paint through a **`Painter`** that records into a backend-agnostic **`DrawList`**: filled and
@@ -95,3 +95,55 @@ SPEC-0024), and `tools/layering.json` lets `render` depend only on `foundation`.
   without changing the port or the contract suite.
 − `render` is no longer a leaf over `foundation`. `tasks` must stay small and free of UI concepts,
   or this edge would pull them into rendering.
+
+## Amendment 4 (2026-12-13): vector paths, tessellated in `render`; gradients in every backend
+Status: Accepted (2026-12-13)
+
+### Context
+The vocabulary has rectangles, rounded rectangles, borders, clips, glyph runs and surfaces. Widgets
+that need curves, such as the node editor's wires, histograms, curve editors and colour wheels, fake
+them: the node editor stamps hundreds of small discs along each wire. Amendment 2 also added gradient
+paints, but no backend draws them yet.
+
+There are two ways to add paths:
+- (A) tessellate them into triangles inside `render`, so each backend draws one new primitive;
+- (B) send path commands to every backend, so each one implements its own path filling and stroking.
+
+The user chose (A) on 2026-12-13.
+
+### Decision
+- **Paths join the vocabulary through `Painter`, not the `DrawList`.**
+  - A `Path` holds lines, quadratic and cubic Béziers and circular arcs.
+  - `Painter::fillPath` fills one with a non-zero or even-odd rule.
+  - `Painter::strokePath` strokes one with a width, caps, joins, a miter limit and dashes.
+- **`render` tessellates.** The `Painter` turns each path into a `FillMesh`: indexed triangles and a
+  paint. The `DrawList` carries triangles, never paths. Each backend implements one primitive, and
+  tessellation is written and tested once, in portable code.
+- **Anti-aliasing is resolved by the backend, at its scale.**
+  - Every mesh vertex has a position in DIPs, plus a core offset and a fringe offset.
+  - A stroke's core half-width is computed in pixels: half the stroke's width at the target's scale,
+    minus half a pixel, and never below 0.
+  - The fringe adds a one-pixel ramp to zero coverage. A `DrawList` therefore stays independent of
+    the display scale, as ADR-0009 requires.
+  - Strokes thinner than a pixel fade instead of breaking up.
+- **One formula, shared.**
+  - `render` provides the functions that turn a mesh vertex into pixels and coverage.
+  - Both backends rasterize triangles in the same way: at pixel centres, vertices snapped to 1/256
+    pixel, coverage interpolated linearly, and centres on an edge owned as GL owns them (left
+    edges, and bottom edges in Coil's top-down coordinates).
+  - So `render_opengl` keeps matching `render_software` (ADR-0020 decision 7).
+- **Gradients are drawn by every backend, for every shape except glyph runs.** Each pixel's colour is
+  the gradient at its centre, interpolated between stops in premultiplied form and clamped past the
+  ends.
+- **Deferred:** transforms, clipping to paths, images on meshes, and per-vertex colours. Each will
+  come with its own spec.
+
+### Consequences
++ Curves, circles, arrows, charts and icons can be drawn by any widget, on every backend, in captures
+  and in tests. A new backend implements triangles once instead of a path renderer.
++ Remote frontends receive triangles, which every graphics API can draw.
+− A `DrawList` with paths is larger than one with path commands would be, and tessellation costs CPU
+  every time a widget paints. Caching meshes is a later optimisation.
+− Edges of filled paths ramp outward over one pixel, so fills look about half a pixel fuller than an
+  exact coverage would. Strokes keep their width.
+− Where a translucent stroke overlaps itself (inner joins, crossings), it is blended twice.

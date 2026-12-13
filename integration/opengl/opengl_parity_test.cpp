@@ -7,15 +7,22 @@
 #include <coil/foundation/image.hpp>
 #include <coil/render/color.hpp>
 #include <coil/render/draw_list.hpp>
+#include <coil/render/mesh.hpp>
+#include <coil/render/paint.hpp>
+#include <coil/render/painter.hpp>
+#include <coil/render/path.hpp>
 #include <coil/render/render_backend.hpp>
 #include <coil/render/render_backend_contract.hpp>
 #include <coil/render_software/software_render_backend.hpp>
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <format>
+#include <functional>
+#include <numbers>
 #include <string>
 #include <vector>
 
@@ -153,6 +160,113 @@ TEST(OpenGlParity, DisplayScale) {
                                .paint = kRed}});
     expectParity(30.0F, 20.0F, 1.5F,
                  {FillRect{.rect = rect(0.5F, 0.5F, 20.0F, 13.0F), .paint = kTeal}});
+}
+
+// SPEC-0054 AC-7: meshes and gradients match too.
+
+/// The commands `paint` records.
+std::vector<DrawCommand> painted(const std::function<void(coil::render::Painter&)>& paint) {
+    DrawList list;
+    {
+        coil::render::Painter painter{list};
+        paint(painter);
+    }
+    return {list.commands().begin(), list.commands().end()};
+}
+
+void pathScene(coil::render::Painter& painter) {
+    using coil::render::LineCap;
+    using coil::render::LineJoin;
+    using coil::render::Path;
+    using coil::render::StrokeStyle;
+    painter.fillRect(rect(0.0F, 0.0F, 64.0F, 48.0F), kWhite);
+    Path star;
+    for (int i = 0; i < 5; ++i) {
+        const float angle = (-std::numbers::pi_v<float> / 2.0F) +
+                            (static_cast<float>(i) * 4.0F * std::numbers::pi_v<float> / 5.0F);
+        const coil::Point point{.x = 20.3F + (16.0F * std::cos(angle)),
+                                .y = 21.7F + (16.0F * std::sin(angle))};
+        if (i == 0) {
+            star.moveTo(point);
+        } else {
+            star.lineTo(point);
+        }
+    }
+    painter.fillPath(star.close(), kTeal);
+    Path wave;
+    wave.moveTo({.x = 3.3F, .y = 40.2F})
+        .cubicTo({.x = 15.0F, .y = 25.0F}, {.x = 30.0F, .y = 55.0F}, {.x = 60.7F, .y = 33.1F});
+    painter.strokePath(wave,
+                       StrokeStyle{.width = 3.5F, .cap = LineCap::Round, .join = LineJoin::Round},
+                       kHalfBlue);
+    Path elbow;
+    elbow.moveTo({.x = 40.0F, .y = 5.0F})
+        .lineTo({.x = 58.0F, .y = 9.0F})
+        .lineTo({.x = 44.5F, .y = 20.0F});
+    painter.strokePath(
+        elbow, StrokeStyle{.width = 2.0F, .cap = LineCap::Square, .join = LineJoin::Miter}, kRed);
+    Path hairline;
+    hairline.moveTo({.x = 2.0F, .y = 2.0F}).lineTo({.x = 62.0F, .y = 46.0F});
+    StrokeStyle dashed{.width = 0.6F};
+    dashed.dashes = {4.0F, 2.0F};
+    painter.strokePath(hairline, dashed, kRed);
+}
+
+TEST(OpenGlParity, PathsAndStrokes) {
+    expectParity(64.0F, 48.0F, 1.0F, painted(pathScene));
+    expectParity(64.0F, 48.0F, 2.0F, painted(pathScene));
+}
+
+TEST(OpenGlParity, ClippedPaths) {
+    expectParity(64.0F, 48.0F, 1.0F, painted([](coil::render::Painter& painter) {
+                     painter.pushClip(rect(10.5F, 6.25F, 30.0F, 25.5F));
+                     pathScene(painter);
+                     painter.popClip();
+                 }));
+}
+
+void gradientScene(coil::render::Painter& painter) {
+    using coil::render::GradientStop;
+    const std::vector<GradientStop> stops{GradientStop{.offset = 0.0F, .color = kRed},
+                                          GradientStop{.offset = 0.4F, .color = kTeal},
+                                          GradientStop{.offset = 0.4F, .color = kHalfBlue},
+                                          GradientStop{.offset = 1.0F, .color = kWhite}};
+    painter.fillRect(rect(1.0F, 1.0F, 30.0F, 20.0F),
+                     coil::render::LinearGradient{.start = {.x = 3.0F, .y = 2.0F},
+                                                  .end = {.x = 28.0F, .y = 18.0F},
+                                                  .stops = stops});
+    painter.fillRoundedRect(rect(33.5F, 1.5F, 29.0F, 20.0F), CornerRadii::all(6.0F),
+                            coil::render::RadialGradient{.center = {.x = 48.0F, .y = 11.0F},
+                                                         .radius = 14.0F,
+                                                         .stops = stops});
+    painter.strokeBorder(rect(2.0F, 24.0F, 28.0F, 22.0F), CornerRadii::all(4.0F), 3.0F,
+                         coil::render::SweepGradient{.center = {.x = 16.0F, .y = 35.0F},
+                                                     .startAngle = 1.0F,
+                                                     .stops = stops});
+    coil::render::Path disc;
+    disc.addCircle({.x = 48.0F, .y = 35.0F}, 11.0F);
+    painter.fillPath(disc, coil::render::SweepGradient{.center = {.x = 48.0F, .y = 35.0F},
+                                                       .startAngle = 0.0F,
+                                                       .stops = stops});
+}
+
+TEST(OpenGlParity, Gradients) {
+    expectParity(64.0F, 48.0F, 1.0F, painted(gradientScene));
+    expectParity(64.0F, 48.0F, 2.0F, painted(gradientScene));
+}
+
+TEST(OpenGlParity, MeshEdgesThroughPixelCentres) {
+    const auto corner = [](float x, float y) {
+        return coil::render::MeshVertex{
+            .position = {.x = x, .y = y}, .coreOffset = {}, .fringeOffset = {}, .coverage = 1};
+    };
+    const coil::render::Mesh mesh{.vertices = {corner(0.5F, 0.5F), corner(4.5F, 0.5F),
+                                               corner(4.5F, 4.5F), corner(0.5F, 4.5F)},
+                                  .indices = {0, 1, 2, 0, 2, 3},
+                                  .halfWidth = 0};
+    expectParity(8.0F, 8.0F, 1.0F, painted([&mesh](coil::render::Painter& painter) {
+                     painter.fillMesh(mesh, kHalfBlue);
+                 }));
 }
 
 } // namespace

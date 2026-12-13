@@ -347,7 +347,8 @@ TEST(SoftwareRenderBackend, AC8_ClipsNestAndRestore) {
         {FillRect{.rect = rect(0.0F, 0.0F, 8.0F, 8.0F), .paint = gradient.value_or(Paint{kRed})},
          FillRect{.rect = rect(7.0F, 7.0F, 1.0F, 1.0F), .paint = kRed}});
     EXPECT_EQ(redPixels(gradientFill), (Pairs{{7, 7}}));
-    EXPECT_EQ(at(gradientFill, 0, 0), kClear);
+    // Gradients are drawn since SPEC-0054 (they drew nothing under SPEC-0021 rule 6).
+    EXPECT_NE(at(gradientFill, 0, 0), kClear);
 }
 
 // SPEC-0025: capture from the software backend (SC<n>).

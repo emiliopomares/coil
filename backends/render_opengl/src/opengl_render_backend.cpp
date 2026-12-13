@@ -85,6 +85,8 @@ public:
         gl.getIntegerv(gl::kGlDrawFramebufferBinding, &m_drawFramebuffer);
         gl.getIntegerv(gl::kGlReadFramebufferBinding, &m_readFramebuffer);
         gl.getIntegerv(gl::kGlActiveTexture, &m_activeTexture);
+        gl.activeTexture(gl::kGlTexture1);
+        gl.getIntegerv(gl::kGlTextureBinding2d, &m_texture1);
         gl.activeTexture(gl::kGlTexture0);
         gl.getIntegerv(gl::kGlTextureBinding2d, &m_texture);
         gl.getIntegerv(gl::kGlViewport, m_viewport.data());
@@ -114,6 +116,8 @@ public:
         gl.bindBuffer(gl::kGlArrayBuffer, static_cast<GLuint>(m_arrayBuffer));
         gl.bindFramebuffer(gl::kGlDrawFramebuffer, static_cast<GLuint>(m_drawFramebuffer));
         gl.bindFramebuffer(gl::kGlReadFramebuffer, static_cast<GLuint>(m_readFramebuffer));
+        gl.activeTexture(gl::kGlTexture1);
+        gl.bindTexture(gl::kGlTexture2d, static_cast<GLuint>(m_texture1));
         gl.activeTexture(gl::kGlTexture0);
         gl.bindTexture(gl::kGlTexture2d, static_cast<GLuint>(m_texture));
         gl.activeTexture(static_cast<GLenum>(m_activeTexture));
@@ -148,6 +152,7 @@ private:
     GLint m_readFramebuffer = 0;
     GLint m_activeTexture = 0;
     GLint m_texture = 0;
+    GLint m_texture1 = 0;
     std::array<GLint, 4> m_viewport{};
     GLint m_blendSrcRgb = 0;
     GLint m_blendDstRgb = 0;
@@ -230,6 +235,10 @@ struct OpenGlRenderBackend::Impl {
         gl.deleteBuffers(1, &cornerBuffer);
         gl.deleteVertexArrays(1, &vertexArray);
         gl.deleteProgram(program);
+        gl.deleteTextures(1, &paintTexture);
+        gl.deleteBuffers(1, &meshBuffer);
+        gl.deleteVertexArrays(1, &meshVertexArray);
+        gl.deleteProgram(meshProgram);
     }
 
     /// Builds the shape program and its vertex array (ADR-0020 decision 7).
@@ -245,7 +254,8 @@ struct OpenGlRenderBackend::Impl {
         }
         const StateGuard guard{gl};
         const Expected<GLuint> linked =
-            gl::linkProgram(gl, detail::kShapeVertexShader, detail::kShapeFragmentShader);
+            gl::linkProgram(gl, detail::kShapeVertexShader,
+                            detail::withPaintFunctions(detail::kShapeFragmentShader));
         if (!linked) {
             return std::unexpected{linked.error()};
         }
@@ -253,6 +263,26 @@ struct OpenGlRenderBackend::Impl {
         targetSizeLocation = gl.getUniformLocation(program, "targetSize");
         atlasLocation = gl.getUniformLocation(program, "atlas");
         surfaceLocation = gl.getUniformLocation(program, "surface");
+        paintsLocation = gl.getUniformLocation(program, "paints");
+        scaleLocation = gl.getUniformLocation(program, "scale");
+        const Expected<GLuint> mesh = gl::linkProgram(
+            gl, detail::kMeshVertexShader, detail::withPaintFunctions(detail::kMeshFragmentShader));
+        if (!mesh) {
+            return std::unexpected{mesh.error()};
+        }
+        meshProgram = *mesh;
+        meshTargetSizeLocation = gl.getUniformLocation(meshProgram, "targetSize");
+        meshPaintsLocation = gl.getUniformLocation(meshProgram, "paints");
+        meshScaleLocation = gl.getUniformLocation(meshProgram, "scale");
+
+        // Gradients, one row each, read texel by texel (SPEC-0054 rule 7).
+        gl.genTextures(1, &paintTexture);
+        gl.activeTexture(gl::kGlTexture1);
+        gl.bindTexture(gl::kGlTexture2d, paintTexture);
+        gl.texParameteri(gl::kGlTexture2d, gl::kGlTextureMinFilter, gl::kGlNearest);
+        gl.texParameteri(gl::kGlTexture2d, gl::kGlTextureMagFilter, gl::kGlNearest);
+        gl.texParameteri(gl::kGlTexture2d, gl::kGlTextureWrapS, gl::kGlClampToEdge);
+        gl.texParameteri(gl::kGlTexture2d, gl::kGlTextureWrapT, gl::kGlClampToEdge);
 
         // The glyph atlas: one channel, texel for pixel, never filtered (SPEC-0033 rule 5).
         gl.genTextures(1, &atlasTexture);
@@ -288,6 +318,20 @@ struct OpenGlRenderBackend::Impl {
                                    static_cast<GLsizei>(sizeof(detail::ShapeInstance)),
                                    std::bit_cast<const void*>(offset));
             gl.vertexAttribDivisor(location, 1);
+        }
+
+        // Mesh corners: three vec4 per corner, no instancing.
+        gl.genVertexArrays(1, &meshVertexArray);
+        gl.bindVertexArray(meshVertexArray);
+        gl.genBuffers(1, &meshBuffer);
+        gl.bindBuffer(gl::kGlArrayBuffer, meshBuffer);
+        constexpr GLuint kCornerVec4s = sizeof(detail::MeshCorner) / (4 * sizeof(float));
+        for (GLuint field = 0; field < kCornerVec4s; ++field) {
+            gl.enableVertexAttribArray(field);
+            const std::uintptr_t offset = std::uintptr_t{field} * 4 * sizeof(float);
+            gl.vertexAttribPointer(field, 4, gl::kGlFloat, 0,
+                                   static_cast<GLsizei>(sizeof(detail::MeshCorner)),
+                                   std::bit_cast<const void*>(offset));
         }
         gl.bindVertexArray(0);
         return checkGl(gl, "renderer setup");
@@ -436,12 +480,12 @@ struct OpenGlRenderBackend::Impl {
 
     /// The frame's instances, placing its glyphs; a full atlas is cleared and the frame built once
     /// more. Unavailable if the frame's glyphs alone do not fit.
-    [[nodiscard]] Expected<std::vector<detail::ShapeInstance>>
-    build(const Target& target, const render::DrawList& frame) {
+    [[nodiscard]] Expected<detail::ShapeFrame> build(const Target& target,
+                                                     const render::DrawList& frame) {
         const detail::GlyphSource source{.rasterizer = glyphs, .atlas = &atlas};
         const detail::SurfaceTextures textures = surfaceTextures();
         for (int attempt = 0; attempt < 2; ++attempt) {
-            Expected<std::optional<std::vector<detail::ShapeInstance>>> built = detail::buildShapes(
+            Expected<std::optional<detail::ShapeFrame>> built = detail::buildFrame(
                 frame, target.desc.scale, target.size.width, target.size.height, source, textures);
             if (!built) {
                 return std::unexpected{built.error()};
@@ -453,6 +497,19 @@ struct OpenGlRenderBackend::Impl {
         }
         return makeUnexpected(ErrorCode::Unavailable,
                               "the frame's glyphs do not fit in the glyph atlas");
+    }
+
+    /// The frame's gradient table into the paint texture, on texture unit 1.
+    void uploadPaints(const detail::ShapeFrame& frame) const {
+        if (frame.paintRows == 0) {
+            return;
+        }
+        gl.activeTexture(gl::kGlTexture1);
+        gl.bindTexture(gl::kGlTexture2d, paintTexture);
+        gl.texImage2D(gl::kGlTexture2d, 0, static_cast<GLint>(gl::kGlRgba32f),
+                      static_cast<GLsizei>(frame.paintWidth), static_cast<GLsizei>(frame.paintRows),
+                      0, gl::kGlRgba, gl::kGlFloat, frame.paints.data());
+        gl.activeTexture(gl::kGlTexture0);
     }
 
     /// Copies newly packed glyph coverage into the atlas texture.
@@ -472,11 +529,11 @@ struct OpenGlRenderBackend::Impl {
         if (target.size.isEmpty()) {
             return {};
         }
-        Expected<std::vector<detail::ShapeInstance>> built = build(target, frame);
+        Expected<detail::ShapeFrame> built = build(target, frame);
         if (!built) {
             return std::unexpected{built.error()};
         }
-        const std::vector<detail::ShapeInstance>& shapes = *built;
+        const std::vector<detail::ShapeInstance>& shapes = built->instances;
         const StateGuard guard{gl};
         uploadGlyphs();
         gl.bindFramebuffer(gl::kGlFramebuffer, target.drawFramebuffer());
@@ -494,12 +551,28 @@ struct OpenGlRenderBackend::Impl {
             gl.blendEquationSeparate(gl::kGlFuncAdd, gl::kGlFuncAdd);
             gl.blendFuncSeparate(gl::kGlOne, gl::kGlOneMinusSrcAlpha, gl::kGlOne,
                                  gl::kGlOneMinusSrcAlpha);
+            uploadPaints(*built);
+            const auto width = static_cast<float>(target.size.width);
+            const auto height = static_cast<float>(target.size.height);
+            if (!built->corners.empty()) {
+                gl.useProgram(meshProgram);
+                gl.uniform2f(meshTargetSizeLocation, width, height);
+                gl.uniform1i(meshPaintsLocation, 1);
+                gl.uniform1f(meshScaleLocation, target.desc.scale);
+                gl.bindVertexArray(meshVertexArray);
+                gl.bindBuffer(gl::kGlArrayBuffer, meshBuffer);
+                gl.bufferData(
+                    gl::kGlArrayBuffer,
+                    static_cast<gl::GLsizeiptr>(built->corners.size() * sizeof(detail::MeshCorner)),
+                    built->corners.data(), gl::kGlStreamDraw);
+            }
             gl.useProgram(program);
-            gl.uniform2f(targetSizeLocation, static_cast<float>(target.size.width),
-                         static_cast<float>(target.size.height));
+            gl.uniform2f(targetSizeLocation, width, height);
             // Both samplers read texture unit 0: the atlas, or a surface while one is drawn.
             gl.uniform1i(atlasLocation, 0);
             gl.uniform1i(surfaceLocation, 0);
+            gl.uniform1i(paintsLocation, 1);
+            gl.uniform1f(scaleLocation, target.desc.scale);
             gl.bindVertexArray(vertexArray);
             gl.bindBuffer(gl::kGlArrayBuffer, instanceBuffer);
             gl.bufferData(
@@ -512,17 +585,34 @@ struct OpenGlRenderBackend::Impl {
     }
 
     /// Draws `shapes` (already in the instance buffer) in order: runs of shapes in one call each,
-    /// and each surface in its own call with its texture bound in place of the atlas.
+    /// each surface in its own call with its texture bound in place of the atlas, and each run of
+    /// meshes in one call of the mesh program.
     void drawInstances(const std::vector<detail::ShapeInstance>& shapes) const {
-        const auto isSurface = [](const detail::ShapeInstance& shape) {
-            return shape.params.at(0) == static_cast<float>(detail::ShapeKind::Surface);
-        };
+        const auto kindOf = [&shapes](std::size_t index) { return shapes.at(index).params.at(0); };
+        constexpr auto kSurface = static_cast<float>(detail::ShapeKind::Surface);
+        constexpr auto kMesh = static_cast<float>(detail::ShapeKind::Mesh);
         std::size_t first = 0;
         while (first < shapes.size()) {
-            const bool surface = isSurface(shapes.at(first));
+            if (kindOf(first) == kMesh) {
+                const auto firstCorner = static_cast<GLint>(shapes.at(first).params.at(1));
+                GLsizei corners = 0;
+                std::size_t end = first;
+                for (; end < shapes.size() && kindOf(end) == kMesh; ++end) {
+                    corners += static_cast<GLsizei>(shapes.at(end).params.at(2));
+                }
+                gl.useProgram(meshProgram);
+                gl.bindVertexArray(meshVertexArray);
+                gl.drawArraysInstanced(gl::kGlTriangles, firstCorner, corners, 1);
+                gl.useProgram(program);
+                gl.bindVertexArray(vertexArray);
+                gl.bindBuffer(gl::kGlArrayBuffer, instanceBuffer);
+                first = end;
+                continue;
+            }
+            const bool surface = kindOf(first) == kSurface;
             std::size_t end = first + 1;
             if (!surface) {
-                while (end < shapes.size() && !isSurface(shapes.at(end))) {
+                while (end < shapes.size() && kindOf(end) != kSurface && kindOf(end) != kMesh) {
                     ++end;
                 }
             }
@@ -596,6 +686,15 @@ struct OpenGlRenderBackend::Impl {
     GLint targetSizeLocation = -1;
     GLint atlasLocation = -1;
     GLint surfaceLocation = -1;
+    GLint paintsLocation = -1;
+    GLint scaleLocation = -1;
+    GLuint meshProgram = 0;
+    GLint meshTargetSizeLocation = -1;
+    GLint meshPaintsLocation = -1;
+    GLint meshScaleLocation = -1;
+    GLuint meshVertexArray = 0;
+    GLuint meshBuffer = 0;
+    GLuint paintTexture = 0;
     detail::GlyphAtlas atlas{kAtlasSize};
     GLuint atlasTexture = 0;
     GLuint vertexArray = 0;

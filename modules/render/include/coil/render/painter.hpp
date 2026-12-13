@@ -3,7 +3,9 @@
 #include <coil/foundation/geometry.hpp>
 #include <coil/render/color.hpp>
 #include <coil/render/draw_list.hpp>
+#include <coil/render/mesh.hpp>
 #include <coil/render/paint.hpp>
+#include <coil/render/path.hpp>
 #include <coil/render/surface.hpp>
 #include <coil/render/text.hpp>
 
@@ -42,6 +44,16 @@ public:
     void drawGlyphRun(Point origin, const ShapedRun& run, Color color);
     /// Records a DrawSurface. Skipped like fillRect.
     void drawSurface(Rect rect, SurfaceId surface);
+
+    /// Fills `path` under `rule` (SPEC-0054). Skipped if the path is empty or not finite, or
+    /// covers nothing.
+    void fillPath(const Path& path, const Paint& paint, FillRule rule = FillRule::NonZero);
+    /// Strokes `path` with `style`. Skipped like fillPath, or if the width is not finite or <= 0.
+    void strokePath(const Path& path, const StrokeStyle& style, const Paint& paint);
+    /// Records `mesh` as given. Skipped if it has no triangles, an index count that is not a
+    /// multiple of 3, an index out of range, or a value that is not finite (or a negative half
+    /// width).
+    void fillMesh(Mesh mesh, const Paint& paint);
 
     /// Number of clips currently open.
     [[nodiscard]] std::size_t clipDepth() const noexcept { return m_clipDepth; }

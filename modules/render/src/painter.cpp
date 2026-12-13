@@ -1,13 +1,18 @@
 #include <coil/foundation/geometry.hpp>
 #include <coil/render/color.hpp>
 #include <coil/render/draw_list.hpp>
+#include <coil/render/mesh.hpp>
 #include <coil/render/paint.hpp>
 #include <coil/render/painter.hpp>
+#include <coil/render/path.hpp>
 #include <coil/render/surface.hpp>
+#include <coil/render/tessellate.hpp>
 #include <coil/render/text.hpp>
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <utility>
 
 namespace coil::render {
 
@@ -39,6 +44,23 @@ CornerRadii normalize(CornerRadii radii, Rect rect) {
                        .topRight = normalizeRadius(radii.topRight, limit),
                        .bottomRight = normalizeRadius(radii.bottomRight, limit),
                        .bottomLeft = normalizeRadius(radii.bottomLeft, limit)};
+}
+
+bool isFinite(Point point) {
+    return std::isfinite(point.x) && std::isfinite(point.y);
+}
+
+/// Triangles to draw, every index in range and every value finite (rule 8).
+bool isDrawable(const Mesh& mesh) {
+    const auto count = mesh.vertices.size();
+    return !mesh.indices.empty() && mesh.indices.size() % 3 == 0 && std::isfinite(mesh.halfWidth) &&
+           mesh.halfWidth >= 0.0F &&
+           std::ranges::all_of(mesh.indices,
+                               [count](std::uint32_t index) { return index < count; }) &&
+           std::ranges::all_of(mesh.vertices, [](const MeshVertex& vertex) {
+               return isFinite(vertex.position) && isFinite(vertex.coreOffset) &&
+                      isFinite(vertex.fringeOffset) && std::isfinite(vertex.coverage);
+           });
 }
 
 } // namespace
@@ -99,6 +121,24 @@ void Painter::drawSurface(Rect rect, SurfaceId surface) {
         return;
     }
     m_target->append(DrawSurface{.rect = rect, .surface = surface});
+}
+
+void Painter::fillPath(const Path& path, const Paint& paint, FillRule rule) {
+    if (!path.empty() && path.isFinite()) {
+        fillMesh(tessellateFill(path, rule), paint);
+    }
+}
+
+void Painter::strokePath(const Path& path, const StrokeStyle& style, const Paint& paint) {
+    if (!path.empty() && path.isFinite() && std::isfinite(style.width) && style.width > 0.0F) {
+        fillMesh(tessellateStroke(path, style), paint);
+    }
+}
+
+void Painter::fillMesh(Mesh mesh, const Paint& paint) {
+    if (isDrawable(mesh)) {
+        m_target->append(FillMesh{.mesh = std::move(mesh), .paint = paint});
+    }
 }
 
 } // namespace coil::render

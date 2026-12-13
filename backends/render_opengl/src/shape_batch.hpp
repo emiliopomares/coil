@@ -39,6 +39,9 @@ enum class ShapeKind : std::uint8_t {
     /// A GPU surface over `box` (area coverage): `inner.zw` is its size in texels, `params.y` its
     /// GL texture.
     Surface = 4,
+    /// Mesh triangles drawn by the mesh shader: `params.y` is the first corner in
+    /// ShapeFrame::corners, `params.z` the number of corners (SPEC-0054).
+    Mesh = 5,
 };
 
 /// One instance of the shape shader: a quad of whole pixels and what to cover within it. Laid out
@@ -51,13 +54,42 @@ struct ShapeInstance {
     std::array<float, 4> innerRadii{}; ///< Border only: the inner box's radii.
     std::array<float, 4> color{};      ///< Premultiplied RGBA, components in [0, 1].
     std::array<float, 4> clip{};       ///< The clip box in force.
-    std::array<float, 4> params{};     ///< x: ShapeKind.
+    /// x: ShapeKind; z: 0 for the solid `color`, else 1 + the paint's row in ShapeFrame::paints
+    /// (Rect, RoundedRect and Border).
+    std::array<float, 4> params{};
 
     friend bool operator==(const ShapeInstance&, const ShapeInstance&) = default;
 };
 
 static_assert(sizeof(ShapeInstance) == std::size_t{8} * 4 * sizeof(float),
               "eight tightly packed vec4");
+
+/// One corner of a mesh triangle, in pixels, laid out as three vec4 attributes (SPEC-0054).
+struct MeshCorner {
+    std::array<float, 4>
+        point{}; ///< x, y (snapped to 1/256 pixel), coverage, paint row (0: solid).
+    std::array<float, 4> color{}; ///< Premultiplied solid colour.
+    std::array<float, 4> clip{};  ///< The clip box in force.
+
+    friend bool operator==(const MeshCorner&, const MeshCorner&) = default;
+};
+
+static_assert(sizeof(MeshCorner) == std::size_t{3} * 4 * sizeof(float), "three packed vec4");
+
+/// Texels per gradient row: a two-texel header, then two texels per stop.
+[[nodiscard]] constexpr std::size_t paintTexels(std::size_t stops) noexcept {
+    return 2 + (2 * stops);
+}
+
+/// What a frame draws: instances in order, the corners of its meshes, and its gradients as rows of
+/// RGBA float texels, `paintWidth` texels each (the shaders' layout, shaders.hpp).
+struct ShapeFrame {
+    std::vector<ShapeInstance> instances;
+    std::vector<MeshCorner> corners;
+    std::vector<std::array<float, 4>> paints;
+    std::uint32_t paintWidth = 0;
+    std::uint32_t paintRows = 0;
+};
 
 /// Where glyph runs get their bitmaps; both null for a renderer without text.
 struct GlyphSource {
@@ -74,9 +106,16 @@ struct SurfaceTexture {
 /// The renderer's surfaces, by SurfaceId value.
 using SurfaceTextures = std::unordered_map<std::uint64_t, SurfaceTexture>;
 
+/// Everything `frame` draws (buildShapes' rules, plus SPEC-0054): a FillMesh becomes one Mesh
+/// instance and three corners per triangle, culled when it lies outside the target or its clip;
+/// gradient paints get a row each; a gradient without stops draws nothing.
+[[nodiscard]] Expected<std::optional<ShapeFrame>>
+buildFrame(const render::DrawList& frame, float scale, std::uint32_t width, std::uint32_t height,
+           GlyphSource glyphs = {}, const SurfaceTextures& surfaces = {});
+
 /// The instances for `frame`, in drawing order, on a target of `width` x `height` pixels at
-/// `scale` pixels per DIP. Like render_software: shapes with a non-finite or empty box, and
-/// gradient paints, draw nothing; clips nest and an unmatched PopClip is ignored; anything outside
+/// `scale` pixels per DIP. Like render_software: shapes with a non-finite or empty box draw
+/// nothing; clips nest and an unmatched PopClip is ignored; anything outside
 /// the target or its clip gets no instance. Glyphs are placed as SPEC-0033 rules 3-5 say: at pixel
 /// size run.size x scale, pen rounded to whole pixels. nullopt when the atlas is full (clear it and
 /// build again). DrawSurface becomes one Surface instance (none for an empty surface). Fails with
