@@ -418,7 +418,10 @@ TEST(ViewportDemo, FirstFrameShowsTheSceneInASurfaceTheViewportsSize) {
 
 TEST(ViewportDemo, FirstFrameShowsTheOutlinerAndTheCameraStatus) {
     const std::unique_ptr<AppRun> run = runToFirstFrame();
+    EXPECT_TRUE(run->seen.shows("Outliner"));
     EXPECT_TRUE(run->seen.shows("Scene"));
+    EXPECT_TRUE(run->seen.shows("Lights")) << "the scene starts unfolded";
+    EXPECT_FALSE(run->seen.shows("Sun")) << "its groups start folded";
     EXPECT_TRUE(run->seen.shows("Reset view"));
     EXPECT_TRUE(run->seen.shows(viewport_demo::cameraText(viewport_demo::homeCamera())));
 }
@@ -552,6 +555,62 @@ TEST(ViewportDemo, TheSurfaceIsDestroyedWhenTheAppEnds) {
 /// A primary click at `at`.
 void click(FakeWindowSystem& windows, WindowId window, Point at) {
     drag(windows, window, PointerButton::Primary, at, at);
+}
+
+/// Where the outliner's fold arrow for a row is: half an indent left of where the label starts.
+Point arrowOf(const Seen& seen, const std::string& label) {
+    const Point text = seen.at(label);
+    return {.x = text.x - 2.0F - 8.0F, .y = text.y};
+}
+
+/// In the outliner, one step per frame: unfolds Lights, selects Sun, activates it with Enter, then
+/// waits a frame.
+void unfoldSelectAndActivate(int& step, FakeWindowSystem& windows, WindowId window,
+                             const Seen& seen) {
+    if (step == 0 && seen.shows("Lights")) {
+        click(windows, window, arrowOf(seen, "Lights"));
+        step = 1;
+    } else if (step == 1 && seen.shows("Sun")) {
+        click(windows, window, seen.at("Sun"));
+        step = 2;
+    } else if (step == 2) {
+        inject(windows, KeyPressed{.window = window, .key = Key::Enter});
+        step = 3;
+    } else if (step == 3) {
+        step = 4; // A frame after Enter.
+    }
+}
+
+TEST(ViewportDemo, TheOutlinerUnfoldsSelectsAndActivatesSceneObjects) {
+    int step = 0;
+    const AppRun run{
+        [&step](int /*wait*/, FakeWindowSystem& windows, WindowId window, const Seen& seen) {
+            unfoldSelectAndActivate(step, windows, window, seen);
+        },
+        [&step](const Seen& /*seen*/) { return step == 4; }, AppRun::Pace::OncePerFrame};
+    EXPECT_EQ(run.result, 0);
+    EXPECT_TRUE(run.seen.shows("Fill light")) << "Lights stays unfolded";
+    EXPECT_EQ(missing(run.echoed, {"outliner: unfolded Lights", "outliner: selected Sun (light)",
+                                   "outliner: activated Sun (light)"}),
+              std::vector<std::string>{});
+}
+
+TEST(ViewportDemo, ActivatingTheMainCameraInTheOutlinerResetsTheView) {
+    const AppRun run{[](int wait, FakeWindowSystem& windows, WindowId window, const Seen& seen) {
+                         if (wait == 1) {
+                             const Point from = seen.viewCentre();
+                             drag(windows, window, PointerButton::Secondary, from,
+                                  Point{.x = from.x + 70.0F, .y = from.y - 30.0F});
+                         } else if (wait == 3) {
+                             click(windows, window, seen.at("Main camera"));
+                             inject(windows, KeyPressed{.window = window, .key = Key::Enter});
+                         }
+                     },
+                     [](const Seen& seen) { return seen.draws.size() >= 3; }};
+    EXPECT_EQ(run.result, 0);
+    ASSERT_EQ(run.seen.draws.size(), 3U);
+    EXPECT_NE(run.seen.draws.at(1).target, Vec3{});  // The pan moved the target...
+    EXPECT_EQ(run.seen.draws.back().target, Vec3{}); // ...and the camera brought it back.
 }
 
 /// A secondary press and release at `at`: a context-menu request.

@@ -1,5 +1,5 @@
 coil_add_module(widgets
-    SOURCES src/alert_dialog.cpp src/button.cpp src/context_menu.cpp src/dropdown.cpp src/label.cpp src/splitter.cpp src/viewport.cpp
+    SOURCES src/alert_dialog.cpp src/button.cpp src/context_menu.cpp src/dropdown.cpp src/label.cpp src/splitter.cpp src/tree_view.cpp src/viewport.cpp
     DEPENDS coil::core coil::layout coil::platform coil::render)
 
 add_subdirectory(tests)

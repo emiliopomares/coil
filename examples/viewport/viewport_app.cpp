@@ -10,6 +10,7 @@
 #include "node_graph.hpp"
 #include "node_palette.hpp"
 #include "orbit_camera.hpp"
+#include "scene_outline.hpp"
 
 #include <coil/core/routing.hpp>
 #include <coil/core/ui_context.hpp>
@@ -38,6 +39,7 @@
 #include <coil/widgets/context_menu.hpp>
 #include <coil/widgets/label.hpp>
 #include <coil/widgets/splitter.hpp>
+#include <coil/widgets/tree_view.hpp>
 #include <coil/widgets/viewport.hpp>
 
 #include <algorithm>
@@ -77,6 +79,9 @@ constexpr Color kDimText = Color::fromHex(0x9A9AA6FFU);
 constexpr Color kViewportFill = Color::fromHex(0x101014FFU);
 constexpr float kMargin = 12.0F;
 constexpr float kLine = 22.0F;
+constexpr Color kRowText = Color::fromHex(0xD0D0D8FFU);
+/// Where the outliner's tree starts: below its heading and the "Reset view" button.
+constexpr float kTreeTop = kMargin + kLine + 44.0F;
 
 void writeToStderr(std::string_view text) noexcept {
     // A failed write to stderr cannot be reported anywhere, so its result is deliberately unused.
@@ -406,34 +411,22 @@ struct Editor {
     coil::widgets::Viewport* viewport = nullptr;
     coil::widgets::Label* status = nullptr;
     coil::widgets::Button* reset = nullptr;
+    coil::widgets::TreeView* outliner = nullptr;
 };
 
-/// The outliner: a heading, the scene's items and the "Reset view" button.
-Expected<std::unique_ptr<Panel>> buildOutliner(coil::core::UiContext& context,
-                                               const coil::render::TextShaper& shaper,
-                                               coil::render::FontId font, Editor& editor) {
+/// The outliner: a heading, the "Reset view" button, then the scene's objects as a tree that fills
+/// the rest. The button comes first in the tree of widgets, so Tab reaches it first.
+Expected<std::unique_ptr<Panel>>
+buildOutliner(coil::core::UiContext& context, const coil::render::TextShaper& shaper,
+              coil::render::FontId font, const std::vector<SceneObject>& scene, Editor& editor) {
     const coil::widgets::TextStyle heading{.font = font, .size = kFontSize, .color = kText};
-    const coil::widgets::TextStyle item{.font = font, .size = kFontSize, .color = kDimText};
     auto panel = std::make_unique<Panel>(context, kPanel);
-
-    struct Line {
-        const coil::widgets::TextStyle* style;
-        std::string_view text;
-    };
-
-    const std::array lines{Line{.style = &heading, .text = "Scene"},
-                           Line{.style = &item, .text = "  World grid"},
-                           Line{.style = &item, .text = "  Camera"}};
-    float top = kMargin;
-    for (const Line& line : lines) {
-        Expected<std::unique_ptr<coil::widgets::Label>> label =
-            placedLabel(context, shaper, *line.style, std::string{line.text}, top);
-        if (!label) {
-            return std::unexpected{label.error()};
-        }
-        panel->addChild(std::move(*label));
-        top += kLine;
+    Expected<std::unique_ptr<coil::widgets::Label>> title =
+        placedLabel(context, shaper, heading, "Outliner", kMargin);
+    if (!title) {
+        return std::unexpected{title.error()};
     }
+    panel->addChild(std::move(*title));
     Expected<std::unique_ptr<coil::widgets::Button>> reset = coil::widgets::Button::create(
         context, shaper, coil::widgets::ButtonStyle{.text = heading}, "Reset view");
     if (!reset) {
@@ -441,12 +434,25 @@ Expected<std::unique_ptr<Panel>> buildOutliner(coil::core::UiContext& context,
     }
     if (Expected<void> placed = (*reset)->setModifiers(
             coil::layout::ModifierChain{}
-                .then(coil::layout::padding(Insets{.left = kMargin, .top = top + kMargin}))
+                .then(coil::layout::padding(Insets{.left = kMargin, .top = kMargin + kLine}))
                 .then(coil::layout::align(coil::layout::Alignment::topStart())));
         !placed) {
         return std::unexpected{placed.error()};
     }
     editor.reset = &panel->addChild(std::move(*reset));
+    std::unique_ptr<coil::widgets::TreeView> tree = coil::widgets::TreeView::create(
+        context, shaper,
+        coil::widgets::TreeViewStyle{.text = {.font = font, .size = kFontSize, .color = kRowText}});
+    if (Expected<void> filled = tree->setItems(outlineOf(scene)); !filled) {
+        return std::unexpected{filled.error()};
+    }
+    tree->setExpanded(scene.front().id, true);
+    if (Expected<void> placed = tree->setModifiers(coil::layout::ModifierChain{}.then(
+            coil::layout::padding(Insets{.left = 4.0F, .top = kTreeTop, .right = 4.0F})));
+        !placed) {
+        return std::unexpected{placed.error()};
+    }
+    editor.outliner = &panel->addChild(std::move(tree));
     return panel;
 }
 
@@ -498,12 +504,41 @@ buildNodeEditor(coil::core::UiContext& context, const coil::render::TextShaper& 
     return split;
 }
 
+/// Reports what the user does in the outliner to `log`, one line each: "outliner: selected Sun
+/// (light)", "outliner: selection cleared", "outliner: unfolded Lights", "outliner: folded Lights",
+/// "outliner: activated Crate (mesh)". Activating a camera also calls `viewFromCamera`.
+void connectOutliner(coil::widgets::TreeView& tree, const std::vector<SceneObject>& scene,
+                     EventLog& log, std::function<void()> viewFromCamera) {
+    tree.setOnSelect([&scene, &log](std::optional<coil::widgets::TreeItemId> id) {
+        const SceneObject* object = id ? findObject(scene, *id) : nullptr;
+        log.add(object != nullptr ? std::format("outliner: selected {}", describe(*object))
+                                  : std::string{"outliner: selection cleared"});
+    });
+    tree.setOnExpand([&scene, &log](coil::widgets::TreeItemId id, bool expanded) {
+        if (const SceneObject* object = findObject(scene, id)) {
+            log.add(std::format("outliner: {} {}", expanded ? "unfolded" : "folded", object->name));
+        }
+    });
+    tree.setOnActivate(
+        [&scene, &log, viewFromCamera = std::move(viewFromCamera)](coil::widgets::TreeItemId id) {
+            const SceneObject* object = findObject(scene, id);
+            if (object == nullptr) {
+                return;
+            }
+            log.add(std::format("outliner: activated {}", describe(*object)));
+            if (object->kind == SceneKind::Camera) {
+                viewFromCamera();
+            }
+        });
+}
+
 /// Outliner | (main tab stack / status bar), split by two draggable dividers: the top of the
 /// window.
 Expected<std::unique_ptr<coil::core::Widget>>
 buildEditor(coil::core::UiContext& context, const coil::render::TextShaper& shaper,
-            coil::render::FontId font, Editor& editor, std::unique_ptr<coil::core::Widget> main) {
-    Expected<std::unique_ptr<Panel>> outliner = buildOutliner(context, shaper, font, editor);
+            coil::render::FontId font, const std::vector<SceneObject>& scene, Editor& editor,
+            std::unique_ptr<coil::core::Widget> main) {
+    Expected<std::unique_ptr<Panel>> outliner = buildOutliner(context, shaper, font, scene, editor);
     if (!outliner) {
         return std::unexpected{outliner.error()};
     }
@@ -1180,6 +1215,7 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
     coil::docking::DockSpace::Docked mainDock = (*space)->addStack(main.id);
     coil::docking::DockSpace::Docked bottomDock = (*space)->addStack(main.id);
 
+    const std::vector<SceneObject> scene = demoScene();
     Editor editor;
     std::unique_ptr<coil::widgets::Viewport> viewport = coil::widgets::Viewport::create(context);
     viewport->setBackground(kViewportFill);
@@ -1260,7 +1296,7 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
     }
 
     Expected<std::unique_ptr<coil::core::Widget>> top =
-        buildEditor(context, shaper, font, editor, std::move(mainDock.view));
+        buildEditor(context, shaper, font, scene, editor, std::move(mainDock.view));
     if (!top) {
         return std::unexpected{top.error()};
     }
@@ -1325,6 +1361,10 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
     });
     editor.reset->setOnClick([&controller, &cameraMoved, &log] {
         log.add("Reset view clicked");
+        controller.reset();
+        cameraMoved();
+    });
+    connectOutliner(*editor.outliner, scene, log, [&controller, &cameraMoved] {
         controller.reset();
         cameraMoved();
     });

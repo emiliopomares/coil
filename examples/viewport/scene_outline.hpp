@@ -1,0 +1,46 @@
+#pragma once
+
+#include <coil/render/color.hpp>
+#include <coil/widgets/tree_view.hpp>
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace viewport_demo {
+
+/// What a scene object is: groups hold others; the rest are things in the scene.
+enum class SceneKind : std::uint8_t { Group, Grid, Camera, Light, Mesh, Audio };
+
+/// "group", "grid", "camera", "light", "mesh", "audio".
+[[nodiscard]] std::string_view nameOf(SceneKind kind) noexcept;
+
+/// The colour that marks `kind` in the outliner; none for groups.
+[[nodiscard]] std::optional<coil::render::Color> colorOf(SceneKind kind) noexcept;
+
+/// An object of the demo scene and the objects under it.
+struct SceneObject {
+    coil::widgets::TreeItemId id;
+    std::string name;
+    SceneKind kind = SceneKind::Group;
+    std::vector<SceneObject> children;
+};
+
+/// The demo scene: one "Scene" root with the world grid, the main camera, lights, an environment,
+/// props and audio, some of them nested a few levels deep. Ids are fixed and unique.
+[[nodiscard]] std::vector<SceneObject> demoScene();
+
+/// The outliner's items for `objects`: their names, with their kind's colour as the swatch.
+[[nodiscard]] std::vector<coil::widgets::TreeItem>
+outlineOf(const std::vector<SceneObject>& objects);
+
+/// The object with `id` among `objects` and their descendants, or nullptr.
+[[nodiscard]] const SceneObject* findObject(const std::vector<SceneObject>& objects,
+                                            coil::widgets::TreeItemId id);
+
+/// "Sun (light)": the object's name and kind, for the console.
+[[nodiscard]] std::string describe(const SceneObject& object);
+
+} // namespace viewport_demo

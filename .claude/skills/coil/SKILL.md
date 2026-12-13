@@ -11,6 +11,7 @@ The reference implementations are in `examples/viewport/` (and, for paths, gradi
 |---|---|
 | Node editor canvas (nodes, ports, wires, ghost preview) | `node_canvas.hpp/.cpp`, `node_graph.hpp/.cpp` |
 | Node palette (drag a node type into the canvas) | `node_palette.hpp/.cpp` |
+| Scene outliner (a `coil::widgets::TreeView` of the scene, kind swatches) | `scene_outline.hpp/.cpp`, `connectOutliner` in `viewport_app.cpp` |
 | Content cards, icons, drag ghost and drop highlight | `content_browser.hpp/.cpp`, `content_icons.hpp/.cpp` |
 | Icon source art (PNG, RGBA) | `examples/viewport/assets/` |
 
@@ -71,6 +72,9 @@ Every paint can be a solid `Color` or a linear, radial or sweep gradient. Prefer
   - The control points sit horizontally at ±max(40, |dx| · 0.5). A wire therefore always leaves an outlet to the right and enters an inlet from the left, even when it runs backwards.
 - **Selection and guides:** stroke with `dashes = {6, 4}`, for example a selected clip's outline in `video_editor` or the preview's thirds.
 - **Charts:** build the outline once per data change and `fillPath` it under a gradient, then `strokePath` the same path for a crisp edge (`video_editor`'s histogram).
+- **Hierarchy (outliner, folder tree):** use `coil::widgets::TreeView`. Do not build rows by hand.
+  - Feed it `TreeItem`s with stable ids, and give each item its kind's colour as the `swatch`; groups get no swatch.
+  - Unfold the root at start, and log selections, folds and activations through the injected callback.
 - **Grid:** after the background fill, draw 1-DIP `fillRect` lines every 24 DIPs.
 - **Ghost (preview while dragging):** draw the real thing with every colour's alpha × 0.45 (the `faded(color, ghost)` helper). Leave interactive bits such as ports off the ghost.
 

@@ -1,0 +1,92 @@
+// The demo scene as the outliner shows it.
+#include "scene_outline.hpp"
+
+#include <coil/render/color.hpp>
+#include <coil/widgets/tree_view.hpp>
+
+#include <gtest/gtest.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace {
+
+using coil::widgets::TreeItem;
+using coil::widgets::TreeItemId;
+using viewport_demo::SceneKind;
+using viewport_demo::SceneObject;
+
+/// Every id in `objects` and their descendants, counting `count` as it goes.
+void collect(const std::vector<SceneObject>& objects, std::set<std::uint64_t>& ids,
+             std::size_t& count) {
+    for (const SceneObject& object : objects) {
+        ids.insert(object.id.value);
+        ++count;
+        collect(object.children, ids, count);
+    }
+}
+
+/// Whether `items` mirror `objects`: same ids, names, kind colours and children, in order.
+bool mirrors(const std::vector<TreeItem>& items, const std::vector<SceneObject>& objects) {
+    if (items.size() != objects.size()) {
+        return false;
+    }
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        const TreeItem& item = items.at(i);
+        const SceneObject& object = objects.at(i);
+        if (item.id != object.id || item.label != object.name ||
+            item.swatch != viewport_demo::colorOf(object.kind) ||
+            !mirrors(item.children, object.children)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+TEST(SceneOutline, TheDemoSceneIsOneSceneRootWithUniqueIds) {
+    const std::vector<SceneObject> scene = viewport_demo::demoScene();
+    ASSERT_EQ(scene.size(), 1U);
+    EXPECT_EQ(scene.front().name, "Scene");
+    std::set<std::uint64_t> ids;
+    std::size_t count = 0;
+    collect(scene, ids, count);
+    EXPECT_EQ(ids.size(), count);
+    EXPECT_FALSE(ids.contains(0));
+    EXPECT_GT(count, 20U);
+}
+
+TEST(SceneOutline, TheOutlineMirrorsTheSceneWithKindColours) {
+    const std::vector<SceneObject> scene = viewport_demo::demoScene();
+    EXPECT_TRUE(mirrors(viewport_demo::outlineOf(scene), scene));
+    EXPECT_EQ(viewport_demo::colorOf(SceneKind::Group), std::nullopt) << "groups have no swatch";
+    std::set<std::string> colours;
+    for (const SceneKind kind : {SceneKind::Grid, SceneKind::Camera, SceneKind::Light,
+                                 SceneKind::Mesh, SceneKind::Audio}) {
+        const coil::render::Color colour =
+            viewport_demo::colorOf(kind).value_or(coil::render::Color{.r = -1, .g = 0, .b = 0});
+        EXPECT_GE(colour.r, 0.0F) << "every kind but groups has a colour";
+        colours.insert(std::to_string(colour.r) + std::to_string(colour.g) +
+                       std::to_string(colour.b));
+    }
+    EXPECT_EQ(colours.size(), 5U) << "each kind its own colour";
+}
+
+TEST(SceneOutline, ObjectsAreFoundAtAnyDepthAndDescribedWithTheirKind) {
+    const std::vector<SceneObject> scene = viewport_demo::demoScene();
+    const SceneObject& lights = scene.front().children.at(2);
+    ASSERT_EQ(lights.name, "Lights");
+    const SceneObject* sun = viewport_demo::findObject(scene, lights.children.front().id);
+    ASSERT_NE(sun, nullptr);
+    EXPECT_EQ(viewport_demo::describe(*sun), "Sun (light)");
+    const SceneObject& props = scene.front().children.at(4);
+    const SceneObject& bulb = props.children.at(2).children.at(1);
+    EXPECT_EQ(viewport_demo::findObject(scene, bulb.id), &bulb) << "three levels down";
+    EXPECT_EQ(viewport_demo::findObject(scene, TreeItemId{.value = 999}), nullptr);
+    EXPECT_EQ(viewport_demo::describe(scene.front()), "Scene (group)");
+}
+
+} // namespace
