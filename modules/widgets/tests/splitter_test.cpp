@@ -42,6 +42,7 @@ using coil::foundation::Size;
 using coil::layout::BoxConstraints;
 using coil::layout::layoutRoot;
 using coil::layout::ModifierChain;
+using coil::platform::CursorShape;
 using coil::platform::PointerButton;
 using coil::platform::PointerId;
 using coil::platform::WindowId;
@@ -230,6 +231,25 @@ TEST(Splitter, TheDividerShowsHoverAndDrag) {
     h.move(Point{.x = 20.0F, .y = 50.0F});
     EXPECT_FALSE(h.splitter->isDividerHovered());
     EXPECT_EQ(h.dividerPaint(), std::optional<Paint>{style.divider});
+}
+
+TEST(Splitter, TheDividerAndADragShowAResizeCursorAcrossTheSplit) {
+    Harness h;
+    h.move(Point{.x = 50.0F, .y = 50.0F}); // over the first pane
+    EXPECT_EQ(h.router.cursor(), CursorShape::Arrow);
+    h.move(Point{.x = 102.0F, .y = 50.0F});
+    EXPECT_EQ(h.router.cursor(), CursorShape::ResizeHorizontal);
+    h.down(Point{.x = 102.0F, .y = 50.0F});
+    h.move(Point{.x = 20.0F, .y = 50.0F}); // dragging: off the divider, still resizing
+    EXPECT_EQ(h.router.cursor(), CursorShape::ResizeHorizontal);
+    h.up(Point{.x = 20.0F, .y = 50.0F});
+    h.move(Point{.x = 150.0F, .y = 50.0F}); // over the second pane after the drag
+    EXPECT_EQ(h.router.cursor(), CursorShape::Arrow);
+
+    Harness stacked{SplitAxis::Vertical};
+    stacked.move(Point{.x = 100.0F, .y = 52.0F});
+    EXPECT_EQ(stacked.router.cursor(), CursorShape::ResizeVertical);
+    EXPECT_EQ(stacked.splitter->cursor(Point{.x = 100.0F, .y = 10.0F}), std::nullopt);
 }
 
 TEST(Splitter, NestedSplittersDragIndependently) {

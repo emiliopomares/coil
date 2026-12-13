@@ -20,7 +20,9 @@
 #include <SDL3/SDL_video.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <format>
@@ -43,6 +45,34 @@ struct SdlWindowDeleter {
 };
 
 using SdlWindowPtr = std::unique_ptr<SDL_Window, SdlWindowDeleter>;
+
+struct SdlCursorDeleter {
+    void operator()(SDL_Cursor* cursor) const noexcept { SDL_DestroyCursor(cursor); }
+};
+
+using SdlCursorPtr = std::unique_ptr<SDL_Cursor, SdlCursorDeleter>;
+
+/// How many CursorShape values there are; Move is the last.
+constexpr std::size_t kCursorShapeCount = static_cast<std::size_t>(platform::CursorShape::Move) + 1;
+
+/// The SDL system cursor for a Coil cursor shape (SPEC-0051).
+SDL_SystemCursor toSystemCursor(platform::CursorShape shape) {
+    switch (shape) {
+    case platform::CursorShape::IBeam:
+        return SDL_SYSTEM_CURSOR_TEXT;
+    case platform::CursorShape::PointingHand:
+        return SDL_SYSTEM_CURSOR_POINTER;
+    case platform::CursorShape::ResizeHorizontal:
+        return SDL_SYSTEM_CURSOR_EW_RESIZE;
+    case platform::CursorShape::ResizeVertical:
+        return SDL_SYSTEM_CURSOR_NS_RESIZE;
+    case platform::CursorShape::Move:
+        return SDL_SYSTEM_CURSOR_MOVE;
+    case platform::CursorShape::Arrow:
+        break;
+    }
+    return SDL_SYSTEM_CURSOR_DEFAULT;
+}
 
 std::unexpected<Error> sdlFailure(ErrorCode code, std::string_view what) {
     return makeUnexpected(code, std::format("{}: {}", what, SDL_GetError()));
@@ -289,6 +319,7 @@ private:
         SdlWindowPtr handle;
         platform::WindowSizeLimits limits; ///< As last set through the port.
         float reportedScale = 0.0F;        ///< Last scale reported: at creation or by ScaleChanged.
+        platform::CursorShape cursor = platform::CursorShape::Arrow; ///< As last set (SPEC-0051).
     };
 
     /// The live window with `id`, or nullptr.
@@ -307,6 +338,14 @@ private:
     /// Appends the Coil event for `event`, if it maps to one for a live window (SPEC-0006 rules 4,
     /// 5).
     void translate(const SDL_Event& event, std::vector<platform::WindowEvent>& events) {
+        if (event.type == SDL_EVENT_WINDOW_MOUSE_ENTER) {
+            // SDL's cursor is shared by every window: the entered window's shape takes over
+            // (SPEC-0051 rule 2).
+            if (const Window* entered = findByHandle(SDL_GetWindowFromEvent(&event))) {
+                showCursor(entered->cursor);
+            }
+            return;
+        }
         if (event.type != SDL_EVENT_WINDOW_CLOSE_REQUESTED &&
             event.type != SDL_EVENT_WINDOW_RESIZED &&
             event.type != SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED) {
@@ -445,7 +484,21 @@ private:
         return live;
     }
 
-    std::vector<Window> m_windows;                       ///< Live windows, in creation order.
+    /// Shows `shape` as SDL's cursor, creating the system cursor the first time. A shape the
+    /// platform lacks leaves the current cursor as it is (SPEC-0051 rule 3).
+    void showCursor(platform::CursorShape shape) {
+        SdlCursorPtr& cursor = m_cursors.at(static_cast<std::size_t>(shape));
+        if (!cursor) {
+            cursor.reset(SDL_CreateSystemCursor(toSystemCursor(shape)));
+        }
+        if (cursor) {
+            SDL_SetCursor(cursor.get());
+        }
+    }
+
+    std::vector<Window> m_windows; ///< Live windows, in creation order.
+    /// System cursors made so far, by CursorShape value; destroyed with the video subsystem.
+    std::array<SdlCursorPtr, kCursorShapeCount> m_cursors;
     std::vector<platform::WindowEvent> m_pendingEvents;  ///< Translated, not yet polled.
     std::vector<platform::RawInputEvent> m_pendingInput; ///< Translated, not yet polled.
     std::uint64_t m_nextId = 1; ///< Next id to issue; ids are never reused.
@@ -456,7 +509,8 @@ public:
         : m_options{std::move(options)} {}
 
     ~SdlWindowSystem() override {
-        m_windows.clear(); // Windows must be destroyed before the video subsystem shuts down.
+        m_windows.clear(); // Windows and cursors must go before the video subsystem shuts down.
+        m_cursors = {};
         SDL_QuitSubSystem(SDL_INIT_VIDEO);
     }
 
@@ -619,6 +673,19 @@ public:
             return sdlFailure(ErrorCode::Internal, "SDL_GetWindowSizeInPixels failed");
         }
         return result;
+    }
+
+    [[nodiscard]] Expected<void> setCursor(platform::WindowId id,
+                                           platform::CursorShape shape) override {
+        Window* window = find(id);
+        if (window == nullptr) {
+            return notFound(id);
+        }
+        window->cursor = shape;
+        if (SDL_GetMouseFocus() == window->handle.get()) {
+            showCursor(shape); // Otherwise shown when the mouse enters the window (rule 2).
+        }
+        return {};
     }
 
     [[nodiscard]] Expected<float> displayScale(platform::WindowId id) const override {

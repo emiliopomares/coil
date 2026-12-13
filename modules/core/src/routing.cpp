@@ -148,7 +148,8 @@ Reply IntentRouter::route(const Intent& intent) {
         if (context.has_value()) {
             updateHover(context->window, context->pointer, context->position, {});
         }
-        return Reply::unhandled(); // SPEC-0041 rule 2.
+        m_cursor = platform::CursorShape::Arrow; // SPEC-0051 rule 5.
+        return Reply::unhandled();               // SPEC-0041 rule 2.
     }
     // SPEC-0041 rule 3: the route, fixed as handles before anything is delivered.
     const std::vector<WidgetHandle> route = pathFrom(*start, *root);
@@ -161,17 +162,34 @@ Reply IntentRouter::route(const Intent& intent) {
     if (const auto* const pressed = std::get_if<PointerDown>(&intent); pressed != nullptr) {
         focusOnRoute(route, pressed->window); // SPEC-0044 rule 6.
     }
-    if (const auto [reply, receiver] = deliverAlong(event, route); reply.isHandled()) {
+    const auto [reply, receiver] = deliverAlong(event, route);
+    if (reply.isHandled()) {
         if (context.has_value()) {
             updateCapture(context->pointer, receiver, reply.captureRequest(),
                           std::holds_alternative<PointerUp>(intent));
         }
-        return reply;
-    }
-    if (context.has_value() && std::holds_alternative<PointerUp>(intent)) {
+    } else if (context.has_value() && std::holds_alternative<PointerUp>(intent)) {
         updateCapture(context->pointer, {}, CaptureRequest::None, true); // SPEC-0042 rule 5.
     }
-    return Reply::unhandled();
+    m_cursor = cursorAlong(route, *position); // SPEC-0051 rule 5: asked after delivery.
+    return reply;
+}
+
+platform::CursorShape IntentRouter::cursorAlong(const std::vector<WidgetHandle>& route,
+                                                Point position) const {
+    for (const WidgetHandle handle : route) {
+        if (const Widget* const widget = m_context->resolve(handle); widget != nullptr) {
+            if (const std::optional<platform::CursorShape> shape = widget->cursor(position)) {
+                return *shape;
+            }
+        }
+    }
+    return platform::CursorShape::Arrow;
+}
+
+platform::CursorShape IntentRouter::cursor() const {
+    COIL_EXPECTS(m_context->isUiThread());
+    return m_cursor;
 }
 
 const Widget* IntentRouter::livingCaptor(platform::PointerId pointer) {

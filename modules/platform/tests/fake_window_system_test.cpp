@@ -322,6 +322,25 @@ TEST(FakeWindowSystem, AM1_PendingInputEndsTheWait) {
     }
 }
 
+TEST(FakeWindowSystem, CU2_RecordsTheLastCursorPerWindow) {
+    testing::FakeWindowSystem windows;
+    const Expected<WindowId> first = windows.createWindow(windowDesc());
+    const Expected<WindowId> second = windows.createWindow(windowDesc());
+    ASSERT_TRUE(succeeds(first));
+    ASSERT_TRUE(succeeds(second));
+    EXPECT_EQ(windows.cursor(*first).value_or(CursorShape::Move), CursorShape::Arrow);
+    EXPECT_EQ(windows.cursorChanges(*first).value_or(-1), 0);
+
+    ASSERT_TRUE(succeeds(windows.setCursor(*first, CursorShape::ResizeVertical)));
+    ASSERT_TRUE(succeeds(windows.setCursor(*first, CursorShape::IBeam)));
+
+    EXPECT_EQ(windows.cursor(*first).value_or(CursorShape::Move), CursorShape::IBeam);
+    EXPECT_EQ(windows.cursorChanges(*first).value_or(-1), 2);
+    EXPECT_EQ(windows.cursor(*second).value_or(CursorShape::Move), CursorShape::Arrow);
+    EXPECT_EQ(windows.cursorChanges(*second).value_or(-1), 0);
+    EXPECT_TRUE(failsWith(windows.cursor(WindowId{.value = 99}), ErrorCode::NotFound));
+}
+
 TEST(FakeWindowSystem, AC8_UsesInjectedOrOwnClock) {
     testing::FakeClock external{Clock::TimePoint{} + seconds{1}};
     testing::FakeWindowSystem withExternal{external};

@@ -8,6 +8,7 @@
 #include <coil/foundation/geometry.hpp>
 #include <coil/layout/modifier.hpp>
 #include <coil/platform/input_source.hpp>
+#include <coil/platform/window_system.hpp>
 
 #include <algorithm>
 #include <array>
@@ -103,7 +104,16 @@ public:
         (ignoreAt(detail::AlternativeIndex<IntentTypes, Intent>::kValue), ...);
     }
 
+    /// The cursor this widget wants wherever it is asked (SPEC-0051); nullopt (initially) leaves
+    /// the choice to its parent.
+    void setCursor(std::optional<platform::CursorShape> shape) { m_cursor = shape; }
+
     [[nodiscard]] Reply onIntent(const RoutedIntent& event) override;
+
+    [[nodiscard]] std::optional<platform::CursorShape>
+    cursor(foundation::Point /*position*/) const override {
+        return m_cursor;
+    }
 
 private:
     void setReplyAt(std::size_t index, Reply reply);
@@ -116,6 +126,7 @@ private:
     std::array<std::optional<Reply>, kIntentCount> m_replies{};
     std::array<std::function<void()>, kIntentCount> m_actions{};
     std::array<bool, kIntentCount> m_ignored{};
+    std::optional<platform::CursorShape> m_cursor;
 };
 
 /// Adds a RecordingWidget child to `parent` with `chain`, and returns it. Precondition: `chain` is

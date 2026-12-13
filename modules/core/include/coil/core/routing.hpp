@@ -109,6 +109,12 @@ public:
     /// whose widget has been destroyed is reported as null. Precondition: on the UI thread.
     [[nodiscard]] WidgetHandle captor(platform::PointerId pointer) const;
 
+    /// The mouse cursor for the last routed intent that had a pointer position (SPEC-0051 rule 5):
+    /// the first shape wanted along that intent's route, deepest widget first, asked after
+    /// delivery; Arrow if no widget wants one, or nothing was hit, or before any such intent.
+    /// Precondition: on the UI thread.
+    [[nodiscard]] platform::CursorShape cursor() const;
+
 private:
     /// Routes a keyboard intent along the focus route, then moves focus on an unhandled
     /// Navigate Next/Previous (SPEC-0044 rules 3-5).
@@ -125,6 +131,11 @@ private:
     /// its receiver, or unhandled and the null handle.
     [[nodiscard]] std::pair<Reply, WidgetHandle>
     deliverAlong(const RoutedIntent& event, const std::vector<WidgetHandle>& route);
+
+    /// The first cursor wanted along `route` (deepest first) at `position`, skipping widgets that
+    /// no longer live; Arrow if none wants one (SPEC-0051 rule 5).
+    [[nodiscard]] platform::CursorShape cursorAlong(const std::vector<WidgetHandle>& route,
+                                                    Point position) const;
 
     /// Delivers `intent` to `handle`'s widget alone, if it lives, ignoring the reply.
     void deliverTo(WidgetHandle handle, const Intent& intent);
@@ -151,6 +162,8 @@ private:
     std::vector<std::pair<platform::PointerId, std::vector<WidgetHandle>>> m_hover;
     /// The focused widget, possibly stale (SPEC-0044).
     WidgetHandle m_focused;
+    /// See cursor() (SPEC-0051).
+    platform::CursorShape m_cursor = platform::CursorShape::Arrow;
 };
 
 } // namespace coil::core

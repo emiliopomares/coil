@@ -6,6 +6,7 @@
 #include <coil/core/widget.hpp>
 #include <coil/foundation/geometry.hpp>
 #include <coil/layout/box_constraints.hpp>
+#include <coil/platform/window_system.hpp>
 #include <coil/render/color.hpp>
 #include <coil/render/painter.hpp>
 
@@ -97,6 +98,10 @@ public:
     [[nodiscard]] bool isDragging() const noexcept { return m_drag.has_value(); }
 
     [[nodiscard]] core::Reply onIntent(const core::RoutedIntent& event) override;
+    /// A resize cursor across the split (ResizeHorizontal for side-by-side panes, ResizeVertical
+    /// for stacked ones) over the divider and during a drag; otherwise nullopt.
+    [[nodiscard]] std::optional<platform::CursorShape>
+    cursor(foundation::Point position) const override;
 
 protected:
     /// The whole space allowed (the panes' natural sizes on an unbounded axis).

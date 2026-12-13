@@ -8,6 +8,7 @@
 #include <coil/foundation/geometry.hpp>
 #include <coil/layout/box_constraints.hpp>
 #include <coil/platform/input_source.hpp>
+#include <coil/platform/window_system.hpp>
 #include <coil/render/color.hpp>
 #include <coil/render/painter.hpp>
 #include <coil/widgets/splitter.hpp>
@@ -16,6 +17,7 @@
 #include <cmath>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <variant>
 
@@ -120,6 +122,14 @@ core::Reply Splitter::onIntent(const core::RoutedIntent& event) {
         return core::Reply::unhandled();
     }
     return core::Reply::unhandled();
+}
+
+std::optional<platform::CursorShape> Splitter::cursor(foundation::Point position) const {
+    if (!m_drag && !contains(m_divider, position)) {
+        return std::nullopt;
+    }
+    return m_axis == SplitAxis::Horizontal ? platform::CursorShape::ResizeHorizontal
+                                           : platform::CursorShape::ResizeVertical;
 }
 
 foundation::Size Splitter::measureContent(const layout::BoxConstraints& constraints) {

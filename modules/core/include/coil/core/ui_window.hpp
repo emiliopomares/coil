@@ -86,7 +86,8 @@ public:
     void setAfterLayout(std::function<Expected<void>()> afterLayout);
 
     /// Maps `event`, if it belongs to this window, and routes each resulting intent into the tree,
-    /// in order (SPEC-0049 rules 1-3). Replies are not reported. Precondition: on the UI thread.
+    /// in order (SPEC-0049 rules 1-3). Replies are not reported. Then shows the router's cursor in
+    /// the window if it changed (SPEC-0051 rule 6). Precondition: on the UI thread.
     void handleInput(const platform::RawInputEvent& event);
     /// The window's input mapper (default bindings at creation), e.g. to change bindings
     /// (SPEC-0049 rule 4).
@@ -114,6 +115,8 @@ private:
     InputMapper m_mapper;
     /// Rooted at m_root, so declared after it.
     IntentRouter m_router;
+    /// The cursor the window system last accepted for the window; windows start with Arrow.
+    platform::CursorShape m_shownCursor = platform::CursorShape::Arrow;
 };
 
 } // namespace coil::core

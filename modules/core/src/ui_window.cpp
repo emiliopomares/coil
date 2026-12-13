@@ -128,6 +128,12 @@ void UiWindow::handleInput(const platform::RawInputEvent& event) {
         const Reply reply = m_router.route(intent);
         static_cast<void>(reply);
     }
+    // SPEC-0051 rule 6: show the router's cursor, asking the window system only on a change. A
+    // failed request is asked again with the next input.
+    const platform::CursorShape wanted = m_router.cursor();
+    if (wanted != m_shownCursor && m_windows->setCursor(m_window, wanted).has_value()) {
+        m_shownCursor = wanted;
+    }
 }
 
 void UiWindow::setAfterLayout(std::function<Expected<void>()> afterLayout) {

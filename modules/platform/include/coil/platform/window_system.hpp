@@ -71,6 +71,16 @@ struct ScaleChanged {
     friend constexpr bool operator==(ScaleChanged, ScaleChanged) = default;
 };
 
+/// The shape of the mouse cursor over a window (SPEC-0051).
+enum class CursorShape : std::uint8_t {
+    Arrow,            ///< The platform's default pointer.
+    IBeam,            ///< Text can be selected or edited.
+    PointingHand,     ///< A link or something clickable.
+    ResizeHorizontal, ///< Something can be dragged left and right (e.g. a vertical divider).
+    ResizeVertical,   ///< Something can be dragged up and down (e.g. a horizontal divider).
+    Move,             ///< Something can be dragged in any direction.
+};
+
 /// An event about a window. New alternatives are added by later specs.
 using WindowEvent = std::variant<CloseRequested, Resized, ScaleChanged>;
 
@@ -133,6 +143,11 @@ public:
     /// not cover become opaque black; image pixels beyond the window are cropped. Nothing is
     /// scaled. Fails with NotFound for an unknown window (SPEC-0022).
     [[nodiscard]] virtual Expected<void> presentImage(WindowId id, const Image& image) = 0;
+
+    /// Shows `shape` while the mouse is over the window (SPEC-0051 rules 1-3). Best effort: a
+    /// platform without that shape shows its default cursor. Fails with NotFound for an unknown
+    /// window. Default: Unavailable, for window systems without a mouse cursor.
+    [[nodiscard]] virtual Expected<void> setCursor(WindowId id, CursorShape shape);
 
     /// Returns all events that occurred since the previous call, in order; each event is returned
     /// once. Events for windows destroyed before this call are dropped. Non-blocking.

@@ -43,6 +43,7 @@ public:
     [[nodiscard]] Expected<WindowSize> pixelSize(WindowId id) const override;
     [[nodiscard]] Expected<float> displayScale(WindowId id) const override;
     [[nodiscard]] Expected<void> presentImage(WindowId id, const Image& image) override;
+    [[nodiscard]] Expected<void> setCursor(WindowId id, CursorShape shape) override;
     [[nodiscard]] std::vector<WindowEvent> pollEvents() override;
     [[nodiscard]] std::vector<WindowEvent> waitEvents(Clock::Duration timeout) override;
     [[nodiscard]] std::vector<RawInputEvent> pollInput() override;
@@ -67,6 +68,11 @@ public:
     /// after each pixel-size change. Fails with NotFound for an unknown window.
     [[nodiscard]] Expected<Image> framebuffer(WindowId id) const;
 
+    /// Test control: the cursor shape last set for the window (Arrow until one is set), and how
+    /// many times setCursor succeeded for it. Fail with NotFound for an unknown window.
+    [[nodiscard]] Expected<CursorShape> cursor(WindowId id) const;
+    [[nodiscard]] Expected<int> cursorChanges(WindowId id) const;
+
     /// Test control: runs each time waitEvents would block (no pending events or input, timeout >
     /// 0), before time advances. If it queues events or injects input, waitEvents returns (the
     /// events, if any) without advancing time (SPEC-0046 fake rule F1).
@@ -84,6 +90,8 @@ private:
         WindowSizeLimits limits;
         float scale = 1.0F; ///< Display scale; pixels per DIP.
         Image frame;        ///< What the window shows, at its pixel size (SPEC-0022).
+        CursorShape cursor = CursorShape::Arrow; ///< As last set (SPEC-0051).
+        int cursorChanges = 0;                   ///< Successful setCursor calls.
     };
 
     /// The live window with `id`, or nullptr.

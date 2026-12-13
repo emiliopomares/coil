@@ -726,6 +726,22 @@ TYPED_TEST_P(WindowSystemContract, PI4_UnknownWindowsAreNotFound) {
     }
 }
 
+TYPED_TEST_P(WindowSystemContract, CU1_SetsEveryCursorShapeOnLiveWindowsOnly) {
+    WindowSystem& system = this->system();
+    const WindowId live = this->create("A", {.width = 4, .height = 3});
+    for (const CursorShape shape :
+         {CursorShape::Arrow, CursorShape::IBeam, CursorShape::PointingHand,
+          CursorShape::ResizeHorizontal, CursorShape::ResizeVertical, CursorShape::Move}) {
+        EXPECT_TRUE(succeeds(system.setCursor(live, shape))) << static_cast<int>(shape);
+    }
+    const WindowId destroyed = this->create("B", {.width = 4, .height = 3});
+    ASSERT_TRUE(succeeds(system.destroyWindow(destroyed)));
+    for (const WindowId gone : {destroyed, WindowId{.value = 999}}) {
+        EXPECT_TRUE(failsWith(system.setCursor(gone, CursorShape::IBeam), ErrorCode::NotFound))
+            << gone;
+    }
+}
+
 REGISTER_TYPED_TEST_SUITE_P(
     WindowSystemContract, AC1_CreateReturnsValidIdAndListsWindow, AC2_ReportsTitleAndSizeFromDesc,
     AC3_SetTitleChangesOnlyThatWindow, AC4_RejectsNonPositiveSize, AC5_DestroyedWindowIsNotFound,
@@ -741,6 +757,7 @@ REGISTER_TYPED_TEST_SUITE_P(
     SL5_NewLimitsResizeTheWindow, SL6_SetLimitsRejectsBadInputWithoutEvents,
     SL7_UserResizeIsClampedToLimits, PX1_PixelSizeAndScaleArePositive, PX2_PixelSizeFollowsResize,
     PX3_UnknownIdsAreNotFound, PI1_PresentsImagePixelForPixel, PI2_CompositesOverBlack,
-    PI3_CropsAndFillsBlack, PI4_UnknownWindowsAreNotFound);
+    PI3_CropsAndFillsBlack, PI4_UnknownWindowsAreNotFound,
+    CU1_SetsEveryCursorShapeOnLiveWindowsOnly);
 
 } // namespace coil::platform

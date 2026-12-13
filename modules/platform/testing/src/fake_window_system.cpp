@@ -251,6 +251,32 @@ Expected<WindowSize> FakeWindowSystem::pixelSize(WindowId id) const {
     return toPixelSize(window->size, window->scale);
 }
 
+Expected<void> FakeWindowSystem::setCursor(WindowId id, CursorShape shape) {
+    Window* window = find(id);
+    if (window == nullptr) {
+        return notFound(id);
+    }
+    window->cursor = shape;
+    ++window->cursorChanges;
+    return {};
+}
+
+Expected<CursorShape> FakeWindowSystem::cursor(WindowId id) const {
+    const Window* window = find(id);
+    if (window == nullptr) {
+        return notFound(id);
+    }
+    return window->cursor;
+}
+
+Expected<int> FakeWindowSystem::cursorChanges(WindowId id) const {
+    const Window* window = find(id);
+    if (window == nullptr) {
+        return notFound(id);
+    }
+    return window->cursorChanges;
+}
+
 Expected<float> FakeWindowSystem::displayScale(WindowId id) const {
     const Window* window = find(id);
     if (window == nullptr) {

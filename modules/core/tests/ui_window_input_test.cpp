@@ -53,6 +53,7 @@ using coil::layout::Alignment;
 using coil::layout::center;
 using coil::layout::ModifierChain;
 using coil::platform::Clock;
+using coil::platform::CursorShape;
 using coil::platform::FrameScheduler;
 using coil::platform::Key;
 using coil::platform::KeyPressed;
@@ -206,6 +207,32 @@ TEST(UiWindowInput, AC6_BindingsCanBeReplaced) {
     h.ui->inputMapper().setBindings(Bindings::defaults());
     h.ui->handleInput(h.press(Key::Tab));
     EXPECT_EQ(h.ui->router().focused(), h.a->handle());
+}
+
+TEST(UiWindowInput, CU11_ShowsTheTreesCursorInTheWindowOnlyOnChanges) {
+    Harness h;
+    ASSERT_NE(h.ui, nullptr);
+    h.a->setCursor(CursorShape::IBeam);
+    const Point overRoot{.x = 180.0F, .y = 90.0F};
+
+    h.ui->handleInput(PointerMoved{.window = h.window, .pointer = kP1, .position = kOverA});
+    EXPECT_EQ(h.windows.cursor(h.window).value_or(CursorShape::Move), CursorShape::IBeam);
+    h.ui->handleInput(PointerMoved{
+        .window = h.window, .pointer = kP1, .position = {.x = kOverA.x + 1.0F, .y = kOverA.y}});
+    EXPECT_EQ(h.windows.cursorChanges(h.window).value_or(-1), 1); // Unchanged: not asked again.
+
+    h.ui->handleInput(PointerMoved{.window = h.window, .pointer = kP1, .position = overRoot});
+    EXPECT_EQ(h.windows.cursor(h.window).value_or(CursorShape::Move), CursorShape::Arrow);
+    EXPECT_EQ(h.windows.cursorChanges(h.window).value_or(-1), 2);
+}
+
+TEST(UiWindowInput, CU12_InputOfOtherWindowsLeavesTheCursorAlone) {
+    Harness h;
+    ASSERT_NE(h.ui, nullptr);
+    h.a->setCursor(CursorShape::IBeam);
+    h.ui->handleInput(PointerMoved{
+        .window = WindowId{.value = h.window.value + 1}, .pointer = kP1, .position = kOverA});
+    EXPECT_EQ(h.windows.cursorChanges(h.window).value_or(-1), 0);
 }
 
 } // namespace

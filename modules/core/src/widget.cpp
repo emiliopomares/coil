@@ -8,6 +8,7 @@
 #include <coil/foundation/geometry.hpp>
 #include <coil/layout/box_constraints.hpp>
 #include <coil/platform/frame_scheduler.hpp>
+#include <coil/platform/window_system.hpp>
 #include <coil/render/draw_list.hpp>
 #include <coil/render/painter.hpp>
 
@@ -235,6 +236,10 @@ bool Widget::hitTest(foundation::Point position) const {
 
 Reply Widget::onIntent(const RoutedIntent& /*event*/) {
     return Reply::unhandled();
+}
+
+std::optional<platform::CursorShape> Widget::cursor(foundation::Point /*position*/) const {
+    return std::nullopt;
 }
 
 } // namespace coil::core

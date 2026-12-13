@@ -8,6 +8,7 @@
 #include <coil/foundation/geometry.hpp>
 #include <coil/layout/box_constraints.hpp>
 #include <coil/layout/layout_element.hpp>
+#include <coil/platform/window_system.hpp>
 #include <coil/render/draw_list.hpp>
 #include <coil/render/painter.hpp>
 
@@ -109,6 +110,12 @@ public:
     /// Handles an intent delivered by an IntentRouter (ADR-0007, SPEC-0041): synchronous and fast;
     /// slow work goes through a command (ADR-0014). Default: unhandled.
     [[nodiscard]] virtual Reply onIntent(const RoutedIntent& event);
+
+    /// The mouse cursor this widget wants while the pointer is at `position` (root coordinates,
+    /// DIPs) over it, or while it has captured the pointer; nullopt leaves the choice to its parent
+    /// (SPEC-0051 rule 4). Uses the bounds from the last layout. Default: nullopt.
+    [[nodiscard]] virtual std::optional<platform::CursorShape>
+    cursor(foundation::Point position) const;
 
 protected:
     /// Registers this widget in `context`. Precondition: called on `context`'s UI thread.
