@@ -26,6 +26,7 @@ using coil::core::FocusLost;
 using coil::core::Intent;
 using coil::core::IntentRouter;
 using coil::core::Navigate;
+using coil::core::OpenContextMenu;
 using coil::core::PointerDown;
 using coil::core::PointerEnter;
 using coil::core::PointerLeave;
@@ -153,9 +154,10 @@ TEST(RecordingWidget, AC4_IgnoredTypesAreInvisible) {
 }
 
 TEST(RecordingWidget, AC5_EveryIntentHasAName) {
-    const std::vector<Intent> intents{Activate{},     Cancel{},       Navigate{},    Scroll{},
-                                      PointerMove{},  PointerDown{},  PointerUp{},   TextInput{},
-                                      PointerEnter{}, PointerLeave{}, FocusGained{}, FocusLost{}};
+    const std::vector<Intent> intents{Activate{},       Cancel{},       Navigate{},    Scroll{},
+                                      PointerMove{},    PointerDown{},  PointerUp{},   TextInput{},
+                                      PointerEnter{},   PointerLeave{}, FocusGained{}, FocusLost{},
+                                      OpenContextMenu{}};
     ASSERT_EQ(intents.size(), kIntentCount);
 
     std::set<std::string_view> names;
@@ -168,6 +170,7 @@ TEST(RecordingWidget, AC5_EveryIntentHasAName) {
     EXPECT_EQ(intentName(Activate{}), "Activate");
     EXPECT_EQ(intentName(PointerDown{}), "PointerDown");
     EXPECT_EQ(intentName(FocusLost{}), "FocusLost");
+    EXPECT_EQ(intentName(OpenContextMenu{}), "OpenContextMenu");
 }
 
 TEST(RecordingWidget, AC6_IntentBuilders) {

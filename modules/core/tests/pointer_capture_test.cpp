@@ -27,6 +27,7 @@ namespace {
 
 using coil::core::Intent;
 using coil::core::IntentRouter;
+using coil::core::OpenContextMenu;
 using coil::core::PointerDown;
 using coil::core::PointerEnter;
 using coil::core::PointerLeave;
@@ -57,6 +58,9 @@ std::string_view typeOf(const Intent& intent) {
     constexpr std::array<std::string_view, 8> kNames{"Activate",  "Cancel",      "Navigate",
                                                      "Scroll",    "PointerMove", "PointerDown",
                                                      "PointerUp", "TextInput"};
+    if (std::holds_alternative<OpenContextMenu>(intent)) {
+        return "OpenContextMenu";
+    }
     return intent.index() < kNames.size()
                ? *std::next(kNames.begin(), static_cast<std::ptrdiff_t>(intent.index()))
                : "?";
@@ -301,6 +305,27 @@ TEST(PointerCapture, AC6_OtherPointersAndScrollAreNotCaptured) {
                         {.receiver = "D", .type = "Scroll", .target = d.handle()}}));
     EXPECT_EQ(router.captor(kP1), c.handle());
     EXPECT_TRUE(router.captor(kP2).isNull());
+}
+
+TEST(PointerCapture, ContextMenuRequestsGoToTheWidgetUnderThemNotTheCaptor) {
+    Log log;
+    UiContext ui;
+    Recorder root{ui, "R", log, Reply::handled()};
+    Recorder& c = addRecorder(root, ui, "C", log, Reply::handled(), centered(40.0F, 20.0F));
+    c.setReply("PointerDown", Reply::handled().capturePointer());
+    const Recorder& d = addRecorder(root, ui, "D", log, Reply::unhandled(), topLeftCorner());
+    layOut(root);
+    IntentRouter router{ui, root.handle()};
+
+    static_cast<void>(router.route(down(kP1, kOverC)));
+    ASSERT_EQ(router.captor(kP1), c.handle()); // Control.
+
+    log.clear();
+    EXPECT_EQ(router.route(OpenContextMenu{.window = {}, .position = kCorner}), Reply::handled());
+    // Hit-tested like a positional intent, and bubbled from D, which ignores it, to R.
+    EXPECT_EQ(log, (Log{{.receiver = "D", .type = "OpenContextMenu", .target = d.handle()},
+                        {.receiver = "R", .type = "OpenContextMenu", .target = d.handle()}}));
+    EXPECT_EQ(router.captor(kP1), c.handle());
 }
 
 TEST(PointerCapture, AC7_IgnoredCaptureRequests) {

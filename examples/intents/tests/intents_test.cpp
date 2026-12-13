@@ -243,6 +243,7 @@ TEST(Intents, I3_PointerAndScrollPrintInDips) {
                              "intents: PointerMove 1 at (10.5, 20)",
                              "intents: PointerDown 1 Primary at (10.5, 20)",
                              "intents: PointerUp 1 Secondary at (10.5, 20)",
+                             "intents: OpenContextMenu at (10.5, 20)",
                              "intents: Scroll 0, -1.5 at (10.5, 20)",
                          }));
 }

@@ -84,6 +84,10 @@ struct Describer {
                            pointText(intent.position));
     }
 
+    std::string operator()(const coil::core::OpenContextMenu& intent) const {
+        return std::format("OpenContextMenu at {}", pointText(intent.position));
+    }
+
     std::string operator()(const coil::core::PointerMove& intent) const {
         return std::format("PointerMove {} at {}", intent.pointer.value,
                            pointText(intent.position));

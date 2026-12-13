@@ -29,7 +29,8 @@ std::optional<Point> positionOf(const Intent& intent) {
         [](const auto& value) -> std::optional<Point> {
             using T = std::decay_t<decltype(value)>;
             if constexpr (std::is_same_v<T, PointerMove> || std::is_same_v<T, PointerDown> ||
-                          std::is_same_v<T, PointerUp> || std::is_same_v<T, Scroll>) {
+                          std::is_same_v<T, PointerUp> || std::is_same_v<T, Scroll> ||
+                          std::is_same_v<T, OpenContextMenu>) {
                 return value.position;
             } else {
                 return std::nullopt;

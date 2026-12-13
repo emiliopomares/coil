@@ -110,6 +110,11 @@ std::vector<Intent> InputMapper::map(const platform::RawInputEvent& event) const
                                        .pointer = released->pointer,
                                        .button = released->button,
                                        .position = released->position});
+        if (released->button == platform::PointerButton::Secondary) {
+            // A secondary release also asks for a context menu, after the release itself.
+            intents.emplace_back(
+                OpenContextMenu{.window = released->window, .position = released->position});
+        }
     } else if (const auto* scrolled = std::get_if<platform::PointerScrolled>(&event)) {
         intents.emplace_back(Scroll{.window = scrolled->window,
                                     .position = scrolled->position,

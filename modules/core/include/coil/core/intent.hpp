@@ -122,9 +122,21 @@ struct FocusLost {
     friend constexpr bool operator==(FocusLost, FocusLost) = default;
 };
 
+/// Asks for the actions available at `position` (DIPs), e.g. to show a context menu there. Routed
+/// like the pointer intents, to the widget under `position` and up through its ancestors, but
+/// never through a pointer captor. The input mapper sends it after the PointerUp of a secondary
+/// button release.
+struct OpenContextMenu {
+    platform::WindowId window;
+    Point position;
+
+    friend constexpr bool operator==(OpenContextMenu, OpenContextMenu) = default;
+};
+
 /// What widgets receive instead of device input (ADR-0007). New alternatives are appended, so
 /// existing ones keep their indices.
-using Intent = std::variant<Activate, Cancel, Navigate, Scroll, PointerMove, PointerDown, PointerUp,
-                            TextInput, PointerEnter, PointerLeave, FocusGained, FocusLost>;
+using Intent =
+    std::variant<Activate, Cancel, Navigate, Scroll, PointerMove, PointerDown, PointerUp, TextInput,
+                 PointerEnter, PointerLeave, FocusGained, FocusLost, OpenContextMenu>;
 
 } // namespace coil::core

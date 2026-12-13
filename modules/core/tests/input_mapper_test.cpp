@@ -123,14 +123,24 @@ TEST(InputMapper, AC4_PointerAndScroll) {
                                                            .pointer = kMouse,
                                                            .button = PointerButton::Secondary,
                                                            .position = kAt}}));
-    EXPECT_EQ(mapper.map(coil::platform::PointerReleased{.window = kWindow,
-                                                         .pointer = kMouse,
-                                                         .button = PointerButton::Secondary,
-                                                         .position = kAt}),
-              (std::vector<Intent>{coil::core::PointerUp{.window = kWindow,
-                                                         .pointer = kMouse,
-                                                         .button = PointerButton::Secondary,
-                                                         .position = kAt}}));
+    EXPECT_EQ(
+        mapper.map(coil::platform::PointerReleased{.window = kWindow,
+                                                   .pointer = kMouse,
+                                                   .button = PointerButton::Secondary,
+                                                   .position = kAt}),
+        (std::vector<Intent>{coil::core::PointerUp{.window = kWindow,
+                                                   .pointer = kMouse,
+                                                   .button = PointerButton::Secondary,
+                                                   .position = kAt},
+                             coil::core::OpenContextMenu{.window = kWindow, .position = kAt}}));
+    for (const PointerButton button :
+         {PointerButton::Primary, PointerButton::Middle, PointerButton::Back}) {
+        EXPECT_EQ(mapper.map(coil::platform::PointerReleased{
+                      .window = kWindow, .pointer = kMouse, .button = button, .position = kAt}),
+                  (std::vector<Intent>{coil::core::PointerUp{
+                      .window = kWindow, .pointer = kMouse, .button = button, .position = kAt}}))
+            << "only a secondary release asks for a context menu";
+    }
     EXPECT_EQ(mapper.map(coil::platform::PointerScrolled{.window = kWindow,
                                                          .pointer = kMouse,
                                                          .position = kAt,

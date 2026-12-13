@@ -69,7 +69,8 @@ public:
     /// Replaces all bindings; affects later map() calls only.
     void setBindings(Bindings bindings);
 
-    /// The intents for one raw event: none or one (SPEC-0028 rules 3-7).
+    /// The intents for one raw event: none or one (SPEC-0028 rules 3-7), except that a secondary
+    /// button release gives its PointerUp followed by an OpenContextMenu at the same position.
     [[nodiscard]] std::vector<Intent> map(const platform::RawInputEvent& event) const;
 
 private:
