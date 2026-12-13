@@ -220,6 +220,10 @@ Widget* Widget::findWidgetAtUnchecked(foundation::Point position) {
     if (!contains(bounds(), position)) {
         return nullptr;
     }
+    // Rule 3a: the widget may claim the point ahead of its children.
+    if (hitTestBeforeChildren(position)) {
+        return this;
+    }
     // Rule 3: topmost first, the reverse of paint order.
     for (const std::unique_ptr<Widget>& child : std::views::reverse(m_children)) {
         if (Widget* const hit = child->findWidgetAtUnchecked(position); hit != nullptr) {
@@ -232,6 +236,10 @@ Widget* Widget::findWidgetAtUnchecked(foundation::Point position) {
 
 bool Widget::hitTest(foundation::Point position) const {
     return contains(contentBounds(), position);
+}
+
+bool Widget::hitTestBeforeChildren(foundation::Point /*position*/) const {
+    return false;
 }
 
 Reply Widget::onIntent(const RoutedIntent& /*event*/) {

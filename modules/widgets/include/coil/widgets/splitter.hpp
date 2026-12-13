@@ -29,6 +29,9 @@ enum class SplitAxis : std::uint8_t {
 struct SplitterStyle {
     /// The divider's thickness across the split, in DIPs (>= 0).
     float thickness = 6.0F;
+    /// How far beyond each side of the divider the pointer still grabs it, in DIPs (>= 0). Not
+    /// drawn; the grab area overlaps the panes' edges and takes those points from them.
+    float grabMargin = 4.0F;
     render::Color divider = render::Color::fromRgba8(0x2A, 0x2A, 0x31);
     render::Color hovered = render::Color::fromRgba8(0x3B, 0x82, 0xF6);
     render::Color dragging = render::Color::fromRgba8(0x25, 0x63, 0xEB);
@@ -46,9 +49,10 @@ struct PaneMinimums {
 /// When the space is too small for both minimums, the first pane's minimum wins. Splitters nest:
 /// either pane may be another splitter.
 ///
-/// A primary pointer press on the divider starts a drag (with pointer capture): moving the pointer
-/// moves the divider, within the minimums; releasing ends the drag. The divider is drawn in
-/// `hovered` while the pointer is over it and in `dragging` during a drag. Automation: role Group,
+/// A primary pointer press in the grab area (the divider plus `grabMargin` on each side) starts a
+/// drag (with pointer capture): moving the pointer moves the divider, within the minimums;
+/// releasing ends the drag. The divider is drawn in `hovered` while the pointer is over the grab
+/// area and in `dragging` during a drag. Automation: role Group,
 /// value = fraction. UI thread only.
 class Splitter : public core::Widget {
     struct ConstructionKey {
@@ -58,7 +62,7 @@ class Splitter : public core::Widget {
 public:
     /// A splitter along `axis` with `first` and `second` as its panes, split in half.
     /// Preconditions: on the context's UI thread; both panes are non-null and belong to `context`;
-    /// `style.thickness` is finite and >= 0.
+    /// `style.thickness` and `style.grabMargin` are finite and >= 0.
     [[nodiscard]] static std::unique_ptr<Splitter> create(core::UiContext& context, SplitAxis axis,
                                                           std::unique_ptr<core::Widget> first,
                                                           std::unique_ptr<core::Widget> second,
@@ -93,13 +97,17 @@ public:
     /// The divider's rectangle from the last layout (root coordinates, DIPs).
     [[nodiscard]] foundation::Rect dividerBounds() const noexcept { return m_divider; }
 
+    /// Where the pointer grabs the divider, from the last layout: the divider widened by
+    /// `grabMargin` on each side along the axis, within the splitter's content (root coordinates).
+    [[nodiscard]] foundation::Rect grabBounds() const noexcept { return m_grab; }
+
     [[nodiscard]] bool isDividerHovered() const noexcept { return m_hovered; }
 
     [[nodiscard]] bool isDragging() const noexcept { return m_drag.has_value(); }
 
     [[nodiscard]] core::Reply onIntent(const core::RoutedIntent& event) override;
     /// A resize cursor across the split (ResizeHorizontal for side-by-side panes, ResizeVertical
-    /// for stacked ones) over the divider and during a drag; otherwise nullopt.
+    /// for stacked ones) over the grab area and during a drag; otherwise nullopt.
     [[nodiscard]] std::optional<platform::CursorShape>
     cursor(foundation::Point position) const override;
 
@@ -111,6 +119,8 @@ protected:
     void arrangeContent(foundation::Rect contentBounds) override;
     void paint(render::Painter& painter) const override;
     [[nodiscard]] core::AutomationInfo automationInfo() const override;
+    /// The grab area is taken ahead of the panes (SPEC-0040 rule 3a).
+    [[nodiscard]] bool hitTestBeforeChildren(foundation::Point position) const override;
 
 private:
     /// A drag in progress: where along the axis the pointer grabbed the divider, relative to the
@@ -138,6 +148,8 @@ private:
     PaneMinimums m_minimums;
     std::function<void(float)> m_onFractionChanged;
     foundation::Rect m_divider;
+    /// See grabBounds().
+    foundation::Rect m_grab;
     /// The space after the divider at the last layout, along the axis.
     float m_available = 0.0F;
     std::optional<Drag> m_drag;

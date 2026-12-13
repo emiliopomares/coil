@@ -252,6 +252,46 @@ TEST(Splitter, TheDividerAndADragShowAResizeCursorAcrossTheSplit) {
     EXPECT_EQ(stacked.splitter->cursor(Point{.x = 100.0F, .y = 10.0F}), std::nullopt);
 }
 
+TEST(Splitter, TheGrabAreaWidensTheDividerOverThePanesEdges) {
+    Harness h;
+    EXPECT_EQ(h.splitter->grabBounds(), rect(96, 0, 14, 106)); // 4 DIPs each side of 100-106
+    EXPECT_EQ(h.root.findWidgetAt(Point{.x = 97.0F, .y = 50.0F}), h.splitter);
+    EXPECT_EQ(h.root.findWidgetAt(Point{.x = 109.0F, .y = 50.0F}), h.splitter);
+    EXPECT_EQ(h.root.findWidgetAt(Point{.x = 95.0F, .y = 50.0F}), &h.splitter->first());
+    EXPECT_EQ(h.root.findWidgetAt(Point{.x = 110.0F, .y = 50.0F}), &h.splitter->second());
+
+    h.move(Point{.x = 97.0F, .y = 50.0F});
+    EXPECT_TRUE(h.splitter->isDividerHovered());
+    EXPECT_EQ(h.router.cursor(), CursorShape::ResizeHorizontal);
+    h.down(Point{.x = 97.0F, .y = 50.0F}); // 3 DIPs before the divider's start
+    EXPECT_TRUE(h.splitter->isDragging());
+    h.move(Point{.x = 147.0F, .y = 50.0F}); // keeps the grab offset: the divider starts at 150
+    h.relayout();
+    EXPECT_EQ(h.splitter->dividerBounds(), rect(150, 0, 6, 106));
+    EXPECT_EQ(h.splitter->grabBounds(), rect(146, 0, 14, 106));
+
+    const Harness stacked{SplitAxis::Vertical};
+    EXPECT_EQ(stacked.splitter->grabBounds(), rect(0, 46, 206, 14));
+}
+
+TEST(Splitter, TheGrabAreaStaysInsideTheSplitterAndCanBeTurnedOff) {
+    Harness h;
+    h.splitter->setFraction(0.0F);
+    h.relayout();
+    EXPECT_EQ(h.splitter->grabBounds(), rect(0, 0, 10, 106)); // nothing before the content
+
+    UiContext context;
+    Box root{context};
+    SplitterStyle style;
+    style.grabMargin = 0.0F;
+    Splitter& plain = root.addChild(Splitter::create(context, SplitAxis::Horizontal,
+                                                     std::make_unique<Box>(context),
+                                                     std::make_unique<Box>(context), style));
+    ASSERT_TRUE(layoutRoot(root, kRootSize).has_value());
+    EXPECT_EQ(plain.grabBounds(), plain.dividerBounds());
+    EXPECT_EQ(root.findWidgetAt(Point{.x = 99.0F, .y = 50.0F}), &plain.first());
+}
+
 TEST(Splitter, NestedSplittersDragIndependently) {
     UiContext context;
     Box root{context};

@@ -76,6 +76,9 @@ protected:
    looking at W's children (they are clipped to W's bounds, SPEC-0038).
 3. Otherwise it MUST ask W's children from the **last to the first** (the reverse of paint order),
    and return the first non-null result of `child.findWidgetAt(p)`.
+3a. Before asking its children, it MUST return W if `W.hitTestBeforeChildren(p)` is true (default
+   false): a widget may claim points over its children, e.g. a splitter's grab area overlapping
+   its panes (amendment, 2026-12-13).
 4. If no child returns a widget, it MUST return W if `W.hitTest(p)` is true, and `nullptr` otherwise.
 5. `hitTest` is only ever called with points inside the widget's bounds (rule 2), so a hit shape can
    never extend outside the bounds. The default `hitTest` is true exactly when the point is inside
@@ -239,3 +242,4 @@ Resolved 2026-12-07: all as recommended.
 | 2026-12-07 | Red: 8 of 8 new tests fail on assertions (full suite 344 of 352 pass). AC-1 to AC-7: every expected hit is `nullptr` (AC-7 on its control); AC-8 "failed to die" | |
 | 2026-12-07 | Green (`b2d213e`): 352 of 352 tests pass on `dev`, `asan` and `tsan`; `tools/check.sh` passes; tests unchanged since Red (`bdcadb0`). No refactor needed | |
 | 2026-12-07 | Done | |
+| 2026-12-13 | Amendment: rule 3a, `Widget::hitTestBeforeChildren` (for the splitter grab margin); test `HitTest.R3a_AWidgetCanClaimPointsOverItsChildren` | Emilio Pomares |

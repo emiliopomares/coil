@@ -142,6 +142,11 @@ protected:
     /// tested first).
     [[nodiscard]] virtual bool hitTest(foundation::Point position) const;
 
+    /// Whether this widget takes `position`, which is inside bounds(), ahead of its children
+    /// (SPEC-0040 rule 3a), e.g. a splitter's grab area that overlaps the edges of its panes.
+    /// Default: false.
+    [[nodiscard]] virtual bool hitTestBeforeChildren(foundation::Point position) const;
+
 private:
     /// Non-template part of insertChild. Precondition: `child` is not null.
     void insertOwned(std::size_t index, std::unique_ptr<Widget> child);

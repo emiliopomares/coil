@@ -44,6 +44,23 @@ void place(core::Widget& pane, foundation::Rect rect) {
     pane.arrange(rect);
 }
 
+/// `divider` widened by `margin` on each side along `axis`, kept within `content`.
+foundation::Rect widened(foundation::Rect divider, float margin, SplitAxis axis,
+                         foundation::Rect content) {
+    if (axis == SplitAxis::Horizontal) {
+        const float left = std::max(divider.left() - margin, content.left());
+        const float right = std::min(divider.right() + margin, content.right());
+        return foundation::Rect{
+            .origin = {.x = left, .y = divider.top()},
+            .size = {.width = std::max(right - left, 0.0F), .height = divider.size.height}};
+    }
+    const float top = std::max(divider.top() - margin, content.top());
+    const float bottom = std::min(divider.bottom() + margin, content.bottom());
+    return foundation::Rect{
+        .origin = {.x = divider.left(), .y = top},
+        .size = {.width = divider.size.width, .height = std::max(bottom - top, 0.0F)}};
+}
+
 } // namespace
 
 std::unique_ptr<Splitter> Splitter::create(core::UiContext& context, SplitAxis axis,
@@ -52,6 +69,7 @@ std::unique_ptr<Splitter> Splitter::create(core::UiContext& context, SplitAxis a
                                            SplitterStyle style) {
     COIL_EXPECTS(first != nullptr && second != nullptr);
     COIL_EXPECTS(std::isfinite(style.thickness) && style.thickness >= 0.0F);
+    COIL_EXPECTS(std::isfinite(style.grabMargin) && style.grabMargin >= 0.0F);
     auto splitter = std::make_unique<Splitter>(ConstructionKey{}, context, axis, style);
     splitter->m_first = &splitter->addChild(std::move(first));
     splitter->m_second = &splitter->addChild(std::move(second));
@@ -85,8 +103,7 @@ void Splitter::setOnFractionChanged(std::function<void(float)> onChanged) {
 core::Reply Splitter::onIntent(const core::RoutedIntent& event) {
     const core::Intent& intent = event.intent();
     if (const auto* down = std::get_if<core::PointerDown>(&intent)) {
-        if (down->button != platform::PointerButton::Primary ||
-            !contains(m_divider, down->position)) {
+        if (down->button != platform::PointerButton::Primary || !contains(m_grab, down->position)) {
             return core::Reply::unhandled();
         }
         const float dividerStart =
@@ -102,7 +119,7 @@ core::Reply Splitter::onIntent(const core::RoutedIntent& event) {
             dragTo(along(move->position) - m_drag->grabOffset - contentStart);
             return core::Reply::handled();
         }
-        const bool over = contains(m_divider, move->position);
+        const bool over = contains(m_grab, move->position);
         update(m_hovered, over);
         return over ? core::Reply::handled() : core::Reply::unhandled();
     }
@@ -111,7 +128,7 @@ core::Reply Splitter::onIntent(const core::RoutedIntent& event) {
             return core::Reply::unhandled();
         }
         m_drag.reset();
-        m_hovered = contains(m_divider, up->position);
+        m_hovered = contains(m_grab, up->position);
         invalidate();
         return core::Reply::handled().releasePointer();
     }
@@ -125,7 +142,7 @@ core::Reply Splitter::onIntent(const core::RoutedIntent& event) {
 }
 
 std::optional<platform::CursorShape> Splitter::cursor(foundation::Point position) const {
-    if (!m_drag && !contains(m_divider, position)) {
+    if (!m_drag && !contains(m_grab, position)) {
         return std::nullopt;
     }
     return m_axis == SplitAxis::Horizontal ? platform::CursorShape::ResizeHorizontal
@@ -173,6 +190,11 @@ void Splitter::arrangeContent(foundation::Rect contentBounds) {
               foundation::Rect{.origin = {.x = origin.x, .y = m_divider.bottom()},
                                .size = {.width = size.width, .height = m_available - first}});
     }
+    m_grab = widened(m_divider, m_style.grabMargin, m_axis, contentBounds);
+}
+
+bool Splitter::hitTestBeforeChildren(foundation::Point position) const {
+    return contains(m_grab, position);
 }
 
 void Splitter::paint(render::Painter& painter) const {

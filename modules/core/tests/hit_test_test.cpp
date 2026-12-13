@@ -163,6 +163,28 @@ TEST(HitTest, AC5_PassThroughWidget) {
     EXPECT_EQ(root.findWidgetAt(at(5.0F, 5.0F)), &root);
 }
 
+/// Claims every point left of x = 30 ahead of its children (SPEC-0040 rule 3a).
+class Grabber final : public Widget {
+public:
+    explicit Grabber(UiContext& ui)
+        : Widget(ui) {}
+
+protected:
+    [[nodiscard]] bool hitTestBeforeChildren(Point position) const override {
+        return position.x < 30.0F;
+    }
+};
+
+TEST(HitTest, R3a_AWidgetCanClaimPointsOverItsChildren) {
+    UiContext ui;
+    Probe root{ui};
+    Grabber& grabber = root.addChild(std::make_unique<Grabber>(ui));
+    const Probe& child = grabber.addChild(std::make_unique<Probe>(ui)); // fills the grabber
+    layOut(root);
+    EXPECT_EQ(root.findWidgetAt(at(10.0F, 50.0F)), &grabber);
+    EXPECT_EQ(root.findWidgetAt(at(100.0F, 50.0F)), &child);
+}
+
 TEST(HitTest, AC6_ClippedByAncestors) {
     UiContext ui;
     Offset root{ui};
