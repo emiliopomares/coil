@@ -101,11 +101,17 @@ struct InputSourceContractTraits<testing::FakeWindowSystem> {
 private:
     static constexpr PointerId kMouse{.value = 1};
 
-    template <typename Event>
-    static void inject(WindowSystem& system, Event event) {
+    /// The next timestamp, shared by every event type so events never go back in time. (A static
+    /// inside the inject template would be one counter per event type.)
+    static InputTimestamp nextTime() {
         static InputTimestamp next{};
         next += InputTimestamp{1};
-        event.time = next;
+        return next;
+    }
+
+    template <typename Event>
+    static void inject(WindowSystem& system, Event event) {
+        event.time = nextTime();
         auto& fake = dynamic_cast<testing::FakeWindowSystem&>(system);
         ASSERT_TRUE(succeeds(fake.injectInput(std::move(event))));
     }
@@ -339,6 +345,31 @@ TEST(FakeWindowSystem, CU2_RecordsTheLastCursorPerWindow) {
     EXPECT_EQ(windows.cursor(*second).value_or(CursorShape::Move), CursorShape::Arrow);
     EXPECT_EQ(windows.cursorChanges(*second).value_or(-1), 0);
     EXPECT_TRUE(failsWith(windows.cursor(WindowId{.value = 99}), ErrorCode::NotFound));
+}
+
+TEST(FakeWindowSystem, PO4_DefaultPositionsCascadeAndUserMovesAreReported) {
+    using Fake = testing::FakeWindowSystem;
+    Fake windows;
+    const Expected<WindowId> first = windows.createWindow(windowDesc());
+    WindowDesc placedDesc = windowDesc();
+    placedDesc.position = ScreenPoint{.x = 5, .y = 6};
+    const Expected<WindowId> placed = windows.createWindow(placedDesc);
+    const Expected<WindowId> second = windows.createWindow(windowDesc());
+    ASSERT_TRUE(succeeds(first));
+    ASSERT_TRUE(succeeds(placed));
+    ASSERT_TRUE(succeeds(second));
+    EXPECT_EQ(windows.position(*first).value_or(ScreenPoint{}), Fake::kDefaultPosition);
+    EXPECT_EQ(windows.position(*placed).value_or(ScreenPoint{}), (ScreenPoint{.x = 5, .y = 6}));
+    EXPECT_EQ(windows.position(*second).value_or(ScreenPoint{}),
+              (ScreenPoint{.x = Fake::kDefaultPosition.x + Fake::kCascade,
+                           .y = Fake::kDefaultPosition.y + Fake::kCascade}));
+
+    ASSERT_TRUE(succeeds(windows.userMove(*first, ScreenPoint{.x = -40, .y = 700})));
+
+    EXPECT_EQ(windows.position(*first).value_or(ScreenPoint{}), (ScreenPoint{.x = -40, .y = 700}));
+    EXPECT_EQ(windows.pollEvents(), std::vector<WindowEvent>{});
+    EXPECT_TRUE(
+        failsWith(windows.userMove(WindowId{.value = 99}, ScreenPoint{}), ErrorCode::NotFound));
 }
 
 TEST(FakeWindowSystem, AC8_UsesInjectedOrOwnClock) {
