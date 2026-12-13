@@ -138,6 +138,16 @@ TEST(CameraController, ScrollZoomsTowardsThePointerInViewCoordinates) {
     EXPECT_NE(controller.camera().target(), Vec3{}); // Off-centre pointer: the target moved.
 }
 
+TEST(CameraController, ZoomGoesStraightTowardsTheMiddleOfTheView) {
+    CameraController controller{home()};
+    controller.zoom(1.0F, kView.size);
+    EXPECT_FLOAT_EQ(controller.camera().distance(), 12.0F * viewport_demo::kZoomPerStep);
+    EXPECT_NEAR(controller.camera().target().x, 0.0F, 1e-4F) << "the middle is the target";
+    EXPECT_NEAR(controller.camera().target().z, 0.0F, 1e-4F);
+    controller.zoom(-1.0F, kView.size);
+    EXPECT_NEAR(controller.camera().distance(), 12.0F, 1e-4F) << "out undoes in";
+}
+
 TEST(CameraController, SidewaysScrollIsNotHandled) {
     CameraController controller{home()};
     const CameraController::Outcome sideways =

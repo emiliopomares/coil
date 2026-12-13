@@ -13,6 +13,7 @@ The reference implementations are in `examples/viewport/` (and, for paths, gradi
 | Node palette (drag a node type into the canvas) | `node_palette.hpp/.cpp` |
 | Scene outliner (a `coil::widgets::TreeView` of the scene, kind swatches) | `scene_outline.hpp/.cpp`, `connectOutliner` in `viewport_app.cpp` |
 | Icons pinned over the 3D view (projected per frame, shared selection with the outliner) | `scene_icons.hpp/.cpp` |
+| Floating navigation buttons in a view corner (zoom, reset, overlay toggle) | `view_toolbar.hpp/.cpp` |
 | Content cards, icons, drag ghost and drop highlight | `content_browser.hpp/.cpp`, `content_icons.hpp/.cpp` |
 | Icon source art (PNG, RGBA) | `examples/viewport/assets/` |
 
@@ -76,6 +77,9 @@ Every paint can be a solid `Color` or a linear, radial or sweep gradient. Prefer
 - **Hierarchy (outliner, folder tree):** use `coil::widgets::TreeView`. Do not build rows by hand.
   - Feed it `TreeItem`s with stable ids, and give each item its kind's colour as the `swatch`; groups get no swatch.
   - Unfold the root at start, and log selections, folds and activations through the injected callback.
+- **Overlays on a 3D view:** add them as children of the `Viewport` widget.
+  - Override `hitTest` so they take only the points over their own shapes; orbit, pan and zoom then work everywhere else.
+  - Draw a dark translucent disc or pill (`1A1A20` at 80–85 %) with a 1.5-DIP line icon on it. Use the kind's colour for a scene object and `D0D0D8` for a tool. A selected or toggled-on item is drawn in `4C9AFF`.
 - **Grid:** after the background fill, draw 1-DIP `fillRect` lines every 24 DIPs.
 - **Ghost (preview while dragging):** draw the real thing with every colour's alpha × 0.45 (the `faded(color, ghost)` helper). Leave interactive bits such as ports off the ghost.
 

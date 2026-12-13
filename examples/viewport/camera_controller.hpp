@@ -41,6 +41,10 @@ public:
     /// Back to the camera the controller was made with; ends any drag.
     void reset() noexcept;
 
+    /// Zooms by `steps` wheel steps (positive: in) towards the middle of a view `size` DIPs big,
+    /// as the wheel would with the pointer there.
+    void zoom(float steps, coil::foundation::Size size) noexcept;
+
 private:
     struct Drag {
         coil::platform::PointerId pointer;

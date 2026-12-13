@@ -657,6 +657,71 @@ TEST(ViewportDemo, SceneIconsAndTheOutlinerShareOneSelection) {
         << "the row's object is now the ringed icon";
 }
 
+/// The middle of the view toolbar's button `index` (0: zoom in ... 3: scene icons), from the view's
+/// top-right corner: 10 in, 4 of padding, 28-DIP buttons 4 apart.
+Point toolbarButton(const Seen& seen, int index) {
+    const Rect rect = seen.surface.value_or(DrawSurface{}).rect;
+    return {.x = rect.left() + rect.size.width - 10.0F - 4.0F - 14.0F,
+            .y = rect.top() + 10.0F + 4.0F + 14.0F + (static_cast<float>(index) * 32.0F)};
+}
+
+constexpr Color kLightColour = Color::fromHex(0xF9A825FFU);
+
+/// Clicks the view toolbar, two waits apart: zoom in, zoom out, zoom out, reset, then hides the
+/// scene icons. Notes whether the first frame showed light icons and the lit (accent) eye.
+struct ToolbarScript {
+    bool iconsBefore = false;
+    bool accentBefore = false;
+    int lastWait = 0;
+
+    void operator()(int wait, FakeWindowSystem& windows, WindowId window, const Seen& seen) {
+        lastWait = wait;
+        constexpr std::array<int, 5> kButtons{0, 1, 1, 2, 3}; // in, out, out, reset, icons
+        if (wait == 1) {
+            iconsBefore = std::ranges::contains(seen.meshColors, kLightColour);
+            accentBefore = std::ranges::contains(seen.meshColors, kIconAccent);
+        }
+        if (wait % 2 == 1 && wait / 2 < static_cast<int>(kButtons.size())) {
+            click(windows, window,
+                  toolbarButton(seen, kButtons.at(static_cast<std::size_t>(wait / 2))));
+        }
+    }
+};
+
+void expectToolbarRun(const AppRun& run, const ToolbarScript& script);
+void expectToolbarCamera(const AppRun& run);
+
+TEST(ViewportDemo, TheViewToolbarZoomsResetsAndHidesTheSceneIcons) {
+    ToolbarScript script;
+    const AppRun run{[&script](int wait, FakeWindowSystem& windows, WindowId window,
+                               const Seen& seen) { script(wait, windows, window, seen); },
+                     [&script](const Seen& /*seen*/) { return script.lastWait >= 11; }};
+    EXPECT_EQ(run.result, 0);
+    expectToolbarRun(run, script);
+}
+
+/// Zoom in, zoom out, zoom out, reset: one scene draw each after the first.
+void expectToolbarCamera(const AppRun& run) {
+    ASSERT_EQ(run.seen.draws.size(), 5U) << "hiding the icons does not redraw the scene";
+    const float home = viewport_demo::homeCamera().distance();
+    const float step = viewport_demo::kZoomPerStep;
+    EXPECT_FLOAT_EQ(run.seen.draws.at(1).distance, home * step);
+    EXPECT_NEAR(run.seen.draws.at(2).distance, home, 1e-3F);
+    EXPECT_NEAR(run.seen.draws.at(3).distance, home / step, 1e-3F);
+    EXPECT_FLOAT_EQ(run.seen.draws.at(4).distance, home);
+}
+
+/// What ToolbarScript should have done: the four camera changes, then the icons gone.
+void expectToolbarRun(const AppRun& run, const ToolbarScript& script) {
+    expectToolbarCamera(run);
+    EXPECT_TRUE(script.iconsBefore && script.accentBefore) << "icons shown, the eye lit";
+    EXPECT_FALSE(std::ranges::contains(run.seen.meshColors, kLightColour)) << "icons hidden";
+    EXPECT_FALSE(std::ranges::contains(run.seen.meshColors, kIconAccent)) << "the eye unlit";
+    EXPECT_EQ(missing(run.echoed, {"view: zoom in", "view: zoom out", "view: reset",
+                                   "view: scene icons hidden"}),
+              std::vector<std::string>{});
+}
+
 TEST(ViewportDemo, ActivatingTheMainCameraInTheOutlinerResetsTheView) {
     const AppRun run{[](int wait, FakeWindowSystem& windows, WindowId window, const Seen& seen) {
                          if (wait == 1) {

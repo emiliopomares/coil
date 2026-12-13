@@ -49,6 +49,11 @@ void CameraController::reset() noexcept {
     m_drag.reset();
 }
 
+void CameraController::zoom(float steps, coil::foundation::Size size) noexcept {
+    m_camera.zoomAt(steps, coil::foundation::Point{.x = size.width / 2.0F, .y = size.height / 2.0F},
+                    size);
+}
+
 CameraController::Outcome CameraController::handle(const coil::core::RoutedIntent& event,
                                                    Rect view) {
     const coil::core::Intent& intent = event.intent();

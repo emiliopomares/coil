@@ -12,6 +12,7 @@
 #include "orbit_camera.hpp"
 #include "scene_icons.hpp"
 #include "scene_outline.hpp"
+#include "view_toolbar.hpp"
 
 #include <coil/core/routing.hpp>
 #include <coil/core/ui_context.hpp>
@@ -414,6 +415,7 @@ struct Editor {
     coil::widgets::Button* reset = nullptr;
     coil::widgets::TreeView* outliner = nullptr;
     SceneIcons* icons = nullptr;
+    ViewToolbar* toolbar = nullptr;
 };
 
 /// The outliner: a heading, the "Reset view" button, then the scene's objects as a tree that fills
@@ -540,6 +542,37 @@ void connectOutliner(coil::widgets::TreeView& tree, SceneIcons& icons,
             log.add(std::format("outliner: activated {}", describe(*object)));
             if (object->kind == SceneKind::Camera) {
                 viewFromCamera();
+            }
+        });
+}
+
+/// Wires the view toolbar: zoom in and out towards the middle of `viewport`, reset the camera, and
+/// show or hide `icons`, logging "view: zoom in", "view: zoom out", "view: reset", "view: scene
+/// icons shown" or "view: scene icons hidden". `cameraMoved` follows every camera change.
+template <typename CameraMoved>
+void connectToolbar(ViewToolbar& toolbar, const coil::widgets::Viewport& viewport,
+                    SceneIcons& icons, CameraController& controller, EventLog& log,
+                    CameraMoved cameraMoved) {
+    toolbar.setOnAction(
+        [&toolbar, &viewport, &icons, &controller, &log, cameraMoved](ViewAction action) {
+            switch (action) {
+            case ViewAction::ZoomIn:
+            case ViewAction::ZoomOut:
+                controller.zoom(action == ViewAction::ZoomIn ? 1.0F : -1.0F,
+                                viewport.contentBounds().size);
+                log.add(action == ViewAction::ZoomIn ? "view: zoom in" : "view: zoom out");
+                cameraMoved();
+                break;
+            case ViewAction::ResetView:
+                controller.reset();
+                log.add("view: reset");
+                cameraMoved();
+                break;
+            case ViewAction::ToggleIcons:
+                icons.setShown(!icons.isShown());
+                toolbar.setIconsShown(icons.isShown());
+                log.add(icons.isShown() ? "view: scene icons shown" : "view: scene icons hidden");
+                break;
             }
         });
 }
@@ -1233,6 +1266,7 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
     std::unique_ptr<coil::widgets::Viewport> viewport = coil::widgets::Viewport::create(context);
     editor.icons = &viewport->addChild(std::make_unique<SceneIcons>(
         context, scene, [&controller] { return controller.camera(); }));
+    editor.toolbar = &viewport->addChild(std::make_unique<ViewToolbar>(context));
     viewport->setBackground(kViewportFill);
     editor.viewport = viewport.get();
     NodeCanvas* canvas = nullptr; // Owned by the node editor, which lives as long as the app.
@@ -1379,6 +1413,7 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
         controller.reset();
         cameraMoved();
     });
+    connectToolbar(*editor.toolbar, *editor.viewport, *editor.icons, controller, log, cameraMoved);
     connectOutliner(*editor.outliner, *editor.icons, scene, log, [&controller, &cameraMoved] {
         controller.reset();
         cameraMoved();
