@@ -46,6 +46,11 @@ inline constexpr float kMinView = 160.0F;
 inline constexpr float kMinBrowser = 120.0F;
 /// What the bottom panel can show, in its dropdown's order.
 inline constexpr std::array<std::string_view, 2> kPanelNames{"File explorer", "Console log"};
+/// What the main panel (right of the outliner, above the status bar) can show, in its dropdown's
+/// order.
+inline constexpr std::array<std::string_view, 2> kMainPanelNames{"3D viewport", "Node editor"};
+/// The share of the node editor's width the canvas takes; the palette has the rest.
+inline constexpr float kNodeCanvasFraction = 0.8F;
 /// The alert shown when a content file is dropped on the viewport.
 inline constexpr std::string_view kDropTitle = "Dropped on the viewport";
 
@@ -115,17 +120,20 @@ using RenderingFactory = std::function<coil::foundation::Expected<std::unique_pt
     coil::platform::WindowId)>;
 
 /// Opens one resizable window (kTitle, kSize) laid out as an editor: an outliner on the left with a
-/// "Reset view" button, a 3D viewport on the right, and a status bar under it showing cameraText;
+/// "Reset view" button, on the right a main panel whose header dropdown switches it between
+/// kMainPanelNames: a 3D viewport or a node editor (a canvas of Source, Add and Result nodes, wired
+/// outlet to inlet, fed by dragging from a palette on its right; see NodeCanvas), and a status bar
+/// under it showing cameraText;
 /// under all three, a bottom panel whose header dropdown switches it between kPanelNames: a content
 /// browser of `content`'s folders (see ContentBrowser) or a console listing every event the app
 /// receives (window events, input, and what the app does with them: folders opened, drops, alerts,
-/// panel switches), each line also given to `echo` if set (e.g. to print it). Every divider can be
-/// dragged. A content card dropped on the viewport opens an alert (kDropTitle) with the
-/// file's absolute path, closed with OK or Escape. The viewport shows a surface the size of its
-/// content, which the scene renderer redraws whenever the camera moves or the surface changes size;
-/// the camera is driven by CameraController. Frames are rendered only when something changed, at
-/// most one per kFrameInterval of `clock`. Runs until the user asks to close the window; returns 0,
-/// or 1 on an error (on stderr).
+/// panel switches, node graph changes), each line also given to `echo` if set (e.g. to print it).
+/// Every divider can be dragged. A content card dropped on the viewport opens an alert (kDropTitle)
+/// with the file's absolute path, closed with OK or Escape. The viewport shows a surface the size
+/// of its content, which the scene renderer redraws whenever the camera moves or the surface
+/// changes size; the camera is driven by CameraController. Frames are rendered only when something
+/// changed, at most one per kFrameInterval of `clock`. Runs until the user asks to close the
+/// window; returns 0, or 1 on an error (on stderr).
 [[nodiscard]] int runViewportDemo(coil::platform::WindowSystem& windows,
                                   coil::platform::InputSource& input,
                                   const RenderingFactory& rendering,

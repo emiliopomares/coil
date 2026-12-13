@@ -1,6 +1,7 @@
 // The viewport demo (ADR-0020 slice 6) on fakes: the viewport's surface follows its size, the scene
 // is redrawn when the camera moves or the surface changes, and the panels can be resized.
 #include "content_browser.hpp"
+#include "node_graph.hpp"
 #include "orbit_camera.hpp"
 #include "viewport_app.hpp"
 
@@ -706,6 +707,73 @@ TEST(PanelSwitchDemo, TheLogRecordsFoldersDropsAndAlerts) {
                              std::format("dropped {} on the viewport at", path),
                              std::format("alert shown: {}: {}", viewport_demo::kDropTitle, path),
                              "alert closed", "pointer 1 moved to"}),
+        std::vector<std::string>{});
+}
+
+/// Switches the main panel to the node editor, drags a Source and an Add node from the palette
+/// onto the canvas and wires the Source's outlet to the Add's first inlet, one step per frame.
+/// Nodes are dropped left of the palette's "Source node" row, so their ports are found from where
+/// they were dropped (a node is centred on its drop point). Then drops a content card where the
+/// viewport was, which must do nothing now that the viewport is hidden.
+struct GraphSteps {
+    int step = 0;
+    bool viewportHidden = false;
+    bool portsShown = false; ///< Both nodes' port labels, once they were dropped.
+    Point viewCentre{};
+};
+
+void buildAGraph(GraphSteps& steps, FakeWindowSystem& windows, WindowId window, const Seen& seen) {
+    int& step = steps.step;
+    const Point row = seen.at("Source node");
+    const Point source{.x = row.x - 450.0F, .y = row.y + 100.0F};
+    const Point add{.x = row.x - 200.0F, .y = row.y + 100.0F};
+    if (step == 0 && seen.shows("3D viewport")) {
+        steps.viewCentre = seen.viewCentre();
+        click(windows, window, seen.at("3D viewport")); // opens the list
+        step = 1;
+    } else if (step == 1 && seen.shows("Node editor")) {
+        click(windows, window, seen.at("Node editor")); // its row
+        step = 2;
+    } else if (step == 2 && seen.shows("Source node")) {
+        steps.viewportHidden = !seen.surface.has_value();
+        drag(windows, window, PointerButton::Primary, row, source);
+        step = 3;
+    } else if (step == 3 && seen.shows("Source")) {
+        drag(windows, window, PointerButton::Primary, seen.at("Add node"), add);
+        step = 4;
+    } else if (step == 4 && seen.shows("Add")) {
+        // Source (58 high): its outlet 9 below its centre, on its right edge. Add (82 high): its
+        // first inlet 3 above its centre, on its left edge.
+        drag(windows, window, PointerButton::Primary,
+             Point{.x = source.x + (viewport_demo::kNodeWidth / 2.0F), .y = source.y + 9.0F},
+             Point{.x = add.x - (viewport_demo::kNodeWidth / 2.0F), .y = add.y - 3.0F});
+        step = 5;
+    } else if (step == 5) {
+        steps.portsShown = seen.shows("value") && seen.shows("sum");
+        drag(windows, window, PointerButton::Primary, seen.at("logo.png"), steps.viewCentre);
+        step = 6;
+    } else if (step == 6) {
+        step = 7; // A frame after the card was dropped.
+    }
+}
+
+TEST(NodeEditorDemo, TheMainDropdownSwitchesToANodeEditorWhereNodesAreDroppedAndWired) {
+    GraphSteps steps;
+    const AppRun run{[&steps](int /*wait*/, FakeWindowSystem& windows, WindowId window,
+                              const Seen& seen) { buildAGraph(steps, windows, window, seen); },
+                     [&steps](const Seen& /*seen*/) { return steps.step == 7; },
+                     AppRun::Pace::OncePerFrame};
+    EXPECT_EQ(run.result, 0);
+    EXPECT_EQ(steps.step, 7);
+    EXPECT_TRUE(steps.viewportHidden);
+    // The card dropped where the hidden viewport was did nothing.
+    const bool dropIgnored = !anyContains(run.echoed, "dropped") &&
+                             !run.seen.shows(std::string{viewport_demo::kDropTitle});
+    EXPECT_TRUE(dropIgnored);
+    EXPECT_TRUE(steps.portsShown);
+    EXPECT_EQ(
+        missing(run.echoed, {"main panel switched to Node editor", "node added: Source #1 at",
+                             "node added: Add #2 at", "link made: Source #1.value -> Add #2.a"}),
         std::vector<std::string>{});
 }
 

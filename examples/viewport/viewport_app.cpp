@@ -6,6 +6,8 @@
 #include "content_icons.hpp"
 #include "content_model.hpp"
 #include "event_log.hpp"
+#include "node_canvas.hpp"
+#include "node_palette.hpp"
 #include "orbit_camera.hpp"
 #include "panel_switcher.hpp"
 
@@ -194,6 +196,8 @@ Expected<std::unique_ptr<coil::widgets::Label>> placedLabel(coil::core::UiContex
 /// The root and the widgets the app talks to.
 struct Editor {
     std::unique_ptr<coil::core::Widget> root;
+    PanelSwitcher* main = nullptr;                          ///< The viewport or the node editor.
+    std::unique_ptr<coil::widgets::DropdownPopup> mainList; ///< main's list, for the top layer.
     coil::widgets::Viewport* viewport = nullptr;
     coil::widgets::Label* status = nullptr;
     coil::widgets::Button* reset = nullptr;
@@ -266,9 +270,46 @@ Expected<std::unique_ptr<Panel>> buildStatusBar(coil::core::UiContext& context,
     return panel;
 }
 
-/// Outliner | (viewport / status bar), split by two draggable dividers: the top of the window.
+/// A dropdown offering `names`, the first chosen.
+Expected<std::unique_ptr<coil::widgets::Dropdown>>
+makeDropdown(coil::core::UiContext& context, const coil::render::TextShaper& shaper,
+             coil::render::FontId font, std::span<const std::string_view> names) {
+    std::vector<std::string> options;
+    options.reserve(names.size());
+    for (const std::string_view name : names) {
+        options.emplace_back(name);
+    }
+    return coil::widgets::Dropdown::create(
+        context, shaper,
+        coil::widgets::DropdownStyle{.text = {.font = font, .size = kFontSize, .color = kText}},
+        std::move(options));
+}
+
+/// The node editor: its canvas | the palette feeding it, split by a draggable divider.
+Expected<std::unique_ptr<coil::core::Widget>>
+buildNodeEditor(coil::core::UiContext& context, const coil::render::TextShaper& shaper,
+                coil::render::FontId font, GraphReport report) {
+    Expected<std::unique_ptr<NodeCanvas>> canvas =
+        NodeCanvas::create(context, shaper, font, kFontSize, std::move(report));
+    if (!canvas) {
+        return std::unexpected{canvas.error()};
+    }
+    Expected<std::unique_ptr<NodePalette>> palette =
+        NodePalette::create(context, shaper, font, kFontSize, **canvas);
+    if (!palette) {
+        return std::unexpected{palette.error()};
+    }
+    std::unique_ptr<coil::widgets::Splitter> split = coil::widgets::Splitter::create(
+        context, coil::widgets::SplitAxis::Horizontal, std::move(*canvas), std::move(*palette));
+    split->setFraction(kNodeCanvasFraction);
+    split->setMinimums({.first = kMinView, .second = kMinPanel});
+    return split;
+}
+
+/// Outliner | (main panel / status bar), split by two draggable dividers: the top of the window.
+/// The main panel shows the viewport or the node editor, which tells `report` about graph changes.
 Expected<Editor> buildEditor(coil::core::UiContext& context, const coil::render::TextShaper& shaper,
-                             coil::render::FontId font) {
+                             coil::render::FontId font, GraphReport report) {
     Editor editor;
     Expected<std::unique_ptr<Panel>> outliner = buildOutliner(context, shaper, font, editor);
     if (!outliner) {
@@ -281,9 +322,27 @@ Expected<Editor> buildEditor(coil::core::UiContext& context, const coil::render:
     std::unique_ptr<coil::widgets::Viewport> viewport = coil::widgets::Viewport::create(context);
     viewport->setBackground(kViewportFill);
     editor.viewport = viewport.get();
+    Expected<std::unique_ptr<coil::core::Widget>> nodes =
+        buildNodeEditor(context, shaper, font, std::move(report));
+    if (!nodes) {
+        return std::unexpected{nodes.error()};
+    }
+    Expected<std::unique_ptr<coil::widgets::Dropdown>> dropdown =
+        makeDropdown(context, shaper, font, kMainPanelNames);
+    if (!dropdown) {
+        return std::unexpected{dropdown.error()};
+    }
+    editor.mainList = (*dropdown)->takePopup();
+    std::vector<std::unique_ptr<coil::core::Widget>> panels;
+    panels.reserve(kMainPanelNames.size());
+    panels.push_back(std::move(viewport));
+    panels.push_back(std::move(*nodes));
+    auto main =
+        std::make_unique<PanelSwitcher>(context, std::move(*dropdown), std::move(panels), 0);
+    editor.main = main.get();
 
     std::unique_ptr<coil::widgets::Splitter> right = coil::widgets::Splitter::create(
-        context, coil::widgets::SplitAxis::Vertical, std::move(viewport), std::move(*statusBar));
+        context, coil::widgets::SplitAxis::Vertical, std::move(main), std::move(*statusBar));
     right->setFraction(kViewportFraction);
     right->setMinimums({.first = kMinView, .second = kMinStatus});
     std::unique_ptr<coil::widgets::Splitter> root = coil::widgets::Splitter::create(
@@ -467,8 +526,7 @@ struct WindowTree {
 /// The editor on top, the bottom panel (the content browser's folders | cards or the console,
 /// picked by a dropdown) under it, and over both the drag ghost and the dropdown's list, in a
 /// stacking root.
-WindowTree buildWindowTree(coil::core::UiContext& context,
-                           std::unique_ptr<coil::core::Widget> editor, ContentBrowser& browser,
+WindowTree buildWindowTree(coil::core::UiContext& context, Editor& editor, ContentBrowser& browser,
                            BottomPanel bottomPanel, std::unique_ptr<DragGhost> ghost) {
     std::unique_ptr<coil::widgets::Splitter> content =
         coil::widgets::Splitter::create(context, coil::widgets::SplitAxis::Horizontal,
@@ -484,28 +542,14 @@ WindowTree buildWindowTree(coil::core::UiContext& context,
                                                   std::move(panels), 0);
     WindowTree tree{.root = std::make_unique<Stack>(context), .bottom = bottom.get()};
     std::unique_ptr<coil::widgets::Splitter> split = coil::widgets::Splitter::create(
-        context, coil::widgets::SplitAxis::Vertical, std::move(editor), std::move(bottom));
+        context, coil::widgets::SplitAxis::Vertical, std::move(editor.root), std::move(bottom));
     split->setFraction(kEditorFraction);
     split->setMinimums({.first = kMinView + kMinStatus, .second = kMinBrowser});
     tree.root->addChild(std::move(split));
     tree.root->addChild(std::move(ghost));
+    tree.root->addChild(std::move(editor.mainList));
     tree.root->addChild(std::move(list));
     return tree;
-}
-
-/// The dropdown that switches the bottom panel between kPanelNames.
-Expected<std::unique_ptr<coil::widgets::Dropdown>>
-makePanelDropdown(coil::core::UiContext& context, const coil::render::TextShaper& shaper,
-                  coil::render::FontId font) {
-    std::vector<std::string> names;
-    names.reserve(kPanelNames.size());
-    for (const std::string_view name : kPanelNames) {
-        names.emplace_back(name);
-    }
-    return coil::widgets::Dropdown::create(
-        context, shaper,
-        coil::widgets::DropdownStyle{.text = {.font = font, .size = kFontSize, .color = kText}},
-        std::move(names));
 }
 
 /// Runs the app in `window`, drawing with `rendering`, until the user closes it.
@@ -532,14 +576,19 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
     EventLog log{clock};
     log.setEcho(echo);
 
-    Expected<Editor> editor = buildEditor(context, shaper, font);
+    Expected<Editor> editor =
+        buildEditor(context, shaper, font, [&log](std::string line) { log.add(std::move(line)); });
     if (!editor) {
         return std::unexpected{editor.error()};
     }
     ContentIcons icons{rendering.renderer(), content.textureIcon, content.fbxIcon, kCardIcon};
     Expected<std::unique_ptr<DragGhost>> ghost = DragGhost::create(
         context, shaper, font, icons,
-        [viewport = editor->viewport] -> std::optional<coil::foundation::Rect> {
+        [viewport = editor->viewport,
+         main = editor->main] -> std::optional<coil::foundation::Rect> {
+            if (main->shown() != 0) {
+                return std::nullopt; // The viewport is not on screen.
+            }
             return viewport->contentBounds();
         },
         reportError);
@@ -565,12 +614,12 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
         log.add(std::format("folder opened: {}", location));
     });
     Expected<std::unique_ptr<coil::widgets::Dropdown>> dropdown =
-        makePanelDropdown(context, shaper, font);
+        makeDropdown(context, shaper, font, kPanelNames);
     if (!dropdown) {
         return std::unexpected{dropdown.error()};
     }
     WindowTree tree = buildWindowTree(
-        context, std::move(editor->root), **browser,
+        context, *editor, **browser,
         BottomPanel{
             .dropdown = std::move(*dropdown),
             .console = std::make_unique<ConsoleView>(
@@ -582,6 +631,12 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
         log.add(std::format("panel switched to {}",
                             *std::next(kPanelNames.begin(), static_cast<std::ptrdiff_t>(index))));
         defer([bottom, index] { bottom->show(index); });
+    });
+    editor->main->dropdown().setOnSelect([&log, &defer, main = editor->main](std::size_t index) {
+        log.add(
+            std::format("main panel switched to {}",
+                        *std::next(kMainPanelNames.begin(), static_cast<std::ptrdiff_t>(index))));
+        defer([main, index] { main->show(index); });
     });
     alerts = std::make_unique<Alerts>(context, shaper, font, *tree.root, defer, log);
 

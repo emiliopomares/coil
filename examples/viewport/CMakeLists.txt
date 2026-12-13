@@ -5,7 +5,8 @@
 # FreeType, and decodes the content browser's icons with libspng.
 add_library(coil_example_viewport
     orbit_camera.cpp camera_controller.cpp content_model.cpp content_icons.cpp content_browser.cpp
-    event_log.cpp console_view.cpp panel_switcher.cpp viewport_app.cpp)
+    event_log.cpp console_view.cpp panel_switcher.cpp node_graph.cpp node_canvas.cpp
+    node_palette.cpp viewport_app.cpp)
 add_library(coil::example_viewport ALIAS coil_example_viewport)
 target_include_directories(coil_example_viewport PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(coil_example_viewport
