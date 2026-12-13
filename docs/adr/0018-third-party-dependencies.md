@@ -15,7 +15,7 @@ changing one place.
 | FreeType + HarfBuzz | Font rasterization and text shaping | `backends/text_freetype` | O-2 |
 | msgpack-cxx | Remote wire encoding | `modules/remote` (private) | O-1 |
 | nlohmann/json | JSON (MCP, workspaces) | `modules/json` (private) | O-8. Public API is `Value` ↔ JSON only |
-| libspng (+ zlib) | PNG encoding for captures | `backends/image_spng` | O-9 |
+| libspng (+ zlib) | PNG decoding (icons, thumbnails) and encoding for captures | `backends/image_spng` | O-9. Decoding added 2026-12-13 |
 | cpp-httplib | MCP Streamable HTTP transport (loopback) | `backends/mcp_http` | O-10. No TLS needed |
 
 Adding, removing or relocating a dependency requires amending this ADR.

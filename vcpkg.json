@@ -13,6 +13,7 @@
             "name": "harfbuzz",
             "default-features": false
         },
+        "libspng",
         "sdl3"
     ]
 }

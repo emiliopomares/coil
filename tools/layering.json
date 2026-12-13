@@ -16,6 +16,7 @@
         "app": ["docking", "mcp", "remote", "plugin"]
     },
     "backends": {
+        "image_spng": [],
         "platform_sdl3": ["platform"],
         "render_opengl": ["render", "tasks"],
         "render_software": ["render", "tasks"],
