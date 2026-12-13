@@ -1,15 +1,18 @@
 // The viewport demo (ADR-0020 slice 6) on fakes: the viewport's surface follows its size, the scene
 // is redrawn when the camera moves or the surface changes, and the panels can be resized.
+#include "content_browser.hpp"
 #include "orbit_camera.hpp"
 #include "viewport_app.hpp"
 
 #include <coil/core/ui_window.hpp>
 #include <coil/foundation/error.hpp>
 #include <coil/foundation/geometry.hpp>
+#include <coil/foundation/image.hpp>
 #include <coil/platform/input_source.hpp>
 #include <coil/platform/testing/fake_clock.hpp>
 #include <coil/platform/testing/fake_window_system.hpp>
 #include <coil/platform/window_system.hpp>
+#include <coil/render/color.hpp>
 #include <coil/render/draw_list.hpp>
 #include <coil/render/render_backend.hpp>
 #include <coil/render/surface.hpp>
@@ -21,8 +24,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -52,10 +57,12 @@ using coil::platform::WindowId;
 using coil::platform::WindowSize;
 using coil::platform::testing::FakeClock;
 using coil::platform::testing::FakeWindowSystem;
+using coil::render::Color;
 using coil::render::DrawCommand;
 using coil::render::DrawGlyphRun;
 using coil::render::DrawList;
 using coil::render::DrawSurface;
+using coil::render::FillRoundedRect;
 using coil::render::FontId;
 using coil::render::RenderBackend;
 using coil::render::RenderTargetId;
@@ -67,7 +74,8 @@ using viewport_demo::OrbitCamera;
 using viewport_demo::Vec3;
 
 constexpr PointerId kMouse{.value = 1};
-/// The app's only render target and surface (the recording backend numbers both from 1).
+/// The app's only render target, and its scene surface: the recording backend numbers both from 1,
+/// and the scene's surface is made before the card icons'.
 constexpr RenderTargetId kTarget{.value = 1};
 constexpr SurfaceId kSurface{.value = 1};
 /// After this many waits the hook closes the window whatever happened, so a broken app still ends.
@@ -127,6 +135,10 @@ struct Seen {
     /// are code points).
     std::optional<DrawSurface> surface;
     std::vector<std::string> texts;
+    /// Where each of those texts starts (baseline origin), in the same order.
+    std::vector<Point> origins;
+    /// The colours of the newest frame's rounded rectangles (card bodies and headers, buttons).
+    std::vector<Color> roundedFills;
     std::optional<SurfaceSize> surfaceSize;
     std::vector<SceneDraw> draws;
 
@@ -140,13 +152,30 @@ struct Seen {
     [[nodiscard]] bool shows(const std::string& text) const {
         return std::ranges::find(texts, text) != texts.end();
     }
+
+    /// A point just inside the start of `text` (first match), or far outside the window.
+    [[nodiscard]] Point at(const std::string& text) const {
+        const auto found = std::ranges::find(texts, text);
+        if (found == texts.end()) {
+            return {.x = -100.0F, .y = -100.0F};
+        }
+        const Point origin = origins.at(static_cast<std::size_t>(found - texts.begin()));
+        return {.x = origin.x + 2.0F, .y = origin.y - 3.0F};
+    }
+
+    [[nodiscard]] bool fills(Color color) const {
+        return std::ranges::find(roundedFills, color) != roundedFills.end();
+    }
 };
 
 void record(const DrawList& frame, Seen& seen) {
     seen.surface.reset();
     seen.texts.clear();
+    seen.origins.clear();
+    seen.roundedFills.clear();
     for (const DrawCommand& command : frame.commands()) {
-        if (const auto* shown = std::get_if<DrawSurface>(&command)) {
+        if (const auto* shown = std::get_if<DrawSurface>(&command);
+            shown != nullptr && shown->surface == kSurface) {
             seen.surface = *shown;
         } else if (const auto* run = std::get_if<DrawGlyphRun>(&command)) {
             std::string text;
@@ -154,8 +183,26 @@ void record(const DrawList& frame, Seen& seen) {
                 text.push_back(static_cast<char>(glyph.glyph.value));
             }
             seen.texts.push_back(std::move(text));
+            seen.origins.push_back(run->origin);
+        } else if (const auto* fill = std::get_if<FillRoundedRect>(&command)) {
+            if (const auto* color = std::get_if<Color>(&fill->paint)) {
+                seen.roundedFills.push_back(*color);
+            }
         }
     }
+}
+
+/// The sample content shipped with the example, with 2 x 2 icons (red for textures, blue for FBX).
+viewport_demo::ContentSetup sampleContent() {
+    coil::Image texture(2, 2);
+    coil::Image fbx(2, 2);
+    for (coil::Pixel& pixel : texture.pixels()) {
+        pixel = coil::Pixel{.r = 255, .g = 0, .b = 0, .a = 255};
+    }
+    for (coil::Pixel& pixel : fbx.pixels()) {
+        pixel = coil::Pixel{.r = 0, .g = 0, .b = 255, .a = 255};
+    }
+    return {.root = COIL_VIEWPORT_CONTENT_DIR, .textureIcon = texture, .fbxIcon = fbx};
 }
 
 /// Runs the app on fakes. Before each wait, `script` gets the wait's number (from 1), the window
@@ -165,11 +212,16 @@ struct AppRun {
     using Script = std::function<void(int wait, FakeWindowSystem&, WindowId, const Seen&)>;
     using Done = std::function<bool(const Seen&)>;
 
-    AppRun(const Script& script, const Done& done)
-        : result{launch(script, done)} {}
+    /// How often the script runs. OncePerFrame: only when a new frame was drawn since its last run,
+    /// for scripts reacting to what is shown (input injected while the frame it reacted to is still
+    /// the newest would keep waking the loop before the next frame is due).
+    enum class Pace : std::uint8_t { EveryWait, OncePerFrame };
 
-    int launch(const Script& script, const Done& done) {
-        windows.setWaitHook([this, script, done] {
+    AppRun(const Script& script, const Done& done, Pace pace = Pace::EveryWait)
+        : result{launch(script, done, pace)} {}
+
+    int launch(const Script& script, const Done& done, Pace pace) {
+        windows.setWaitHook([this, script, done, pace] {
             ++waits;
             const std::vector<WindowId> ids = windows.windows();
             if (ids.empty()) {
@@ -187,14 +239,18 @@ struct AppRun {
                 EXPECT_TRUE(windows.requestClose(ids.front()).has_value());
                 return;
             }
-            script(waits, windows, ids.front(), seen);
+            if (pace == Pace::EveryWait || seen.frames > scriptedFrame) {
+                scriptedFrame = seen.frames;
+                script(waits, windows, ids.front(), seen);
+            }
         });
         const viewport_demo::RenderingFactory factory =
             [this](
                 WindowId /*window*/) -> Expected<std::unique_ptr<viewport_demo::WindowRendering>> {
             return std::make_unique<TestRendering>(renderer, seen.draws);
         };
-        return viewport_demo::runViewportDemo(windows, windows, factory, engine, font, clock);
+        return viewport_demo::runViewportDemo(windows, windows, factory, engine, font, clock,
+                                              content);
     }
 
     FakeClock clock;
@@ -202,7 +258,9 @@ struct AppRun {
     RecordingRenderBackend renderer;
     FakeTextEngine engine;
     FontId font = engine.addFont({});
+    viewport_demo::ContentSetup content = sampleContent();
     int waits = 0;
+    int scriptedFrame = 0;
     Seen seen;
     int result;
 };
@@ -379,6 +437,161 @@ TEST(ViewportDemo, TheSurfaceIsDestroyedWhenTheAppEnds) {
     EXPECT_EQ(after.error().code(), ErrorCode::NotFound);
 }
 
+/// A primary click at `at`.
+void click(FakeWindowSystem& windows, WindowId window, Point at) {
+    drag(windows, window, PointerButton::Primary, at, at);
+}
+
+/// The absolute path the app shows for the sample content file `relative`.
+std::string samplePath(const std::string& relative) {
+    return std::filesystem::canonical(std::filesystem::path{COIL_VIEWPORT_CONTENT_DIR} / relative)
+        .string();
+}
+
+TEST(ContentBrowserDemo, ShowsTheRootsFoldersAndOnlyItsImageAndFbxCards) {
+    const std::unique_ptr<AppRun> run = runToFirstFrame();
+    const Seen& seen = run->seen;
+    EXPECT_TRUE(seen.shows("content"));
+    EXPECT_TRUE(seen.shows("Meshes/"));
+    EXPECT_TRUE(seen.shows("Textures/"));
+    EXPECT_FALSE(seen.shows("../")); // no parent at the root
+    EXPECT_TRUE(seen.shows("logo.png"));
+    EXPECT_TRUE(seen.shows("Texture"));
+    EXPECT_TRUE(seen.fills(viewport_demo::kTextureHeader));
+    EXPECT_FALSE(seen.shows("README.txt"));
+    EXPECT_FALSE(seen.shows("FBX")); // no FBX file at the root
+}
+
+TEST(ContentBrowserDemo, AFolderClickShowsItsYellowFbxCardsAndTheParentGoesBack) {
+    bool sawMeshes = false;
+    const AppRun run{
+        [&sawMeshes](int /*wait*/, FakeWindowSystem& windows, WindowId window, const Seen& seen) {
+            if (seen.shows("Meshes/")) {
+                click(windows, window, seen.at("Meshes/"));
+            } else if (seen.shows("content/Meshes")) {
+                sawMeshes = seen.shows("crate.fbx") && seen.shows("barrel.fbx") &&
+                            seen.shows("FBX") && seen.shows("Props/") &&
+                            seen.fills(viewport_demo::kFbxHeader) &&
+                            !seen.fills(viewport_demo::kTextureHeader);
+                click(windows, window, seen.at("../"));
+            }
+        },
+        [&sawMeshes](const Seen& seen) { return sawMeshes && seen.shows("logo.png"); },
+        AppRun::Pace::OncePerFrame};
+    EXPECT_EQ(run.result, 0);
+    EXPECT_TRUE(sawMeshes);
+    EXPECT_TRUE(run.seen.shows("logo.png")); // back at the root
+    EXPECT_TRUE(run.seen.shows("content"));
+}
+
+TEST(ContentBrowserDemo, DroppingACardOnTheViewportAlertsItsAbsolutePathUntilOk) {
+    const std::string path = samplePath("logo.png");
+    bool alerted = false;
+    const AppRun run{
+        [&alerted, &path](int wait, FakeWindowSystem& windows, WindowId window, const Seen& seen) {
+            if (wait == 1) {
+                drag(windows, window, PointerButton::Primary, seen.at("logo.png"),
+                     seen.viewCentre());
+            } else if (seen.shows(std::string{viewport_demo::kDropTitle})) {
+                alerted = seen.shows(path);
+                click(windows, window, seen.at("OK"));
+            }
+        },
+        [&alerted](const Seen& seen) {
+            return alerted && !seen.shows(std::string{viewport_demo::kDropTitle});
+        },
+        AppRun::Pace::OncePerFrame};
+    EXPECT_EQ(run.result, 0);
+    EXPECT_TRUE(alerted);
+    EXPECT_FALSE(run.seen.shows(std::string{viewport_demo::kDropTitle})); // OK closed it
+    EXPECT_EQ(run.seen.draws.size(), 1U); // the drag never reached the camera
+}
+
+TEST(ContentBrowserDemo, AnFbxCardDropsTooAndEscapeClosesTheAlert) {
+    const std::string path = samplePath("Meshes/crate.fbx");
+    bool alerted = false;
+    const AppRun run{[&alerted, &path](int /*wait*/, FakeWindowSystem& windows, WindowId window,
+                                       const Seen& seen) {
+                         if (seen.shows(std::string{viewport_demo::kDropTitle})) {
+                             alerted = seen.shows(path);
+                             inject(windows, KeyPressed{.window = window, .key = Key::Escape});
+                         } else if (seen.shows("crate.fbx") && !alerted) {
+                             drag(windows, window, PointerButton::Primary, seen.at("crate.fbx"),
+                                  seen.viewCentre());
+                         } else if (seen.shows("Meshes/")) {
+                             click(windows, window, seen.at("Meshes/"));
+                         }
+                     },
+                     [&alerted](const Seen& seen) {
+                         return alerted && !seen.shows(std::string{viewport_demo::kDropTitle});
+                     },
+                     AppRun::Pace::OncePerFrame};
+    EXPECT_EQ(run.result, 0);
+    EXPECT_TRUE(alerted);
+    EXPECT_FALSE(run.seen.shows(std::string{viewport_demo::kDropTitle}));
+}
+
+TEST(ContentBrowserDemo, DroppingElsewhereOrClickingACardAlertsNothing) {
+    const AppRun run{[](int wait, FakeWindowSystem& windows, WindowId window, const Seen& seen) {
+                         if (wait == 1) {
+                             // Onto the folder pane, then a plain click on the card.
+                             drag(windows, window, PointerButton::Primary, seen.at("logo.png"),
+                                  seen.at("Textures/"));
+                             click(windows, window, seen.at("logo.png"));
+                         }
+                     },
+                     [](const Seen& seen) { return seen.frames >= 3; }};
+    EXPECT_EQ(run.result, 0);
+    EXPECT_FALSE(run.seen.shows(std::string{viewport_demo::kDropTitle}));
+    EXPECT_TRUE(run.seen.shows("logo.png")); // still at the root: the drop opened nothing
+}
+
+TEST(ContentBrowserDemo, CardIconsAreSurfacesTheIconSizeInPixels) {
+    const AppRun run{[](int wait, FakeWindowSystem& windows, WindowId window, const Seen& /*s*/) {
+                         if (wait == 1) {
+                             EXPECT_TRUE(windows.changeDisplayScale(window, 2.0F).has_value());
+                         }
+                     },
+                     [](const Seen& seen) { return seen.draws.size() >= 2; }};
+    EXPECT_EQ(run.result, 0);
+    // Made after the scene's surface: 2 (textures) and 3 (FBX), destroyed when the app ended.
+    EXPECT_EQ(run.renderer.surfaceSize(SurfaceId{.value = 2}).error().code(), ErrorCode::NotFound);
+}
+
+/// A loader that knows only the two icon files: a 1 x 1 image whose red channel is the name's
+/// length, else NotFound.
+Expected<coil::Image> fakeLoad(const std::filesystem::path& file) {
+    const std::string name = file.filename().string();
+    if (name != viewport_demo::kTextureIconFile && name != viewport_demo::kFbxIconFile) {
+        return std::unexpected{coil::Error{ErrorCode::NotFound, name}};
+    }
+    coil::Image image(1, 1);
+    image.pixels().front() = coil::Pixel{.r = static_cast<std::uint8_t>(name.size())};
+    return image;
+}
+
+Expected<coil::Image> failingLoad(const std::filesystem::path& file) {
+    return std::unexpected{coil::Error{ErrorCode::InvalidArgument, file.string()}};
+}
+
+TEST(ContentSetup, LoadsBothIconsFromTheAssetsFolder) {
+    const auto setup = viewport_demo::loadContentSetup("/some/content", "/assets", &fakeLoad);
+    ASSERT_TRUE(setup.has_value());
+    EXPECT_EQ(setup->root, std::filesystem::path{"/some/content"});
+    EXPECT_EQ(setup->textureIcon.pixel(0, 0).value_or(coil::Pixel{}).r,
+              viewport_demo::kTextureIconFile.size());
+    EXPECT_EQ(setup->fbxIcon.pixel(0, 0).value_or(coil::Pixel{}).r,
+              viewport_demo::kFbxIconFile.size());
+}
+
+TEST(ContentSetup, FailsWithTheLoadersError) {
+    const auto setup = viewport_demo::loadContentSetup("/c", "/assets", &failingLoad);
+    ASSERT_FALSE(setup.has_value());
+    EXPECT_EQ(setup.error().code(), ErrorCode::InvalidArgument);
+    EXPECT_EQ(setup.error().message(),
+              (std::filesystem::path{"/assets"} / viewport_demo::kTextureIconFile).string());
+}
+
 TEST(ViewportDemo, ARenderingThatCannotBeMadeEndsTheAppAndClosesTheWindow) {
     FakeClock clock;
     FakeWindowSystem windows{clock};
@@ -388,7 +601,9 @@ TEST(ViewportDemo, ARenderingThatCannotBeMadeEndsTheAppAndClosesTheWindow) {
         [](WindowId /*window*/) -> Expected<std::unique_ptr<viewport_demo::WindowRendering>> {
         return std::unexpected{coil::Error{ErrorCode::Unavailable, "no GL"}};
     };
-    EXPECT_EQ(viewport_demo::runViewportDemo(windows, windows, factory, engine, font, clock), 1);
+    EXPECT_EQ(viewport_demo::runViewportDemo(windows, windows, factory, engine, font, clock,
+                                             sampleContent()),
+              1);
     EXPECT_TRUE(windows.windows().empty());
 }
 

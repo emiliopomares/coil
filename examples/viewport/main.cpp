@@ -5,6 +5,7 @@
 #include <coil/core/ui_window.hpp>
 #include <coil/foundation/error.hpp>
 #include <coil/foundation/geometry.hpp>
+#include <coil/image_spng/png.hpp>
 #include <coil/platform/system_clock.hpp>
 #include <coil/platform/window_system.hpp>
 #include <coil/platform_sdl3/sdl_gl_context.hpp>
@@ -15,10 +16,13 @@
 #include <coil/render_opengl/opengl_render_backend.hpp>
 #include <coil/text_freetype/freetype_text_engine.hpp>
 
+#include <cstddef>
 #include <cstdio>
 #include <expected>
+#include <iterator>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <utility>
 
@@ -99,8 +103,20 @@ private:
 
 } // namespace
 
-/// Composition root (ADR-0004): the only place that chooses SDL3, OpenGL and FreeType.
-int main() {
+/// Composition root (ADR-0004): the only place that chooses SDL3, OpenGL, FreeType and libspng.
+/// Usage: viewport [content folder]
+int main(int argc, char** argv) {
+    // The folder given on the command line, else the sample content shipped with the example.
+    const std::span<char* const> arguments{argv, static_cast<std::size_t>(argc)};
+    const std::string_view root = arguments.size() > 1
+                                      ? std::string_view{*std::next(arguments.begin())}
+                                      : std::string_view{COIL_VIEWPORT_CONTENT_DIR};
+    const Expected<viewport_demo::ContentSetup> content = viewport_demo::loadContentSetup(
+        root, COIL_VIEWPORT_ASSETS_DIR, &coil::image_spng::loadPngFile);
+    if (!content) {
+        reportError(content.error());
+        return 1;
+    }
     auto windows = coil::platform_sdl3::createSdlWindowSystem({.openGl = true});
     if (!windows) {
         reportError(windows.error());
@@ -146,5 +162,6 @@ int main() {
                                              std::move(*grid));
     };
     const coil::platform::SystemClock clock;
-    return viewport_demo::runViewportDemo(system, input->get(), rendering, **text, *font, clock);
+    return viewport_demo::runViewportDemo(system, input->get(), rendering, **text, *font, clock,
+                                          *content);
 }

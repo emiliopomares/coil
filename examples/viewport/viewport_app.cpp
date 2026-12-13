@@ -1,6 +1,9 @@
 #include "viewport_app.hpp"
 
 #include "camera_controller.hpp"
+#include "content_browser.hpp"
+#include "content_icons.hpp"
+#include "content_model.hpp"
 #include "orbit_camera.hpp"
 
 #include <coil/core/routing.hpp>
@@ -22,6 +25,7 @@
 #include <coil/render/surface.hpp>
 #include <coil/render/text.hpp>
 #include <coil/render/text_shaper.hpp>
+#include <coil/widgets/alert_dialog.hpp>
 #include <coil/widgets/button.hpp>
 #include <coil/widgets/label.hpp>
 #include <coil/widgets/splitter.hpp>
@@ -31,15 +35,19 @@
 #include <cmath>
 #include <cstdio>
 #include <expected>
+#include <filesystem>
 #include <format>
+#include <functional>
 #include <memory>
 #include <numbers>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <variant>
+#include <vector>
 
 namespace viewport_demo {
 
@@ -93,15 +101,29 @@ private:
     Color m_fill;
 };
 
-/// The loop body: quits on a close request, hands window events and input to the window, renders
-/// when a frame is due and waits as long as the scheduler allows. Ends with `failure` once set.
+/// A widget that draws nothing and stacks its children: the root, so overlays (the drag ghost, an
+/// alert) can sit above the editor.
+class Stack final : public coil::core::Widget {
+public:
+    explicit Stack(coil::core::UiContext& context)
+        : Widget(context) {}
+};
+
+/// Work deferred until the current input batch is over (see Defer).
+using DeferredWork = std::vector<std::function<void()>>;
+
+/// The loop body: quits on a close request, hands window events and input to the window, runs the
+/// work deferred meanwhile, renders when a frame is due and waits as long as the scheduler allows.
+/// Ends with `failure` once set.
 class Loop final : public coil::platform::AppDelegate {
 public:
     Loop(coil::platform::InputSource& input, coil::platform::FrameScheduler& scheduler,
-         coil::core::UiWindow& ui, const std::optional<coil::Error>& failure)
+         coil::core::UiWindow& ui, DeferredWork& deferred,
+         const std::optional<coil::Error>& failure)
         : m_input{&input}
         , m_scheduler{&scheduler}
         , m_ui{&ui}
+        , m_deferred{&deferred}
         , m_failure{&failure} {}
 
     [[nodiscard]] Expected<coil::platform::IterationResult>
@@ -115,6 +137,10 @@ public:
         }
         for (const coil::platform::RawInputEvent& raw : m_input->pollInput()) {
             m_ui->handleInput(raw);
+        }
+        // In order; work deferred by this work waits for the next iteration.
+        for (const std::function<void()>& work : std::exchange(*m_deferred, {})) {
+            work();
         }
         if (m_failure->has_value()) {
             return std::unexpected{**m_failure};
@@ -131,6 +157,7 @@ private:
     coil::platform::InputSource* m_input;
     coil::platform::FrameScheduler* m_scheduler;
     coil::core::UiWindow* m_ui;
+    DeferredWork* m_deferred;
     const std::optional<coil::Error>* m_failure;
 };
 
@@ -216,9 +243,12 @@ Expected<std::unique_ptr<Panel>> buildStatusBar(coil::core::UiContext& context,
         return std::unexpected{status.error()};
     }
     editor.status = &panel->addChild(std::move(*status));
-    Expected<std::unique_ptr<coil::widgets::Label>> help = placedLabel(
-        context, shaper, {.font = font, .size = kFontSize, .color = kDimText},
-        "Drag: orbit    Right-drag or Shift+drag: pan    Scroll: zoom to pointer", kMargin + kLine);
+    Expected<std::unique_ptr<coil::widgets::Label>> help =
+        placedLabel(context, shaper, {.font = font, .size = kFontSize, .color = kDimText},
+                    "Drag: orbit    Right-drag or Shift+drag: pan    Scroll: zoom to pointer    "
+                    "Drop a card from "
+                    "the content browser on the view",
+                    kMargin + kLine);
     if (!help) {
         return std::unexpected{help.error()};
     }
@@ -226,7 +256,7 @@ Expected<std::unique_ptr<Panel>> buildStatusBar(coil::core::UiContext& context,
     return panel;
 }
 
-/// Outliner | (viewport / status bar), split by two draggable dividers.
+/// Outliner | (viewport / status bar), split by two draggable dividers: the top of the window.
 Expected<Editor> buildEditor(coil::core::UiContext& context, const coil::render::TextShaper& shaper,
                              coil::render::FontId font) {
     Editor editor;
@@ -339,23 +369,152 @@ private:
     bool m_stale = true;
 };
 
+/// Shows one alert at a time over the editor, removed once dismissed.
+class Alerts {
+public:
+    Alerts(coil::core::UiContext& context, const coil::render::TextShaper& shaper,
+           coil::render::FontId font, coil::core::Widget& root, Defer defer)
+        : m_context{&context}
+        , m_shaper{&shaper}
+        , m_font{font}
+        , m_root{&root}
+        , m_defer{std::move(defer)} {}
+
+    /// Where focus goes while an alert is shown; set once the window exists.
+    void setRouter(coil::core::IntentRouter& router) { m_router = &router; }
+
+    /// Shows `message` under `title`, unless an alert is already shown. Not from inside the
+    /// tree's event handling (it changes the tree).
+    [[nodiscard]] Expected<void> show(std::string title, std::string message) {
+        if (m_shown != nullptr) {
+            return {};
+        }
+        const coil::widgets::TextStyle heading{.font = m_font, .size = kFontSize, .color = kText};
+        Expected<std::unique_ptr<coil::widgets::AlertDialog>> dialog =
+            coil::widgets::AlertDialog::create(
+                *m_context, *m_shaper,
+                coil::widgets::AlertDialogStyle{
+                    .title = heading,
+                    .message = {.font = m_font, .size = kFontSize, .color = kDimText},
+                    .button = coil::widgets::ButtonStyle{.text = heading}},
+                std::move(title), std::move(message));
+        if (!dialog) {
+            return std::unexpected{dialog.error()};
+        }
+        m_shown = &m_root->addChild(std::move(*dialog));
+        m_shown->setOnDismiss([this] { m_defer([this] { remove(); }); });
+        if (m_router != nullptr) {
+            return m_router->setFocus(m_shown->okButton().handle());
+        }
+        return {};
+    }
+
+    /// The alert shown, if any.
+    [[nodiscard]] const coil::widgets::AlertDialog* shown() const noexcept { return m_shown; }
+
+private:
+    void remove() {
+        if (m_shown != nullptr) {
+            m_root->removeChild(*m_shown);
+            m_shown = nullptr;
+        }
+    }
+
+    coil::core::UiContext* m_context;
+    const coil::render::TextShaper* m_shaper;
+    coil::render::FontId m_font;
+    coil::core::Widget* m_root;
+    Defer m_defer;
+    coil::core::IntentRouter* m_router = nullptr;
+    coil::widgets::AlertDialog* m_shown = nullptr;
+};
+
+/// The absolute path of `file`, for showing.
+[[nodiscard]] std::string absolutePath(const std::filesystem::path& file) {
+    std::error_code error;
+    const std::filesystem::path absolute = std::filesystem::absolute(file, error);
+    return (error ? file : absolute).lexically_normal().string();
+}
+
+/// The editor on top, the content browser (folders | cards) under it, and the drag ghost over
+/// both, in a stacking root.
+Expected<std::unique_ptr<Stack>> buildWindowTree(coil::core::UiContext& context,
+                                                 std::unique_ptr<coil::core::Widget> editor,
+                                                 ContentBrowser& browser,
+                                                 std::unique_ptr<DragGhost> ghost) {
+    std::unique_ptr<coil::widgets::Splitter> content =
+        coil::widgets::Splitter::create(context, coil::widgets::SplitAxis::Horizontal,
+                                        browser.takeFolderPane(), browser.takeCardGrid());
+    content->setFraction(kFolderFraction);
+    content->setMinimums({.first = kMinPanel, .second = kMinView});
+    std::unique_ptr<coil::widgets::Splitter> split = coil::widgets::Splitter::create(
+        context, coil::widgets::SplitAxis::Vertical, std::move(editor), std::move(content));
+    split->setFraction(kEditorFraction);
+    split->setMinimums({.first = kMinView + kMinStatus, .second = kMinBrowser});
+    auto root = std::make_unique<Stack>(context);
+    root->addChild(std::move(split));
+    root->addChild(std::move(ghost));
+    return root;
+}
+
 /// Runs the app in `window`, drawing with `rendering`, until the user closes it.
 Expected<void> runInWindow(coil::platform::WindowSystem& windows,
                            coil::platform::InputSource& input, WindowRendering& rendering,
                            coil::platform::WindowId window, const coil::render::TextShaper& shaper,
-                           coil::render::FontId font, const coil::platform::Clock& clock) {
+                           coil::render::FontId font, const coil::platform::Clock& clock,
+                           const ContentSetup& content) {
+    Expected<ContentNavigator> navigator = ContentNavigator::open(content.root);
+    if (!navigator) {
+        return std::unexpected{navigator.error()};
+    }
     coil::core::UiContext context;
     coil::platform::FrameScheduler scheduler{clock, kFrameInterval};
     context.setFrameScheduler(&scheduler);
+    DeferredWork deferred;
+    const Defer defer = [&deferred](std::function<void()> work) {
+        deferred.push_back(std::move(work));
+    };
+    std::optional<coil::Error> failure;
+    // Reported by the loop on its next iteration.
+    const ReportError reportError = [&failure](const coil::Error& error) { failure = error; };
 
     Expected<Editor> editor = buildEditor(context, shaper, font);
     if (!editor) {
         return std::unexpected{editor.error()};
     }
+    ContentIcons icons{rendering.renderer(), content.textureIcon, content.fbxIcon, kCardIcon};
+    Expected<std::unique_ptr<DragGhost>> ghost = DragGhost::create(
+        context, shaper, font, icons,
+        [viewport = editor->viewport] -> std::optional<coil::foundation::Rect> {
+            return viewport->contentBounds();
+        },
+        reportError);
+    if (!ghost) {
+        return std::unexpected{ghost.error()};
+    }
+    std::unique_ptr<Alerts> alerts;
+    Expected<std::unique_ptr<ContentBrowser>> browser = ContentBrowser::create(
+        context, shaper, font, std::move(*navigator), icons, **ghost, defer, reportError,
+        [&alerts, &defer, &failure](const ContentFile& file, coil::foundation::Point /*at*/) {
+            defer([&alerts, &failure, path = absolutePath(file.path)] {
+                if (Expected<void> shown = alerts->show(std::string{kDropTitle}, path); !shown) {
+                    failure = shown.error();
+                }
+            });
+        });
+    if (!browser) {
+        return std::unexpected{browser.error()};
+    }
+    Expected<std::unique_ptr<Stack>> root =
+        buildWindowTree(context, std::move(editor->root), **browser, std::move(*ghost));
+    if (!root) {
+        return std::unexpected{root.error()};
+    }
+    alerts = std::make_unique<Alerts>(context, shaper, font, **root, defer);
+
     CameraController controller{homeCamera()};
     SceneView view{windows,           window,    rendering.renderer(), rendering.scene(),
                    *editor->viewport, controller};
-    std::optional<coil::Error> failure;
     const auto cameraMoved = [&view, &failure, status = editor->status, &controller] {
         view.cameraMoved();
         if (Expected<void> set = status->setText(cameraText(controller.camera())); !set) {
@@ -376,21 +535,50 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
         cameraMoved();
     });
 
-    Expected<std::unique_ptr<coil::core::UiWindow>> ui =
-        coil::core::UiWindow::create(context, windows, rendering.renderer(), window,
-                                     std::move(editor->root), rendering.presentation());
+    Expected<std::unique_ptr<coil::core::UiWindow>> ui = coil::core::UiWindow::create(
+        context, windows, rendering.renderer(), window, std::move(*root), rendering.presentation());
     if (!ui) {
         return std::unexpected{ui.error()};
     }
-    (*ui)->setAfterLayout([&view] { return view.update(); });
-    Loop loop{input, scheduler, **ui, failure};
+    alerts->setRouter((*ui)->router());
+    (*ui)->setAfterLayout([&view, &icons, &windows, window] -> Expected<void> {
+        if (Expected<void> updated = view.update(); !updated) {
+            return updated;
+        }
+        const Expected<float> scale = windows.displayScale(window);
+        if (!scale) {
+            return std::unexpected{scale.error()};
+        }
+        return icons.update(*scale);
+    });
+    Loop loop{input, scheduler, **ui, deferred, failure};
     coil::platform::OwnLoopRunner runner{windows};
     const Expected<void> ran = runner.run(loop);
     const Expected<void> released = view.release();
-    return ran ? released : ran;
+    const Expected<void> iconsReleased = icons.release();
+    if (!ran) {
+        return ran;
+    }
+    return released ? iconsReleased : released;
 }
 
 } // namespace
+
+Expected<ContentSetup> loadContentSetup(std::string_view root, std::string_view assets,
+                                        ImageLoader load) {
+    const std::filesystem::path folder{assets};
+    Expected<coil::Image> texture = load(folder / kTextureIconFile);
+    if (!texture) {
+        return std::unexpected{texture.error()};
+    }
+    Expected<coil::Image> fbx = load(folder / kFbxIconFile);
+    if (!fbx) {
+        return std::unexpected{fbx.error()};
+    }
+    return ContentSetup{.root = std::filesystem::path{root},
+                        .textureIcon = std::move(*texture),
+                        .fbxIcon = std::move(*fbx)};
+}
 
 OrbitCamera homeCamera() noexcept {
     return OrbitCamera{Vec3{}, std::numbers::pi_v<float> / 4.0F, 0.55F, 14.0F};
@@ -410,7 +598,8 @@ std::string cameraText(const OrbitCamera& camera) {
 
 int runViewportDemo(coil::platform::WindowSystem& windows, coil::platform::InputSource& input,
                     const RenderingFactory& rendering, const coil::render::TextShaper& shaper,
-                    coil::render::FontId font, const coil::platform::Clock& clock) {
+                    coil::render::FontId font, const coil::platform::Clock& clock,
+                    const ContentSetup& content) {
     const Expected<coil::platform::WindowId> window =
         windows.createWindow({.title = std::string{kTitle}, .size = kSize, .resizable = true});
     if (!window) {
@@ -420,7 +609,7 @@ int runViewportDemo(coil::platform::WindowSystem& windows, coil::platform::Input
     Expected<std::unique_ptr<WindowRendering>> made = rendering(*window);
     Expected<void> ran = made ? Expected<void>{} : std::unexpected{made.error()};
     if (made) {
-        ran = runInWindow(windows, input, **made, *window, shaper, font, clock);
+        ran = runInWindow(windows, input, **made, *window, shaper, font, clock, content);
         made->reset(); // The renderer (and a GL context) go before the window.
     }
     const Expected<void> destroyed = windows.destroyWindow(*window);

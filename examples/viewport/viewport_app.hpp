@@ -5,6 +5,7 @@
 #include <coil/core/ui_window.hpp>
 #include <coil/foundation/error.hpp>
 #include <coil/foundation/geometry.hpp>
+#include <coil/foundation/image.hpp>
 #include <coil/platform/clock.hpp>
 #include <coil/platform/input_source.hpp>
 #include <coil/platform/window_system.hpp>
@@ -14,6 +15,7 @@
 #include <coil/render/text_shaper.hpp>
 
 #include <chrono>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -23,7 +25,7 @@
 namespace viewport_demo {
 
 inline constexpr std::string_view kTitle = "Coil viewport";
-inline constexpr coil::platform::WindowSize kSize{.width = 1200, .height = 760};
+inline constexpr coil::platform::WindowSize kSize{.width = 1280, .height = 900};
 /// The shortest time between two frames (about 60 Hz).
 inline constexpr coil::platform::Clock::Duration kFrameInterval = std::chrono::milliseconds{16};
 inline constexpr float kFontSize = 14.0F;
@@ -31,10 +33,37 @@ inline constexpr float kFontSize = 14.0F;
 /// viewport starts with.
 inline constexpr float kOutlinerFraction = 0.22F;
 inline constexpr float kViewportFraction = 0.82F;
+/// The share of the window's height the editor (outliner, viewport, status bar) starts with, above
+/// the content browser, and of the browser's width its folder pane starts with.
+inline constexpr float kEditorFraction = 0.64F;
+inline constexpr float kFolderFraction = 0.2F;
 /// The smallest the panes may be dragged, in DIPs.
 inline constexpr float kMinPanel = 120.0F;
 inline constexpr float kMinStatus = 48.0F;
 inline constexpr float kMinView = 160.0F;
+inline constexpr float kMinBrowser = 120.0F;
+/// The alert shown when a content file is dropped on the viewport.
+inline constexpr std::string_view kDropTitle = "Dropped on the viewport";
+
+/// What the content browser shows: the folder it starts in (and never leaves) and the card icons,
+/// at any size (they are scaled to the cards).
+struct ContentSetup {
+    std::filesystem::path root;
+    coil::Image textureIcon;
+    coil::Image fbxIcon;
+};
+
+/// Decodes an image file, e.g. coil::image_spng::loadPngFile.
+using ImageLoader = coil::foundation::Expected<coil::Image> (*)(const std::filesystem::path&);
+
+/// The icon files in the assets folder.
+inline constexpr std::string_view kTextureIconFile = "Texture_content.png";
+inline constexpr std::string_view kFbxIconFile = "FBX_content.png";
+
+/// The content setup for folder `root`, with the icons kTextureIconFile and kFbxIconFile of folder
+/// `assets` decoded by `load`. Fails with the loader's error.
+[[nodiscard]] coil::foundation::Expected<ContentSetup>
+loadContentSetup(std::string_view root, std::string_view assets, ImageLoader load);
 
 /// Where the camera starts: looking at the origin from above the +X+Z quadrant.
 [[nodiscard]] OrbitCamera homeCamera() noexcept;
@@ -82,16 +111,18 @@ using RenderingFactory = std::function<coil::foundation::Expected<std::unique_pt
     coil::platform::WindowId)>;
 
 /// Opens one resizable window (kTitle, kSize) laid out as an editor: an outliner on the left with a
-/// "Reset view" button, a 3D viewport on the right, and a status bar under it showing cameraText.
-/// Both dividers can be dragged. The viewport shows a surface the size of its content, which the
-/// scene renderer redraws whenever the camera moves or the surface changes size; the camera is
-/// driven by CameraController. Frames are rendered only when something changed, at most one per
-/// kFrameInterval of `clock`. Runs until the user asks to close the window; returns 0, or 1 on an
-/// error (on stderr).
+/// "Reset view" button, a 3D viewport on the right, and a status bar under it showing cameraText;
+/// under all three, a content browser of `content`'s folders (see ContentBrowser). Every divider
+/// can be dragged. A content card dropped on the viewport opens an alert (kDropTitle) with the
+/// file's absolute path, closed with OK or Escape. The viewport shows a surface the size of its
+/// content, which the scene renderer redraws whenever the camera moves or the surface changes size;
+/// the camera is driven by CameraController. Frames are rendered only when something changed, at
+/// most one per kFrameInterval of `clock`. Runs until the user asks to close the window; returns 0,
+/// or 1 on an error (on stderr).
 [[nodiscard]] int runViewportDemo(coil::platform::WindowSystem& windows,
                                   coil::platform::InputSource& input,
                                   const RenderingFactory& rendering,
                                   const coil::render::TextShaper& shaper, coil::render::FontId font,
-                                  const coil::platform::Clock& clock);
+                                  const coil::platform::Clock& clock, const ContentSetup& content);
 
 } // namespace viewport_demo
