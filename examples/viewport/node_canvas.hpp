@@ -2,6 +2,7 @@
 
 #include "node_graph.hpp"
 
+#include <coil/core/intent.hpp>
 #include <coil/core/routing.hpp>
 #include <coil/core/ui_context.hpp>
 #include <coil/core/widget.hpp>
@@ -9,6 +10,7 @@
 #include <coil/foundation/geometry.hpp>
 #include <coil/layout/box_constraints.hpp>
 #include <coil/platform/input_source.hpp>
+#include <coil/platform/window_system.hpp>
 #include <coil/render/painter.hpp>
 #include <coil/render/text.hpp>
 #include <coil/render/text_measure.hpp>
@@ -48,6 +50,7 @@ inline constexpr coil::foundation::Point kDuplicateOffset{.x = 24.0F, .y = 24.0F
 /// canvas.
 struct CanvasMenuTarget {
     std::optional<NodeId> node;
+    coil::platform::WindowId window;  ///< The window the request came from.
     coil::foundation::Point position; ///< Window DIPs.
 };
 
@@ -228,7 +231,7 @@ private:
 
     [[nodiscard]] coil::core::Reply onPointerDown(const coil::core::PointerDown& down);
     [[nodiscard]] coil::core::Reply onPress(coil::foundation::Point position, bool shift);
-    [[nodiscard]] coil::core::Reply onContextMenu(coil::foundation::Point position);
+    [[nodiscard]] coil::core::Reply onContextMenu(const coil::core::OpenContextMenu& request);
     void onMove(coil::foundation::Point position);
     void onRelease();
     void finishMove(const MovingNodes& moving);

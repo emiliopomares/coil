@@ -24,6 +24,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -553,6 +554,11 @@ void click(FakeWindowSystem& windows, WindowId window, Point at) {
     drag(windows, window, PointerButton::Primary, at, at);
 }
 
+/// A secondary press and release at `at`: a context-menu request.
+void rightClick(FakeWindowSystem& windows, WindowId window, Point at) {
+    drag(windows, window, PointerButton::Secondary, at, at);
+}
+
 /// The absolute path the app shows for the sample content file `relative`.
 std::string samplePath(const std::string& relative) {
     return std::filesystem::canonical(std::filesystem::path{COIL_VIEWPORT_CONTENT_DIR} / relative)
@@ -996,6 +1002,169 @@ TEST(DockingDemo, ACardFromATornOffExplorerCannotDropOnTheViewportInAnotherWindo
     const bool dropIgnored = !anyContains(run.echoed, "dropped") &&
                              !run.seen.shows(std::string{viewport_demo::kDropTitle});
     EXPECT_TRUE(dropIgnored);
+}
+
+/// Closes the Console log from its tab's menu, then reopens it from the File explorer tab's menu;
+/// one step per frame.
+void closeAndReopenTheConsole(int& step, FakeWindowSystem& windows, WindowId window,
+                              const Seen& seen) {
+    if (step == 0 && seen.shows("Console log")) {
+        rightClick(windows, window, seen.at("Console log"));
+        step = 1;
+    } else if (step == 1 && seen.shows("Float in new window") && seen.shows("Dock all here")) {
+        click(windows, window, seen.at("Close"));
+        step = 2;
+    } else if (step == 2 && !seen.shows("Console log") && !seen.shows("Close")) {
+        rightClick(windows, window, seen.at("File explorer"));
+        step = 3;
+    } else if (step == 3 && seen.shows("Reopen Console log")) {
+        click(windows, window, seen.at("Reopen Console log"));
+        step = 4;
+    } else if (step == 4 && seen.shows("Console log")) {
+        step = 5;
+    }
+}
+
+TEST(MenusDemo, ATabsMenuClosesItAndTheBarsMenuReopensIt) {
+    int step = 0;
+    const AppRun run{
+        [&step](int /*wait*/, FakeWindowSystem& windows, WindowId window, const Seen& seen) {
+            closeAndReopenTheConsole(step, windows, window, seen);
+        },
+        [&step](const Seen& /*seen*/) { return step == 5; }, AppRun::Pace::OncePerFrame};
+    EXPECT_EQ(run.result, 0);
+    EXPECT_EQ(step, 5);
+    EXPECT_EQ(missing(run.echoed, {"tab closed: Console log", "tab reopened: Console log",
+                                   "tab activated: Console log"}),
+              std::vector<std::string>{});
+}
+
+/// Floats the Console log into a window of its own from its tab's menu (where floating it again is
+/// disabled), then docks every tab into the bottom stack from the File explorer tab's menu (after
+/// which docking all there again is disabled); one step per frame.
+void floatAndDockAll(int& step, FakeWindowSystem& windows, WindowId window, const Seen& seen) {
+    const bool tornMenu =
+        seen.torn && std::ranges::contains(seen.torn->texts, "Float in new window");
+    if (step == 0 && seen.shows("Console log")) {
+        rightClick(windows, window, seen.at("Console log"));
+        step = 1;
+    } else if (step == 1 && seen.shows("Float in new window")) {
+        click(windows, window, seen.at("Float in new window"));
+        step = 2;
+    } else if (step == 2 && seen.windowCount == 2 && seen.torn &&
+               !seen.shows("Float in new window")) {
+        rightClick(windows, seen.torn->window, seen.torn->at("Console log"));
+        step = 3;
+    } else if (step == 3 && tornMenu) {
+        // Alone in its window: the item is disabled, so clicking it leaves the menu open.
+        click(windows, seen.torn->window, seen.torn->at("Float in new window"));
+        step = 4;
+    } else if (step == 4 && tornMenu) {
+        rightClick(windows, window, seen.at("File explorer"));
+        step = 5;
+    } else if (step == 5 && seen.shows("Dock all here")) {
+        click(windows, window, seen.at("Dock all here"));
+        step = 6;
+    } else if (step == 6 && seen.windowCount == 1 && seen.shows("Console log")) {
+        rightClick(windows, window, seen.at("Console log"));
+        step = 7;
+    } else if (step == 7 && seen.shows("Dock all here")) {
+        // No other stack has tabs left: disabled too.
+        click(windows, window, seen.at("Dock all here"));
+        step = 8;
+    } else if (step == 8 && seen.shows("Dock all here")) {
+        step = 9;
+    }
+}
+
+TEST(MenusDemo, ATabFloatsIntoAWindowAndDockAllHereGathersEveryTab) {
+    int step = 0;
+    const AppRun run{[&step](int /*wait*/, FakeWindowSystem& windows, WindowId window,
+                             const Seen& seen) { floatAndDockAll(step, windows, window, seen); },
+                     [&step](const Seen& /*seen*/) { return step == 9; },
+                     AppRun::Pace::OncePerFrame};
+    EXPECT_EQ(run.result, 0);
+    EXPECT_EQ(step, 9);
+    // The main stack's two tabs and the floating window's one come into the bottom stack.
+    EXPECT_EQ(missing(run.echoed, {"tab torn off: Console log into a new window",
+                                   "tabs docked: 2 into stack 2", "tabs docked: 1 into stack 2"}),
+              std::vector<std::string>{});
+    EXPECT_TRUE(run.seen.shows("3D viewport"));
+    EXPECT_TRUE(run.seen.shows("Drag a tab here")) << "the main stack is left empty";
+}
+
+/// On the node editor's canvas: adds a Source node from the canvas's menu, then deletes it from
+/// the node's menu; one step per frame.
+void addAndDeleteANode(int& step, FakeWindowSystem& windows, WindowId window, const Seen& seen) {
+    const Point row = seen.at("Source node");
+    const Point spot{.x = row.x - 300.0F, .y = row.y + 120.0F};
+    if (step == 0 && seen.shows("Node editor")) {
+        click(windows, window, seen.at("Node editor"));
+        step = 1;
+    } else if (step == 1 && seen.shows("Source node")) {
+        rightClick(windows, window, spot);
+        step = 2;
+    } else if (step == 2 && seen.shows("Add Source node") && seen.shows("Frame all")) {
+        click(windows, window, seen.at("Add Source node"));
+        step = 3;
+    } else if (step == 3 && seen.shows("Source") && !seen.shows("Frame all")) {
+        rightClick(windows, window, spot);
+        step = 4;
+    } else if (step == 4 && seen.shows("Delete") && seen.shows("Disconnect wires")) {
+        click(windows, window, seen.at("Delete"));
+        step = 5;
+    } else if (step == 5 && !seen.shows("Source") && !seen.shows("Delete")) {
+        step = 6;
+    }
+}
+
+TEST(MenusDemo, TheCanvasMenuAddsANodeAndTheNodesMenuDeletesIt) {
+    int step = 0;
+    const AppRun run{[&step](int /*wait*/, FakeWindowSystem& windows, WindowId window,
+                             const Seen& seen) { addAndDeleteANode(step, windows, window, seen); },
+                     [&step](const Seen& /*seen*/) { return step == 6; },
+                     AppRun::Pace::OncePerFrame};
+    EXPECT_EQ(run.result, 0);
+    EXPECT_EQ(step, 6);
+    EXPECT_EQ(
+        missing(run.echoed, {"node added: Source #1", "selected: Source #1", "deleted: Source #1"}),
+        std::vector<std::string>{});
+}
+
+/// Picks Show details, Copy path, then Open in viewport from logo.png's card menu; one step per
+/// frame.
+void useACardsMenu(int& step, FakeWindowSystem& windows, WindowId window, const Seen& seen) {
+    constexpr std::array<std::string_view, 3> kItems{"Show details", "Copy path",
+                                                     "Open in viewport"};
+    // Even steps open the menu, odd ones pick the next item.
+    if (step < 6 && step % 2 == 0 && seen.shows("logo.png") && !seen.shows("Copy path")) {
+        rightClick(windows, window, seen.at("logo.png"));
+        ++step;
+    } else if (step < 6 && step % 2 == 1 && seen.shows("Copy path")) {
+        click(windows, window, seen.at(std::string{kItems.at(static_cast<std::size_t>(step / 2))}));
+        ++step;
+    }
+}
+
+TEST(MenusDemo, ACardsMenuShowsItsDetailsAndPathAndOpensItInTheViewport) {
+    const std::string path = samplePath("logo.png");
+    int step = 0;
+    const AppRun run{[&step](int /*wait*/, FakeWindowSystem& windows, WindowId window,
+                             const Seen& seen) { useACardsMenu(step, windows, window, seen); },
+                     [&step](const Seen& seen) {
+                         return step == 6 && seen.shows(std::string{viewport_demo::kDropTitle});
+                     },
+                     AppRun::Pace::OncePerFrame};
+    EXPECT_EQ(run.result, 0);
+    EXPECT_EQ(step, 6);
+    const std::string folder = std::filesystem::path{path}.parent_path().string();
+    const std::uintmax_t bytes = std::filesystem::file_size(path);
+    EXPECT_EQ(
+        missing(run.echoed,
+                {std::format("details: logo.png: texture file, {} bytes, in {}", bytes, folder),
+                 std::format("path: {}", path), std::format("opened in the viewport: {}", path),
+                 std::format("alert shown: {}: {}", viewport_demo::kDropTitle, path)}),
+        std::vector<std::string>{});
 }
 
 } // namespace

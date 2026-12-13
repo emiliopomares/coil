@@ -177,12 +177,14 @@ protected:
 class ContentCard final : public coil::core::Widget {
 public:
     ContentCard(coil::core::UiContext& context, ContentFile file, const ContentIcons& icons,
-                DragGhost& ghost, const std::function<void(const ContentFile&, Point)>& onDrop)
+                DragGhost& ghost, const std::function<void(const ContentFile&, Point)>& onDrop,
+                const std::function<void(const CardMenuRequest&)>& onMenu)
         : Widget(context)
         , m_file{std::move(file)}
         , m_icons{&icons}
         , m_ghost{&ghost}
-        , m_onDrop{&onDrop} {}
+        , m_onDrop{&onDrop}
+        , m_onMenu{&onMenu} {}
 
     [[nodiscard]] coil::core::Reply onIntent(const coil::core::RoutedIntent& event) override {
         const coil::core::Intent& intent = event.intent();
@@ -213,6 +215,12 @@ public:
                 (*m_onDrop)(m_file, up->position);
             }
             return coil::core::Reply::handled().releasePointer();
+        }
+        if (const auto* request = std::get_if<coil::core::OpenContextMenu>(&intent);
+            request != nullptr && *m_onMenu) {
+            (*m_onMenu)(CardMenuRequest{
+                .file = m_file, .window = request->window, .position = request->position});
+            return coil::core::Reply::handled();
         }
         if (std::holds_alternative<coil::core::Cancel>(intent) && m_pressAt) {
             endDrag();
@@ -267,6 +275,7 @@ private:
     const ContentIcons* m_icons;
     DragGhost* m_ghost;
     const std::function<void(const ContentFile&, Point)>* m_onDrop;
+    const std::function<void(const CardMenuRequest&)>* m_onMenu; ///< The browser's.
     std::optional<Point> m_pressAt;
     bool m_hovered = false;
     bool m_dragging = false;
@@ -519,6 +528,10 @@ void ContentBrowser::setOnFolderChanged(std::function<void(const std::string&)> 
     m_onFolderChanged = std::move(onFolderChanged);
 }
 
+void ContentBrowser::setOnCardMenu(std::function<void(const CardMenuRequest&)> onCardMenu) {
+    m_onCardMenu = std::move(onCardMenu);
+}
+
 Expected<void> ContentBrowser::show(const std::string* problem) {
     while (m_folderPane->childCount() > 0) {
         m_folderPane->removeChild(m_folderPane->childAt(m_folderPane->childCount() - 1));
@@ -564,7 +577,8 @@ Expected<void> ContentBrowser::show(const std::string* problem) {
     }
 
     for (const ContentFile& file : m_navigator.listing().files) {
-        auto card = std::make_unique<ContentCard>(*m_context, file, *m_icons, *m_ghost, m_onDrop);
+        auto card = std::make_unique<ContentCard>(*m_context, file, *m_icons, *m_ghost, m_onDrop,
+                                                  m_onCardMenu);
         const bool texture = file.kind == ContentKind::Texture;
         Expected<std::unique_ptr<coil::widgets::Label>> kind =
             makeLabel(*m_context, *m_shaper, m_font, texture ? kText : kDarkText,

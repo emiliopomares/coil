@@ -9,6 +9,7 @@
 #include <coil/foundation/error.hpp>
 #include <coil/foundation/geometry.hpp>
 #include <coil/layout/box_constraints.hpp>
+#include <coil/platform/window_system.hpp>
 #include <coil/render/color.hpp>
 #include <coil/render/painter.hpp>
 #include <coil/render/text.hpp>
@@ -33,6 +34,13 @@ using ReportError = std::function<void(const coil::Error&)>;
 
 class FolderPane;
 class CardGrid;
+
+/// A context-menu request on a content card.
+struct CardMenuRequest {
+    ContentFile file;
+    coil::platform::WindowId window;  ///< The window the card is in.
+    coil::foundation::Point position; ///< In that window's root coordinates.
+};
 
 /// Card and pane metrics, in DIPs.
 inline constexpr float kCardWidth = 112.0F;
@@ -97,7 +105,7 @@ private:
 /// then its subfolders, each clicked to go there) beside a scrolling grid of cards, one per image
 /// or FBX file of the folder: a red "Texture" or yellow "FBX" header, the kind's icon and the file
 /// name. A card dragged and released over the drop target calls onDrop with the file and the
-/// release position. UI thread only.
+/// release position; a context-menu request on a card calls onCardMenu. UI thread only.
 class ContentBrowser {
 public:
     /// Builds the panes for `navigator`'s current folder. Fails as Label::create does.
@@ -135,6 +143,10 @@ public:
     /// Called with the new location (ContentNavigator::location()) each time enter() or up() moves
     /// to another folder. Replaces any earlier callback.
     void setOnFolderChanged(std::function<void(const std::string&)> onFolderChanged);
+    /// Called for a context-menu request on a card, inside the card's event handling (it must not
+    /// destroy the card: defer that). Without one, requests go on to the grid's ancestors.
+    /// Replaces any earlier callback.
+    void setOnCardMenu(std::function<void(const CardMenuRequest&)> onCardMenu);
 
 private:
     /// Rebuilds both panes for the current folder; heading shows `problem` if given.
@@ -151,6 +163,7 @@ private:
     ReportError m_reportError;
     std::function<void(const ContentFile&, coil::foundation::Point)> m_onDrop;
     std::function<void(const std::string&)> m_onFolderChanged;
+    std::function<void(const CardMenuRequest&)> m_onCardMenu;
     std::unique_ptr<coil::core::Widget> m_folderPaneOwned;
     std::unique_ptr<coil::core::Widget> m_cardGridOwned;
     FolderPane* m_folderPane = nullptr; ///< Owned by the tree once taken.

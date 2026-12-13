@@ -484,7 +484,7 @@ coil::core::Reply NodeCanvas::onIntent(const coil::core::RoutedIntent& event) {
         return coil::core::Reply::handled();
     }
     if (const auto* request = std::get_if<coil::core::OpenContextMenu>(&intent)) {
-        return onContextMenu(request->position);
+        return onContextMenu(*request);
     }
     return coil::core::Reply::unhandled();
 }
@@ -678,7 +678,8 @@ coil::core::Reply NodeCanvas::onPress(Point position, bool shift) {
     return coil::core::Reply::handled().capturePointer();
 }
 
-coil::core::Reply NodeCanvas::onContextMenu(Point position) {
+coil::core::Reply NodeCanvas::onContextMenu(const coil::core::OpenContextMenu& request) {
+    const Point position = request.position;
     if (m_skipMenu) {
         m_skipMenu = false;
         return coil::core::Reply::handled();
@@ -686,7 +687,7 @@ coil::core::Reply NodeCanvas::onContextMenu(Point position) {
     if (!m_onContextMenu) {
         return coil::core::Reply::unhandled();
     }
-    CanvasMenuTarget target{.node = std::nullopt, .position = position};
+    CanvasMenuTarget target{.node = std::nullopt, .window = request.window, .position = position};
     if (const Node* node = nodeAt(position)) {
         target.node = node->id;
         if (!isSelected(node->id)) {

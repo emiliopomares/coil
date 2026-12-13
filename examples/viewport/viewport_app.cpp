@@ -7,6 +7,7 @@
 #include "content_model.hpp"
 #include "event_log.hpp"
 #include "node_canvas.hpp"
+#include "node_graph.hpp"
 #include "node_palette.hpp"
 #include "orbit_camera.hpp"
 
@@ -34,6 +35,7 @@
 #include <coil/render/text_shaper.hpp>
 #include <coil/widgets/alert_dialog.hpp>
 #include <coil/widgets/button.hpp>
+#include <coil/widgets/context_menu.hpp>
 #include <coil/widgets/label.hpp>
 #include <coil/widgets/splitter.hpp>
 #include <coil/widgets/viewport.hpp>
@@ -42,11 +44,13 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <expected>
 #include <filesystem>
 #include <format>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <numbers>
 #include <optional>
@@ -471,15 +475,17 @@ Expected<std::unique_ptr<Panel>> buildStatusBar(coil::core::UiContext& context,
     return panel;
 }
 
-/// The node editor: its canvas | the palette feeding it, split by a draggable divider.
+/// The node editor: its canvas | the palette feeding it, split by a draggable divider. `made` is
+/// set to the canvas.
 Expected<std::unique_ptr<coil::core::Widget>>
 buildNodeEditor(coil::core::UiContext& context, const coil::render::TextShaper& shaper,
-                coil::render::FontId font, GraphReport report) {
+                coil::render::FontId font, GraphReport report, NodeCanvas*& made) {
     Expected<std::unique_ptr<NodeCanvas>> canvas =
         NodeCanvas::create(context, shaper, font, kFontSize, std::move(report));
     if (!canvas) {
         return std::unexpected{canvas.error()};
     }
+    made = canvas->get();
     Expected<std::unique_ptr<NodePalette>> palette =
         NodePalette::create(context, shaper, font, kFontSize, **canvas);
     if (!palette) {
@@ -823,6 +829,105 @@ public:
         }
     }
 
+    /// Closes `panel`, keeping its widget so it can be reopened.
+    void closePanel(coil::docking::PanelId panel) {
+        const coil::docking::Panel* found = m_space->model().panel(panel);
+        std::string title = found == nullptr ? std::string{} : found->title;
+        Expected<std::unique_ptr<coil::core::Widget>> widget = m_space->close(panel);
+        if (!widget) {
+            m_parts.reportError(widget.error());
+            return;
+        }
+        m_closed.push_back(
+            Closed{.panel = panel, .title = std::move(title), .widget = std::move(*widget)});
+    }
+
+    /// The titles of the closed panels, in the order they were closed.
+    [[nodiscard]] std::vector<std::string> closedTitles() const {
+        std::vector<std::string> titles;
+        titles.reserve(m_closed.size());
+        for (const Closed& closed : m_closed) {
+            titles.push_back(closed.title);
+        }
+        return titles;
+    }
+
+    /// Adds the closed panel `index` (of closedTitles) to the end of `stack` and shows it.
+    void reopen(std::size_t index, coil::docking::StackId stack) {
+        if (index >= m_closed.size()) {
+            return;
+        }
+        const auto at = std::next(m_closed.begin(), static_cast<std::ptrdiff_t>(index));
+        Closed closed = std::move(*at);
+        m_closed.erase(at);
+        const Expected<coil::docking::PanelId> added =
+            m_space->addPanel(stack, closed.title, std::move(closed.widget));
+        if (!added) {
+            m_parts.reportError(added.error());
+            return;
+        }
+        // The panel is new to the dock space: what the app knew by its old id follows it.
+        for (coil::docking::PanelId* id : {&m_panels.viewport, &m_panels.explorer}) {
+            if (*id == closed.panel) {
+                *id = *added;
+            }
+        }
+        for (auto& home : m_panels.homes) {
+            if (home.first == closed.panel) {
+                home.first = *added;
+            }
+        }
+        m_parts.log->add(std::format("tab reopened: {}", closed.title));
+        if (Expected<void> shown = m_space->activate(*added); !shown) {
+            m_parts.reportError(shown.error());
+        }
+    }
+
+    /// Tears `panel` off into a new window at `at` in `window` (root DIPs).
+    void floatPanel(coil::docking::PanelId panel, coil::platform::WindowId window,
+                    coil::foundation::Point at) {
+        const Expected<coil::platform::ScreenPoint> origin = m_parts.windows->position(window);
+        if (!origin) {
+            m_parts.reportError(origin.error());
+            return;
+        }
+        const coil::platform::ScreenPoint screen{
+            .x = origin->x + static_cast<std::int32_t>(std::lround(at.x)),
+            .y = origin->y + static_cast<std::int32_t>(std::lround(at.y))};
+        if (const Expected<coil::docking::StackId> torn = m_space->tearOff(panel, screen); !torn) {
+            m_parts.log->add(std::format("could not float the tab: {}", torn.error().message()));
+        }
+    }
+
+    /// Whether `panel` can float into a window of its own: not if it already is alone in one.
+    [[nodiscard]] bool canFloat(coil::docking::PanelId panel) const {
+        const std::optional<coil::docking::StackId> stack = m_space->model().stackOf(panel);
+        const coil::docking::TabStack* found = stack ? m_space->model().stack(*stack) : nullptr;
+        return found != nullptr && (!found->floating.has_value() || found->panels.size() != 1);
+    }
+
+    /// The stacks other than `stack` that have tabs.
+    [[nodiscard]] std::vector<coil::docking::StackId>
+    othersWithTabs(coil::docking::StackId stack) const {
+        std::vector<coil::docking::StackId> others;
+        for (const coil::docking::TabStack& each : m_space->model().stacks()) {
+            if (each.id != stack && !each.panels.empty()) {
+                others.push_back(each.id);
+            }
+        }
+        return others;
+    }
+
+    /// Moves every tab of every other stack into `stack`.
+    void dockAllInto(coil::docking::StackId stack) {
+        for (const coil::docking::StackId other : othersWithTabs(stack)) {
+            if (Expected<void> docked = m_space->dockAll(other, stack); !docked) {
+                m_parts.reportError(docked.error());
+                return;
+            }
+        }
+    }
+
     /// Before a frame: if the viewport left the window whose renderer holds its surface, the
     /// surface goes (with that renderer current), to be made again in the new window.
     [[nodiscard]] Expected<void> beforeFrame() {
@@ -866,13 +971,166 @@ private:
         return m_parts.icons->use(window.rendering->renderer(), *scale);
     }
 
+    /// A closed panel: its old id, its title and its widget, kept to reopen it.
+    struct Closed {
+        coil::docking::PanelId panel;
+        std::string title;
+        std::unique_ptr<coil::core::Widget> widget;
+    };
+
     Parts m_parts;
     coil::docking::DockSpace* m_space = nullptr;
     coil::widgets::Viewport* m_viewport = nullptr;
     SceneView* m_scene = nullptr;
     DockedPanels m_panels;
     coil::core::WidgetHandle m_ghost;
+    std::vector<Closed> m_closed;
 };
+
+/// The app's context menus: a ContextMenu over each window's widgets (its root's last child when
+/// added), opened where the user asked for one and given the keyboard.
+class Menus {
+public:
+    Menus(coil::core::UiContext& context, const coil::render::TextShaper& shaper,
+          coil::render::FontId font, DemoWindow& main, const TornOffWindows& torn,
+          ReportError reportError)
+        : m_context{&context}
+        , m_shaper{&shaper}
+        , m_font{font}
+        , m_main{&main}
+        , m_torn{&torn}
+        , m_reportError{std::move(reportError)} {}
+
+    /// Puts a closed menu on top of `window`'s widgets.
+    void attach(const DemoWindow& window) {
+        std::erase_if(m_menus, [this](const Entry& entry) {
+            return m_context->resolve(entry.menu) == nullptr; // its window has closed
+        });
+        std::unique_ptr<coil::widgets::ContextMenu> menu = coil::widgets::ContextMenu::create(
+            *m_context, *m_shaper,
+            coil::widgets::ContextMenuStyle{
+                .text = {.font = m_font, .size = kFontSize, .color = kText}});
+        m_menus.push_back(Entry{.window = window.id, .menu = menu->handle()});
+        window.root->addChild(std::move(menu));
+    }
+
+    /// Opens `items` at `at` (root DIPs) in `window`'s menu.
+    void open(coil::platform::WindowId window, coil::foundation::Point at,
+              std::vector<coil::widgets::MenuItem> items) {
+        const DemoWindow* target = window == m_main->id ? m_main : m_torn->find(window);
+        coil::widgets::ContextMenu* menu = find(window);
+        if (target == nullptr || menu == nullptr || items.empty()) {
+            return;
+        }
+        if (Expected<void> opened = menu->open(at, std::move(items)); !opened) {
+            m_reportError(opened.error());
+            return;
+        }
+        if (target->ui != nullptr) {
+            if (Expected<void> focused = target->ui->router().setFocus(menu->handle()); !focused) {
+                m_reportError(focused.error());
+            }
+        }
+    }
+
+private:
+    struct Entry {
+        coil::platform::WindowId window;
+        coil::core::WidgetHandle menu;
+    };
+
+    [[nodiscard]] coil::widgets::ContextMenu* find(coil::platform::WindowId window) const {
+        const auto found = std::ranges::find(m_menus, window, &Entry::window);
+        return found == m_menus.end()
+                   ? nullptr
+                   : dynamic_cast<coil::widgets::ContextMenu*>(m_context->resolve(found->menu));
+    }
+
+    coil::core::UiContext* m_context;
+    const coil::render::TextShaper* m_shaper;
+    coil::render::FontId m_font;
+    DemoWindow* m_main;
+    const TornOffWindows* m_torn;
+    ReportError m_reportError;
+    std::vector<Entry> m_menus;
+};
+
+/// The items of a dock tab bar's menu: Close, Float in new window and Dock all here (the last
+/// also on the bar beside the tabs), then Reopen for each closed panel. Each runs once the input
+/// batch is over, as it changes the tree.
+std::vector<coil::widgets::MenuItem> tabMenu(const coil::docking::TabMenuRequest& request,
+                                             DockGlue& glue, const Defer& defer) {
+    std::vector<coil::widgets::MenuItem> items;
+    if (const std::optional<coil::docking::PanelId> panel = request.panel) {
+        items.push_back({.label = "Close", .onChoose = [&glue, defer, id = *panel] {
+                             defer([&glue, id] { glue.closePanel(id); });
+                         }});
+        items.push_back({.label = "Float in new window",
+                         .onChoose =
+                             [&glue, defer, id = *panel, request] {
+                                 defer([&glue, id, request] {
+                                     glue.floatPanel(id, request.window, request.position);
+                                 });
+                             },
+                         .enabled = glue.canFloat(*panel)});
+    }
+    items.push_back({.label = "Dock all here",
+                     .onChoose =
+                         [&glue, defer, stack = request.stack] {
+                             defer([&glue, stack] { glue.dockAllInto(stack); });
+                         },
+                     .enabled = !glue.othersWithTabs(request.stack).empty()});
+    const std::vector<std::string> closed = glue.closedTitles();
+    for (std::size_t i = 0; i < closed.size(); ++i) {
+        items.push_back({.label = std::format("Reopen {}", closed.at(i)),
+                         .onChoose =
+                             [&glue, defer, i, stack = request.stack] {
+                                 defer([&glue, i, stack] { glue.reopen(i, stack); });
+                             },
+                         .separatorAbove = i == 0});
+    }
+    return items;
+}
+
+/// The items of the node canvas's menu: on a node, Duplicate, Disconnect wires and Delete (for
+/// the whole selection, which holds that node); on the empty canvas, an Add item per kind (the
+/// node centred where the menu was asked for), Select all and Frame all.
+std::vector<coil::widgets::MenuItem> canvasMenu(const CanvasMenuTarget& target,
+                                                NodeCanvas& canvas) {
+    if (target.node) {
+        return {{.label = "Duplicate",
+                 .onChoose = [&canvas] { static_cast<void>(canvas.duplicateSelection()); }},
+                {.label = "Disconnect wires",
+                 .onChoose = [&canvas] { static_cast<void>(canvas.disconnectSelection()); }},
+                {.label = "Delete",
+                 .onChoose = [&canvas] { static_cast<void>(canvas.deleteSelection()); },
+                 .separatorAbove = true}};
+    }
+    std::vector<coil::widgets::MenuItem> items;
+    items.reserve(kNodeKinds.size() + 2);
+    for (const NodeKind kind : kNodeKinds) {
+        items.push_back({.label = std::format("Add {} node", nodeSpec(kind).title),
+                         .onChoose = [&canvas, kind, at = target.position] {
+                             static_cast<void>(canvas.drop(kind, at));
+                         }});
+    }
+    items.push_back({.label = "Select all",
+                     .onChoose = [&canvas] { canvas.selectAll(); },
+                     .enabled = !canvas.graph().nodes().empty(),
+                     .separatorAbove = true});
+    items.push_back({.label = "Frame all", .onChoose = [&canvas] { canvas.frameAll(); }});
+    return items;
+}
+
+/// What "Show details" logs about `file`: its name, kind, size and folder.
+[[nodiscard]] std::string details(const ContentFile& file) {
+    std::error_code error;
+    const std::uintmax_t bytes = std::filesystem::file_size(file.path, error);
+    return std::format("details: {}: {} file, {}, in {}", file.path.filename().string(),
+                       file.kind == ContentKind::Texture ? "texture" : "FBX",
+                       error ? std::string{"size unknown"} : std::format("{} bytes", bytes),
+                       file.path.parent_path().string());
+}
 
 /// The app's state that the callbacks share, so each captures one reference.
 struct Shared {
@@ -926,8 +1184,9 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
     std::unique_ptr<coil::widgets::Viewport> viewport = coil::widgets::Viewport::create(context);
     viewport->setBackground(kViewportFill);
     editor.viewport = viewport.get();
+    NodeCanvas* canvas = nullptr; // Owned by the node editor, which lives as long as the app.
     Expected<std::unique_ptr<coil::core::Widget>> nodes = buildNodeEditor(
-        context, shaper, font, [&log](std::string line) { log.add(std::move(line)); });
+        context, shaper, font, [&log](std::string line) { log.add(std::move(line)); }, canvas);
     if (!nodes) {
         return std::unexpected{nodes.error()};
     }
@@ -937,16 +1196,20 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
         return std::unexpected{ghost.error()};
     }
     std::unique_ptr<Alerts> alerts;
+    // Shows the drop alert for `path` once the input batch is over.
+    const auto alertPath = [&alerts, &shared](std::string path) {
+        shared.deferred.emplace_back([&alerts, &shared, path = std::move(path)] {
+            if (Expected<void> shown = alerts->show(std::string{kDropTitle}, path); !shown) {
+                shared.failure = shown.error();
+            }
+        });
+    };
     Expected<std::unique_ptr<ContentBrowser>> browser = ContentBrowser::create(
         context, shaper, font, std::move(*navigator), icons, **ghost, defer, reportError,
-        [&alerts, &shared, &log](const ContentFile& file, coil::foundation::Point at) {
+        [alertPath, &log](const ContentFile& file, coil::foundation::Point at) {
             log.add(std::format("dropped {} on the viewport at ({:.0f}, {:.0f})",
                                 absolutePath(file.path), at.x, at.y));
-            shared.deferred.emplace_back([&alerts, &shared, path = absolutePath(file.path)] {
-                if (Expected<void> shown = alerts->show(std::string{kDropTitle}, path); !shown) {
-                    shared.failure = shown.error();
-                }
-            });
+            alertPath(absolutePath(file.path));
         });
     if (!browser) {
         return std::unexpected{browser.error()};
@@ -1006,13 +1269,44 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
         buildWindowTree(context, std::move(*top), std::move(bottomDock.view), std::move(*ghost));
     main.root = root.get();
     alerts = std::make_unique<Alerts>(context, shaper, font, *main.root, defer, log);
+    Menus menus{context, shaper, font, main, torn, reportError};
+    menus.attach(main);
+    canvas->setOnContextMenu([&menus, canvas](const CanvasMenuTarget& target) {
+        menus.open(target.window, target.position, canvasMenu(target, *canvas));
+    });
+    (*browser)->setOnCardMenu([&menus, &log, alertPath](const CardMenuRequest& request) {
+        menus.open(request.window, request.position,
+                   {{.label = "Open in viewport",
+                     .onChoose =
+                         [&log, alertPath, file = request.file] {
+                             const std::string path = absolutePath(file.path);
+                             log.add(std::format("opened in the viewport: {}", path));
+                             alertPath(path);
+                         }},
+                    {.label = "Copy path",
+                     .onChoose =
+                         [&log, file = request.file] {
+                             // Coil has no clipboard yet: the path goes to the console.
+                             log.add(std::format("path: {}", absolutePath(file.path)));
+                         }},
+                    {.label = "Show details",
+                     .onChoose = [&log, file = request.file] { log.add(details(file)); },
+                     .separatorAbove = true}});
+    });
 
     CameraController controller{homeCamera()};
     SceneView view{windows, *editor.viewport, controller};
     glue.bind(**space, *editor.viewport, view, std::move(panels), ghostHandle);
-    torn.setHooks([&glue](DemoWindow& window) { glue.prepare(window); },
-                  [&glue](DemoWindow& window) { return glue.beforeClose(window); });
+    torn.setHooks(
+        [&glue, &menus](DemoWindow& window) {
+            glue.prepare(window);
+            menus.attach(window);
+        },
+        [&glue](DemoWindow& window) { return glue.beforeClose(window); });
     (*space)->setOnChange([&glue](std::string line) { glue.changed(std::move(line)); });
+    (*space)->setOnTabMenu([&menus, &glue, defer](const coil::docking::TabMenuRequest& request) {
+        menus.open(request.window, request.position, tabMenu(request, glue, defer));
+    });
 
     const auto cameraMoved = [&view, &shared, status = editor.status, &controller] {
         view.cameraMoved();

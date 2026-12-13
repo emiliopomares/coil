@@ -135,7 +135,12 @@ using RenderingFactory = std::function<coil::foundation::Expected<std::unique_pt
 /// (SPEC-0053): dragged along a bar they reorder, onto the other bar they move there, and out of
 /// every window they open in a window of their own (kFloatingTitle, drawn by a renderer from
 /// `rendering`); dragged back onto a bar they dock again, and closing such a window docks its tabs
-/// back where they started. Every divider can be dragged. A content card dropped on the viewport
+/// back where they started. A right click opens a context menu: on a tab, Close, Float in new
+/// window and Dock all here (all tabs into that stack), plus Reopen for each closed tab; on the
+/// node canvas, an Add item per node kind, Select all and Frame all; on a node, Duplicate,
+/// Disconnect wires and Delete for the selection; on a content card, Open in viewport (as a drop
+/// does), Copy path and Show details (both to the console: there is no clipboard yet). Every
+/// divider can be dragged. A content card dropped on the viewport
 /// (when both are in one window) opens an alert (kDropTitle) with the file's absolute path, closed
 /// with OK or Escape. The viewport shows a surface of its window's renderer the size of its
 /// content, which the scene renderer redraws whenever the camera moves or the surface changes

@@ -471,6 +471,7 @@ TEST(NodeEditor, ASecondaryClickOnTheEmptyCanvasAsksForAMenuThere) {
     ASSERT_EQ(targets.size(), 1U);
     EXPECT_EQ(targets.back().node, std::nullopt);
     EXPECT_EQ(targets.back().position, (Point{.x = 400, .y = 30}));
+    EXPECT_EQ(targets.back().window, kWindow);
 }
 
 TEST(NodeEditor, ASecondaryClickOnAnUnselectedNodeSelectsItFirst) {
