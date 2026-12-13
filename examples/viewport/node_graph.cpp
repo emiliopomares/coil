@@ -1,6 +1,5 @@
 #include "node_graph.hpp"
 
-#include <coil/foundation/assert.hpp>
 #include <coil/foundation/geometry.hpp>
 
 #include <algorithm>
@@ -24,24 +23,8 @@ constexpr std::array<std::string_view, 1> kValue{"value"};
 constexpr std::array<std::string_view, 2> kOperands{"a", "b"};
 constexpr std::array<std::string_view, 1> kSum{"sum"};
 
-/// Segments of the polyline a wire is measured along.
-constexpr int kWireSegments = 48;
 /// The least horizontal reach of a wire's control points.
 constexpr float kMinWireReach = 40.0F;
-
-[[nodiscard]] Point bezier(Point p0, Point p1, Point p2, Point p3, float t) noexcept {
-    const float u = 1.0F - t;
-    const float a = u * u * u;
-    const float b = 3.0F * u * u * t;
-    const float c = 3.0F * u * t * t;
-    const float d = t * t * t;
-    return Point{.x = (a * p0.x) + (b * p1.x) + (c * p2.x) + (d * p3.x),
-                 .y = (a * p0.y) + (b * p1.y) + (c * p2.y) + (d * p3.y)};
-}
-
-[[nodiscard]] float distance(Point a, Point b) noexcept {
-    return std::hypot(b.x - a.x, b.y - a.y);
-}
 
 } // namespace
 
@@ -201,32 +184,9 @@ Point outletPoint(const Node& node, std::size_t index, Point origin) noexcept {
                  .y = rect.top() + kNodeHeader + ((static_cast<float>(index) + 0.5F) * kPortRow)};
 }
 
-std::vector<Point> wirePoints(Point from, Point to, float spacing) {
-    COIL_EXPECTS(spacing > 0.0F);
+std::array<Point, 4> wireCurve(Point from, Point to) noexcept {
     const float reach = std::max(kMinWireReach, std::abs(to.x - from.x) * 0.5F);
-    const Point c1{.x = from.x + reach, .y = from.y};
-    const Point c2{.x = to.x - reach, .y = to.y};
-    std::vector<Point> points{from};
-    Point previous = from;
-    float carried = 0.0F; // Length walked since the last point emitted.
-    for (int segment = 1; segment <= kWireSegments; ++segment) {
-        const Point next = bezier(from, c1, c2, to,
-                                  static_cast<float>(segment) / static_cast<float>(kWireSegments));
-        const float length = distance(previous, next);
-        float along = spacing - carried; // Where the next point falls on this segment.
-        while (along <= length) {
-            const float t = along / length;
-            points.push_back(Point{.x = previous.x + ((next.x - previous.x) * t),
-                                   .y = previous.y + ((next.y - previous.y) * t)});
-            along += spacing;
-        }
-        carried = length - (along - spacing);
-        previous = next;
-    }
-    if (distance(points.back(), to) > 0.0F) {
-        points.push_back(to);
-    }
-    return points;
+    return {from, Point{.x = from.x + reach, .y = from.y}, Point{.x = to.x - reach, .y = to.y}, to};
 }
 
 std::string nodeName(const Node& node) {

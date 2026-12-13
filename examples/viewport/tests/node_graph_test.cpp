@@ -5,8 +5,7 @@
 
 #include <gtest/gtest.h>
 
-#include <algorithm>
-#include <cmath>
+#include <array>
 #include <cstddef>
 #include <optional>
 #include <vector>
@@ -107,39 +106,22 @@ TEST(NodeGeometry, PortsSitOnTheEdgesOneRowEach) {
                      .y = 220 + viewport_demo::kNodeHeader + (0.5F * viewport_demo::kPortRow)}));
 }
 
-/// The longest distance between neighbouring points.
-float widestGap(const std::vector<Point>& points) {
-    float widest = 0.0F;
-    for (std::size_t i = 1; i < points.size(); ++i) {
-        widest = std::max(widest, std::hypot(points.at(i).x - points.at(i - 1).x,
-                                             points.at(i).y - points.at(i - 1).y));
-    }
-    return widest;
-}
-
-TEST(NodeGeometry, WirePointsRunFromEndToEndEvenlySpaced) {
+TEST(NodeGeometry, AWireLeavesItsOutletRightAndEntersItsInletFromTheLeft) {
     const Point from{.x = 0, .y = 0};
     const Point to{.x = 200, .y = 100};
-    const std::vector<Point> points = viewport_demo::wirePoints(from, to, 2.0F);
-    ASSERT_GT(points.size(), 100U); // the curve is longer than the straight 224 DIPs
-    EXPECT_EQ(points.front(), from);
-    EXPECT_EQ(points.back(), to);
-    EXPECT_LE(widestGap(points), 2.0F + 1e-3F);
-    // It leaves the outlet heading right and enters the inlet from the left.
-    EXPECT_GT(points.at(3).x, from.x);
-    EXPECT_NEAR(points.at(3).y, from.y, 0.5F);
-    EXPECT_LT(points.at(points.size() - 4).x, to.x);
-    EXPECT_NEAR(points.at(points.size() - 4).y, to.y, 0.5F);
+    const std::array<Point, 4> curve = viewport_demo::wireCurve(from, to);
+    EXPECT_EQ(curve.at(0), from);
+    EXPECT_EQ(curve.at(1), (Point{.x = 100, .y = 0})) << "half the horizontal distance, level";
+    EXPECT_EQ(curve.at(2), (Point{.x = 100, .y = 100}));
+    EXPECT_EQ(curve.at(3), to);
 }
 
-TEST(NodeGeometry, AWireToAnInletOnTheLeftStillLeavesRightAndEntersFromTheLeft) {
+TEST(NodeGeometry, AWireToAnInletOnTheLeftStillReachesOutAtLeastFortyDips) {
     const Point from{.x = 200, .y = 0};
-    const Point to{.x = 0, .y = 50};
-    const std::vector<Point> points = viewport_demo::wirePoints(from, to, 1.0F);
-    EXPECT_EQ(points.front(), from);
-    EXPECT_EQ(points.back(), to);
-    EXPECT_GT(points.at(5).x, from.x);
-    EXPECT_LT(points.at(points.size() - 6).x, to.x);
+    const Point to{.x = 190, .y = 50};
+    const std::array<Point, 4> curve = viewport_demo::wireCurve(from, to);
+    EXPECT_EQ(curve.at(1), (Point{.x = 240, .y = 0}));
+    EXPECT_EQ(curve.at(2), (Point{.x = 150, .y = 50}));
 }
 
 TEST(NodeGraph, RemovingANodeTakesItsLinksButKeepsTheOthersAndNeverReusesItsId) {

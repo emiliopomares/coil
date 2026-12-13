@@ -30,8 +30,6 @@ namespace viewport_demo {
 /// Told one line about each change to the graph, e.g. "node added: Add #2 at (40, 60)".
 using GraphReport = std::function<void(std::string)>;
 
-/// Room between wire dots, in DIPs.
-inline constexpr float kWireSpacing = 1.0F;
 /// A wire's thickness, in DIPs.
 inline constexpr float kWireWidth = 3.0F;
 

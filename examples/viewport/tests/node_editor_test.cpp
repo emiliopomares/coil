@@ -18,11 +18,15 @@
 #include <coil/platform/window_system.hpp>
 #include <coil/render/color.hpp>
 #include <coil/render/draw_list.hpp>
+#include <coil/render/mesh.hpp>
 #include <coil/render/paint.hpp>
+#include <coil/render/path.hpp>
+#include <coil/render/tessellate.hpp>
 #include <coil/render/testing/fake_text_engine.hpp>
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -341,29 +345,40 @@ TEST(NodeEditor, ALinkThatWouldCloseALoopIsRefused) {
     EXPECT_EQ(h.lines.back(), "link refused: Add #2.sum -> Add #1.a would close a loop");
 }
 
-TEST(NodeEditor, PaintsWiresAsDiscsBetweenThePorts) {
+/// The meshes `canvas` paints at a wire's width: one per wire.
+std::vector<coil::render::Mesh> wireMeshes(const viewport_demo::NodeCanvas& canvas) {
+    coil::render::DrawList list;
+    canvas.paintTree(list);
+    std::vector<coil::render::Mesh> found;
+    for (const auto& command : list.commands()) {
+        if (const auto* mesh = std::get_if<coil::render::FillMesh>(&command);
+            mesh != nullptr && mesh->mesh.halfWidth == viewport_demo::kWireWidth / 2.0F) {
+            found.push_back(mesh->mesh);
+        }
+    }
+    return found;
+}
+
+TEST(NodeEditor, PaintsEachWireAsOneStrokedCurveBetweenThePorts) {
     Harness h;
     ASSERT_NE(h.palette, nullptr);
     const NodeId source = h.dropNode(NodeKind::Source, {.x = 90, .y = 80});
     const NodeId result = h.dropNode(NodeKind::Result, {.x = 330, .y = 200});
     ASSERT_EQ(h.canvas->graph().nodes().size(), 2U);
-    const auto discs = [&h] {
-        coil::render::DrawList list;
-        h.canvas->paintTree(list);
-        std::size_t count = 0;
-        for (const auto& command : list.commands()) {
-            if (const auto* rounded = std::get_if<coil::render::FillRoundedRect>(&command);
-                rounded != nullptr && rounded->rect.size.width == viewport_demo::kWireWidth) {
-                ++count;
-            }
-        }
-        return count;
-    };
-    EXPECT_EQ(discs(), 0U);
+    EXPECT_TRUE(wireMeshes(*h.canvas).empty());
     h.drag(h.canvas->outletAt(source, 0), h.canvas->inletAt(result, 0));
     const Point from = h.canvas->outletAt(source, 0);
     const Point to = h.canvas->inletAt(result, 0);
-    EXPECT_EQ(discs(), viewport_demo::wirePoints(from, to, viewport_demo::kWireSpacing).size());
+    const std::array<Point, 4> curve = viewport_demo::wireCurve(from, to);
+    coil::render::Path path;
+    path.moveTo(curve.at(0)).cubicTo(curve.at(1), curve.at(2), curve.at(3));
+    const coil::render::Mesh expected = coil::render::tessellateStroke(
+        path, coil::render::StrokeStyle{.width = viewport_demo::kWireWidth,
+                                        .cap = coil::render::LineCap::Round,
+                                        .join = coil::render::LineJoin::Round});
+    const auto painted = wireMeshes(*h.canvas);
+    ASSERT_EQ(painted.size(), 1U);
+    EXPECT_EQ(painted.front(), expected);
 }
 
 TEST(NodeEditor, AClickOnANodeSelectsOnlyItAndAClickOnTheEmptyCanvasClearsTheSelection) {

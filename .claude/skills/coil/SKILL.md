@@ -55,20 +55,26 @@ The UI is dark and low in contrast. Surfaces are blue-grey, and colour appears o
 
 ## 2. Shapes
 
-The `Painter` has only `fillRect`, `fillRoundedRect`, `strokeBorder`, `drawGlyphRun` and `drawSurface`. There is no line or path primitive. Do not add one for decoration. Build what you need from these:
+The `Painter` draws rectangles (`fillRect`, `fillRoundedRect`, `strokeBorder`), text (`drawGlyphRun`), surfaces (`drawSurface`), and, since SPEC-0054, paths:
+
+- `fillPath(path, paint, rule)` fills a `render::Path`.
+- `strokePath(path, StrokeStyle{width, cap, join, miterLimit, dashes}, paint)` strokes one.
+
+Every paint can be a solid `Color` or a linear, radial or sweep gradient. Prefer the rect primitives for boxes, because they are cheaper. Use paths for anything curved or diagonal.
 
 - **Card or node:** `fillRoundedRect(rect, CornerRadii::all(6), body)`. Then fill the header strip with only the top corners rounded, `CornerRadii{.topLeft = 6, .topRight = 6}`, in the kind colour. Then `strokeBorder(rect, all(6), 1, border)`.
   - Node header height 26, card header height 22.
   - Corner radius 6 for cards and nodes, 4 for list rows.
 - **List row with a kind swatch:** a rounded row with radius 4. Over its left edge, fill a 4-DIP-wide strip rounded only on the left (`.topLeft`, `.bottomLeft`) in the kind colour. Start the text at 2× padding.
-- **Disc:** `fillRoundedRect` of a `2r × 2r` square with `CornerRadii::all(r)`. Use it for ports (r = 6, hit radius 10).
-- **Curve (wire):** sample a cubic bezier and draw a disc of diameter 3 every 1 DIP along it. This is `wirePoints(from, to, spacing)` in `node_graph.cpp`:
-  - 48 segments, resampled at equal arc length, with both ends included.
+- **Disc:** `fillRoundedRect` of a `2r × 2r` square with `CornerRadii::all(r)`. Use it for ports (r = 6, hit radius 10). A `Path::addCircle` filled with `fillPath` works too, for example with a sweep gradient for a colour wheel.
+- **Curve (wire):** one `Path` per wire, `moveTo(from).cubicTo(c1, c2, to)` with the control points from `wireCurve(from, to)` in `node_graph.cpp`, stroked 3 DIPs wide with round caps and joins.
   - The control points sit horizontally at ±max(40, |dx| · 0.5). A wire therefore always leaves an outlet to the right and enters an inlet from the left, even when it runs backwards.
 - **Grid:** after the background fill, draw 1-DIP `fillRect` lines every 24 DIPs.
 - **Ghost (preview while dragging):** draw the real thing with every colour's alpha × 0.45 (the `faded(color, ghost)` helper). Leave interactive bits such as ports off the ghost.
 
 Paint order inside a canvas: background and grid, then links, then nodes (the last in the list is on top), then the wire being dragged, then the ghost preview.
+
+Each `fillPath` or `strokePath` is tessellated whenever it is painted. A path of a few hundred points costs about 0.1 ms in an optimised build and 2 ms in Debug. Rebuild big paths only when their data changes.
 
 ## 3. Text
 
@@ -109,7 +115,7 @@ Hit-testing respects z-order: test the topmost item first, and an item on top hi
 - Keep the model pure and separate from the widget, so the rules can be unit-tested without UI. For example, `NodeGraph` holds the connect/replace/cycle rules plus the geometry functions, and `NodeCanvas` holds the gestures and paint.
 - Widgets are created with `static Expected<std::unique_ptr<T>> create(...)`, which measures text up front. Gesture state is a `std::variant<std::monostate, ...>`.
 - Pass the report callback and other collaborators in. Never use globals.
-- Tests drive real intents (`PointerDown/Move/Up`) on a sized root, and assert on the model plus the recorded draw list. For example, the number of wire discs must equal `wirePoints().size()`.
+- Tests drive real intents (`PointerDown/Move/Up`) on a sized root, and assert on the model plus the recorded draw list. For example, each wire is one `FillMesh` equal to `tessellateStroke` of its `wireCurve()`.
   - See `examples/viewport/tests/node_editor_test.cpp` and the end-to-end `NodeEditorDemo` test in `viewport_app_test.cpp`.
 - Lint rules that this style of code often trips:
   - No `operator[]` on spans or vectors: use `.at()`, `std::next` or `front()`/`back()`.

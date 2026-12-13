@@ -133,11 +133,11 @@ inline constexpr float kPortHitRadius = 10.0F;
 [[nodiscard]] coil::foundation::Point outletPoint(const Node& node, std::size_t index,
                                                   coil::foundation::Point origin = {}) noexcept;
 
-/// Points along the wire from an outlet at `from` to an inlet at `to`: a cubic bezier leaving
-/// `from` to the right and entering `to` from the left, sampled about every `spacing` DIPs, both
-/// ends included. Precondition: `spacing` > 0.
-[[nodiscard]] std::vector<coil::foundation::Point>
-wirePoints(coil::foundation::Point from, coil::foundation::Point to, float spacing);
+/// The wire from an outlet at `from` to an inlet at `to`: the control points of a cubic bezier
+/// (from, two handles, to) leaving `from` to the right and entering `to` from the left. The handles
+/// reach half the horizontal distance, and at least 40 DIPs.
+[[nodiscard]] std::array<coil::foundation::Point, 4> wireCurve(coil::foundation::Point from,
+                                                               coil::foundation::Point to) noexcept;
 
 /// "Add #2".
 [[nodiscard]] std::string nodeName(const Node& node);

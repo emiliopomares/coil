@@ -14,6 +14,7 @@
 #include <coil/render/color.hpp>
 #include <coil/render/draw_list.hpp>
 #include <coil/render/painter.hpp>
+#include <coil/render/path.hpp>
 #include <coil/render/text.hpp>
 #include <coil/render/text_measure.hpp>
 #include <coil/render/text_shaper.hpp>
@@ -141,11 +142,16 @@ void fillDisc(coil::render::Painter& painter, Point centre, float radius, Color 
                             CornerRadii::all(radius), color);
 }
 
-/// A wire from an outlet at `from` to an inlet at `to`: discs close enough to read as a line.
+/// A wire from an outlet at `from` to an inlet at `to`: its cubic curve, stroked.
 void paintWire(coil::render::Painter& painter, Point from, Point to, Color color) {
-    for (const Point point : wirePoints(from, to, kWireSpacing)) {
-        fillDisc(painter, point, kWireWidth / 2.0F, color);
-    }
+    const std::array<Point, 4> curve = wireCurve(from, to);
+    coil::render::Path path;
+    path.moveTo(curve.at(0)).cubicTo(curve.at(1), curve.at(2), curve.at(3));
+    painter.strokePath(path,
+                       coil::render::StrokeStyle{.width = kWireWidth,
+                                                 .cap = coil::render::LineCap::Round,
+                                                 .join = coil::render::LineJoin::Round},
+                       color);
 }
 
 [[nodiscard]] coil::foundation::Expected<std::vector<coil::render::MeasuredText>>
