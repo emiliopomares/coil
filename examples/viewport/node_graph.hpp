@@ -80,6 +80,12 @@ public:
     /// Puts node `id` on top of the others, if there is such a node.
     void raise(NodeId id);
 
+    /// Removes node `id` and every link to or from it; false if there is no such node.
+    [[nodiscard]] bool remove(NodeId id);
+
+    /// Removes every link to or from node `id` and returns them, in link order.
+    std::vector<Link> disconnectAll(NodeId id);
+
     /// Links `outlet` to `inlet`, unless refused (see Connection).
     [[nodiscard]] Connection connect(PortRef outlet, PortRef inlet);
 

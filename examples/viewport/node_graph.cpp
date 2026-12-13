@@ -84,6 +84,28 @@ void NodeGraph::raise(NodeId id) {
     }
 }
 
+bool NodeGraph::remove(NodeId id) {
+    const auto found = std::ranges::find(m_nodes, id, &Node::id);
+    if (found == m_nodes.end()) {
+        return false;
+    }
+    m_nodes.erase(found);
+    static_cast<void>(disconnectAll(id));
+    return true;
+}
+
+std::vector<Link> NodeGraph::disconnectAll(NodeId id) {
+    std::vector<Link> removed;
+    std::erase_if(m_links, [id, &removed](const Link& link) {
+        if (link.from.node != id && link.to.node != id) {
+            return false;
+        }
+        removed.push_back(link);
+        return true;
+    });
+    return removed;
+}
+
 Connection NodeGraph::connect(PortRef outlet, PortRef inlet) {
     const Node* source = find(outlet.node);
     const Node* target = find(inlet.node);

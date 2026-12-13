@@ -142,4 +142,42 @@ TEST(NodeGeometry, AWireToAnInletOnTheLeftStillLeavesRightAndEntersFromTheLeft) 
     EXPECT_LT(points.at(points.size() - 6).x, to.x);
 }
 
+TEST(NodeGraph, RemovingANodeTakesItsLinksButKeepsTheOthersAndNeverReusesItsId) {
+    NodeGraph graph;
+    const NodeId a = graph.add(NodeKind::Source, {});
+    const NodeId b = graph.add(NodeKind::Add, {});
+    const NodeId c = graph.add(NodeKind::Result, {});
+    const NodeId d = graph.add(NodeKind::Source, {});
+    ASSERT_EQ(graph.connect({.node = a, .port = 0}, {.node = b, .port = 0}), Connection::Made);
+    ASSERT_EQ(graph.connect({.node = d, .port = 0}, {.node = b, .port = 1}), Connection::Made);
+    ASSERT_EQ(graph.connect({.node = b, .port = 0}, {.node = c, .port = 0}), Connection::Made);
+
+    EXPECT_TRUE(graph.remove(a));
+    EXPECT_EQ(graph.find(a), nullptr);
+    EXPECT_EQ(graph.nodes().size(), 3U);
+    EXPECT_EQ(graph.links().size(), 2U);
+    EXPECT_FALSE(graph.remove(a));
+    EXPECT_EQ(graph.add(NodeKind::Source, {}), 5U);
+}
+
+TEST(NodeGraph, DisconnectAllRemovesOnlyTheNodesOwnLinks) {
+    NodeGraph graph;
+    const NodeId a = graph.add(NodeKind::Source, {});
+    const NodeId b = graph.add(NodeKind::Add, {});
+    const NodeId c = graph.add(NodeKind::Result, {});
+    const NodeId d = graph.add(NodeKind::Source, {});
+    const NodeId e = graph.add(NodeKind::Add, {});
+    ASSERT_EQ(graph.connect({.node = a, .port = 0}, {.node = b, .port = 0}), Connection::Made);
+    ASSERT_EQ(graph.connect({.node = d, .port = 0}, {.node = e, .port = 0}), Connection::Made);
+    ASSERT_EQ(graph.connect({.node = b, .port = 0}, {.node = c, .port = 0}), Connection::Made);
+
+    const std::vector<Link> removed = graph.disconnectAll(b);
+    EXPECT_EQ(removed,
+              (std::vector<Link>{{.from = {.node = a, .port = 0}, .to = {.node = b, .port = 0}},
+                                 {.from = {.node = b, .port = 0}, .to = {.node = c, .port = 0}}}));
+    EXPECT_EQ(graph.links().size(), 1U);
+    EXPECT_EQ(graph.nodes().size(), 5U);
+    EXPECT_TRUE(graph.disconnectAll(b).empty());
+}
+
 } // namespace

@@ -18,11 +18,13 @@
 #include <coil/render/text_measure.hpp>
 #include <coil/render/text_shaper.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <expected>
 #include <format>
+#include <functional>
 #include <iterator>
 #include <memory>
 #include <optional>
@@ -55,7 +57,16 @@ constexpr Color kPendingWire = Color::fromHex(0xF2C230FFU);
 constexpr Color kTarget = Color::fromHex(0x66BB6AFFU);
 constexpr std::array kHeaders{Color::fromHex(0x2E7D32FFU), Color::fromHex(0x1565C0FFU),
                               Color::fromHex(0x6A1B9AFFU)};
+constexpr Color kSelected = Color::fromHex(0x4C9AFFFFU);
+constexpr Color kMarqueeFill = Color::fromHex(0x4C9AFF26U);
+constexpr Color kMinimapBackground = Color::fromHex(0x101014E6U);
+constexpr Color kMinimapBorder = Color::fromHex(0x3A3A48FFU);
+constexpr Color kMinimapView = Color::fromHex(0xE8E8ECFFU);
 constexpr float kGridStep = 24.0F;
+/// Room around the nodes and the view inside the minimap's map, in canvas DIPs.
+constexpr float kMinimapWorldPadding = 20.0F;
+/// Room between the minimap's edge and its map, in DIPs.
+constexpr float kMinimapInset = 6.0F;
 constexpr float kNodeRadius = 6.0F;
 constexpr float kTextInset = 12.0F;
 /// How opaque the drop preview is.
@@ -72,6 +83,48 @@ constexpr float kGhostAlpha = 0.45F;
 [[nodiscard]] bool contains(Rect rect, Point point) noexcept {
     return point.x >= rect.left() && point.x < rect.right() && point.y >= rect.top() &&
            point.y < rect.bottom();
+}
+
+[[nodiscard]] bool intersects(Rect a, Rect b) noexcept {
+    return a.left() < b.right() && b.left() < a.right() && a.top() < b.bottom() &&
+           b.top() < a.bottom();
+}
+
+[[nodiscard]] bool encloses(Rect outer, Rect inner) noexcept {
+    return inner.left() >= outer.left() && inner.right() <= outer.right() &&
+           inner.top() >= outer.top() && inner.bottom() <= outer.bottom();
+}
+
+/// The smallest rectangle holding `a` and `b`.
+[[nodiscard]] Rect unite(Rect a, Rect b) noexcept {
+    const float left = std::min(a.left(), b.left());
+    const float top = std::min(a.top(), b.top());
+    return Rect{.origin = {.x = left, .y = top},
+                .size = {.width = std::max(a.right(), b.right()) - left,
+                         .height = std::max(a.bottom(), b.bottom()) - top}};
+}
+
+/// The rectangle with corners `a` and `b`.
+[[nodiscard]] Rect spanning(Point a, Point b) noexcept {
+    return Rect{.origin = {.x = std::min(a.x, b.x), .y = std::min(a.y, b.y)},
+                .size = {.width = std::abs(b.x - a.x), .height = std::abs(b.y - a.y)}};
+}
+
+/// `value` modulo `step`, in [0, step).
+[[nodiscard]] float wrap(float value, float step) noexcept {
+    const float rest = std::fmod(value, step);
+    return rest < 0.0F ? rest + step : rest;
+}
+
+/// "Source #1, Add #2"
+[[nodiscard]] std::string names(const NodeGraph& graph, const std::vector<NodeId>& ids) {
+    std::string text;
+    for (const NodeId id : ids) {
+        if (const Node* node = graph.find(id)) {
+            text += text.empty() ? nodeName(*node) : ", " + nodeName(*node);
+        }
+    }
+    return text;
 }
 
 [[nodiscard]] Color faded(Color color, bool ghost) noexcept {
@@ -220,13 +273,192 @@ Point NodeCanvas::outletAt(NodeId id, std::size_t index) const {
     return outletPoint(*node, index, origin());
 }
 
+void NodeCanvas::setOnContextMenu(std::function<void(const CanvasMenuTarget&)> onContextMenu) {
+    m_onContextMenu = std::move(onContextMenu);
+}
+
+bool NodeCanvas::isSelected(NodeId id) const {
+    return std::ranges::find(m_selection, id) != m_selection.end();
+}
+
+void NodeCanvas::selectAll() {
+    std::vector<NodeId> all;
+    for (const Node& node : m_graph.nodes()) {
+        all.push_back(node.id);
+    }
+    select(std::move(all));
+}
+
+void NodeCanvas::clearSelection() {
+    select({});
+}
+
+void NodeCanvas::select(std::vector<NodeId> nodes) {
+    std::ranges::sort(nodes);
+    if (nodes == m_selection) {
+        return;
+    }
+    m_selection = std::move(nodes);
+    report(m_selection.empty() ? std::string{"selection cleared"}
+                               : std::format("selected: {}", names(m_graph, m_selection)));
+    invalidate();
+}
+
+std::size_t NodeCanvas::deleteSelection() {
+    if (m_selection.empty()) {
+        return 0;
+    }
+    const std::string removed = names(m_graph, m_selection);
+    std::size_t count = 0;
+    for (const NodeId id : m_selection) {
+        if (m_graph.remove(id)) {
+            ++count;
+        }
+    }
+    m_selection.clear();
+    m_gesture = std::monostate{};
+    report(std::format("deleted: {}", removed));
+    invalidate();
+    return count;
+}
+
+std::size_t NodeCanvas::duplicateSelection() {
+    std::vector<NodeId> copies;
+    std::string pairs;
+    for (const NodeId id : m_selection) {
+        const Node* original = m_graph.find(id);
+        if (original == nullptr) {
+            continue;
+        }
+        const Node source = *original; // add() may move the nodes.
+        const NodeId copy =
+            m_graph.add(source.kind, Point{.x = source.position.x + kDuplicateOffset.x,
+                                           .y = source.position.y + kDuplicateOffset.y});
+        copies.push_back(copy);
+        pairs += std::format("{}{} as {}", pairs.empty() ? "" : ", ", nodeName(source),
+                             nodeName(*m_graph.find(copy)));
+    }
+    if (copies.empty()) {
+        return 0;
+    }
+    report(std::format("duplicated: {}", pairs));
+    std::ranges::sort(copies);
+    m_selection = std::move(copies);
+    invalidate();
+    return m_selection.size();
+}
+
+std::size_t NodeCanvas::disconnectSelection() {
+    std::size_t count = 0;
+    for (const NodeId id : m_selection) {
+        count += m_graph.disconnectAll(id).size();
+    }
+    if (count > 0) {
+        report(std::format("links removed: {} from {}", count, names(m_graph, m_selection)));
+        invalidate();
+    }
+    return count;
+}
+
+void NodeCanvas::setScrollOffset(Point offset) {
+    if (offset != m_scroll) {
+        m_scroll = offset;
+        invalidate();
+    }
+}
+
+void NodeCanvas::frameAll() {
+    const std::optional<Rect> nodes = nodesRect();
+    if (!nodes) {
+        setScrollOffset({});
+        return;
+    }
+    const coil::foundation::Size view = contentBounds().size;
+    setScrollOffset(
+        Point{.x = std::round(nodes->left() + ((nodes->size.width - view.width) / 2.0F)),
+              .y = std::round(nodes->top() + ((nodes->size.height - view.height) / 2.0F))});
+    report(std::format("view framed on {} nodes", m_graph.nodes().size()));
+}
+
+std::optional<Rect> NodeCanvas::minimapBounds() const {
+    if (!minimapMap()) {
+        return std::nullopt;
+    }
+    const Rect area = contentBounds();
+    return Rect{.origin = {.x = area.right() - kMinimapMargin - kMinimapSize.width,
+                           .y = area.bottom() - kMinimapMargin - kMinimapSize.height},
+                .size = kMinimapSize};
+}
+
+std::optional<Rect> NodeCanvas::minimapViewBounds() const {
+    const std::optional<MinimapMap> map = minimapMap();
+    if (!map) {
+        return std::nullopt;
+    }
+    const Rect view = viewRect();
+    return Rect{
+        .origin = {.x = map->corner.x + ((view.left() - map->world.x) * map->scale),
+                   .y = map->corner.y + ((view.top() - map->world.y) * map->scale)},
+        .size = {.width = view.size.width * map->scale, .height = view.size.height * map->scale}};
+}
+
+std::optional<Rect> NodeCanvas::marqueeBounds() const {
+    if (const auto* marquee = std::get_if<Marquee>(&m_gesture)) {
+        return spanning(marquee->anchor, marquee->pointer);
+    }
+    return std::nullopt;
+}
+
+Rect NodeCanvas::viewRect() const {
+    return Rect{.origin = m_scroll, .size = contentBounds().size};
+}
+
+std::optional<Rect> NodeCanvas::nodesRect() const {
+    std::optional<Rect> all;
+    for (const Node& node : m_graph.nodes()) {
+        const Rect rect = nodeRect(node);
+        all = all ? unite(*all, rect) : rect;
+    }
+    return all;
+}
+
+std::optional<NodeCanvas::MinimapMap> NodeCanvas::minimapMap() const {
+    const std::optional<Rect> nodes = nodesRect();
+    const Rect view = viewRect();
+    if (!nodes || encloses(view, *nodes)) {
+        return std::nullopt;
+    }
+    const Rect united = unite(*nodes, view);
+    const Rect world{.origin = {.x = united.left() - kMinimapWorldPadding,
+                                .y = united.top() - kMinimapWorldPadding},
+                     .size = {.width = united.size.width + (2.0F * kMinimapWorldPadding),
+                              .height = united.size.height + (2.0F * kMinimapWorldPadding)}};
+    const Rect area = contentBounds();
+    const coil::foundation::Size inner{.width = kMinimapSize.width - (2.0F * kMinimapInset),
+                                       .height = kMinimapSize.height - (2.0F * kMinimapInset)};
+    const float scale = std::min(inner.width / world.size.width, inner.height / world.size.height);
+    const Point mapCorner{.x = area.right() - kMinimapMargin - kMinimapSize.width + kMinimapInset,
+                          .y =
+                              area.bottom() - kMinimapMargin - kMinimapSize.height + kMinimapInset};
+    return MinimapMap{
+        .world = world.origin,
+        .corner = {.x = mapCorner.x + ((inner.width - (world.size.width * scale)) / 2.0F),
+                   .y = mapCorner.y + ((inner.height - (world.size.height * scale)) / 2.0F)},
+        .scale = scale};
+}
+
+void NodeCanvas::jumpTo(const MinimapMap& map, Point position) {
+    const coil::foundation::Size view = contentBounds().size;
+    const Point target{.x = map.world.x + ((position.x - map.corner.x) / map.scale),
+                       .y = map.world.y + ((position.y - map.corner.y) / map.scale)};
+    setScrollOffset(Point{.x = std::round(target.x - (view.width / 2.0F)),
+                          .y = std::round(target.y - (view.height / 2.0F))});
+}
+
 coil::core::Reply NodeCanvas::onIntent(const coil::core::RoutedIntent& event) {
     const coil::core::Intent& intent = event.intent();
     if (const auto* down = std::get_if<coil::core::PointerDown>(&intent)) {
-        if (down->button != coil::platform::PointerButton::Primary) {
-            return coil::core::Reply::unhandled();
-        }
-        return onPress(down->position);
+        return onPointerDown(*down);
     }
     if (const auto* move = std::get_if<coil::core::PointerMove>(&intent)) {
         if (std::holds_alternative<std::monostate>(m_gesture)) {
@@ -235,12 +467,24 @@ coil::core::Reply NodeCanvas::onIntent(const coil::core::RoutedIntent& event) {
         onMove(move->position);
         return coil::core::Reply::handled();
     }
-    if (const auto* up = std::get_if<coil::core::PointerUp>(&intent);
-        up != nullptr && up->button == coil::platform::PointerButton::Primary &&
-        !std::holds_alternative<std::monostate>(m_gesture)) {
+    if (const auto* up = std::get_if<coil::core::PointerUp>(&intent)) {
+        const auto* panning = std::get_if<Panning>(&m_gesture);
+        const coil::platform::PointerButton ends =
+            panning != nullptr ? panning->button : coil::platform::PointerButton::Primary;
+        if (std::holds_alternative<std::monostate>(m_gesture) || up->button != ends) {
+            return coil::core::Reply::unhandled();
+        }
         onMove(up->position);
         onRelease();
         return coil::core::Reply::handled().releasePointer();
+    }
+    if (const auto* scroll = std::get_if<coil::core::Scroll>(&intent)) {
+        setScrollOffset(Point{.x = std::round(m_scroll.x + (scroll->deltaX * kCanvasScrollStep)),
+                              .y = std::round(m_scroll.y - (scroll->deltaY * kCanvasScrollStep))});
+        return coil::core::Reply::handled();
+    }
+    if (const auto* request = std::get_if<coil::core::OpenContextMenu>(&intent)) {
+        return onContextMenu(request->position);
     }
     return coil::core::Reply::unhandled();
 }
@@ -276,10 +520,41 @@ void NodeCanvas::paint(coil::render::Painter& painter) const {
                        .position = centredAt(m_preview->kind, m_preview->position)},
                   true);
     }
+    if (const std::optional<Rect> marquee = marqueeBounds()) {
+        painter.fillRect(*marquee, kMarqueeFill);
+        painter.strokeBorder(*marquee, CornerRadii{}, 1.0F, kSelected);
+    }
+    paintMinimap(painter);
+}
+
+void NodeCanvas::paintMinimap(coil::render::Painter& painter) const {
+    const std::optional<MinimapMap> map = minimapMap();
+    const std::optional<Rect> area = minimapBounds();
+    const std::optional<Rect> view = minimapViewBounds();
+    if (!map || !area || !view) {
+        return;
+    }
+    painter.fillRoundedRect(*area, CornerRadii::all(4.0F), kMinimapBackground);
+    painter.strokeBorder(*area, CornerRadii::all(4.0F), 1.0F, kMinimapBorder);
+    painter.pushClip(*area);
+    for (const Node& node : m_graph.nodes()) {
+        const Rect rect = nodeRect(node);
+        painter.fillRect(
+            Rect{.origin = {.x = map->corner.x + ((rect.left() - map->world.x) * map->scale),
+                            .y = map->corner.y + ((rect.top() - map->world.y) * map->scale)},
+                 .size = {.width = std::max(rect.size.width * map->scale, 2.0F),
+                          .height = std::max(rect.size.height * map->scale, 2.0F)}},
+            isSelected(node.id)
+                ? kSelected
+                : *std::next(kHeaders.begin(), static_cast<std::ptrdiff_t>(kindIndex(node.kind))));
+    }
+    painter.strokeBorder(*view, CornerRadii{}, 1.0F, kMinimapView);
+    painter.popClip();
 }
 
 Point NodeCanvas::origin() const {
-    return contentBounds().origin;
+    const Point corner = contentBounds().origin;
+    return Point{.x = corner.x - m_scroll.x, .y = corner.y - m_scroll.y};
 }
 
 Point NodeCanvas::portPoint(Port port) const {
@@ -333,7 +608,29 @@ Point NodeCanvas::centredAt(NodeKind kind, Point position) const {
                  .y = std::round(position.y - corner.y - (size.height / 2.0F))};
 }
 
-coil::core::Reply NodeCanvas::onPress(Point position) {
+coil::core::Reply NodeCanvas::onPointerDown(const coil::core::PointerDown& down) {
+    if (!std::holds_alternative<std::monostate>(m_gesture)) {
+        return coil::core::Reply::handled(); // One gesture at a time.
+    }
+    m_skipMenu = false;
+    if (down.button == coil::platform::PointerButton::Middle ||
+        down.button == coil::platform::PointerButton::Secondary) {
+        m_gesture = Panning{.last = down.position, .travelled = 0.0F, .button = down.button};
+        return coil::core::Reply::handled().capturePointer();
+    }
+    if (down.button != coil::platform::PointerButton::Primary) {
+        return coil::core::Reply::unhandled();
+    }
+    return onPress(down.position, down.modifiers.shift);
+}
+
+coil::core::Reply NodeCanvas::onPress(Point position, bool shift) {
+    if (const std::optional<MinimapMap> map = minimapMap();
+        map && contains(minimapBounds().value_or(Rect{}), position)) {
+        jumpTo(*map, position);
+        m_gesture = MinimapDrag{.map = *map};
+        return coil::core::Reply::handled().capturePointer();
+    }
     if (const std::optional<Port> port = portAt(position)) {
         Port anchor = *port;
         if (!port->outlet) {
@@ -350,45 +647,132 @@ coil::core::Reply NodeCanvas::onPress(Point position) {
         return coil::core::Reply::handled().capturePointer();
     }
     if (const Node* node = nodeAt(position)) {
-        const Rect rect = nodeRect(*node, origin());
-        m_gesture =
-            MovingNode{.node = node->id,
-                       .grab = {.x = position.x - rect.left(), .y = position.y - rect.top()},
-                       .start = node->position};
-        m_graph.raise(node->id);
+        const NodeId id = node->id;
+        std::vector<NodeId> next = m_selection;
+        if (shift && isSelected(id)) {
+            std::erase(next, id); // Shift on a selected node only deselects it.
+            select(std::move(next));
+            return coil::core::Reply::handled();
+        }
+        if (shift) {
+            next.push_back(id);
+        } else if (!isSelected(id)) {
+            next = {id};
+        }
+        select(std::move(next));
+        m_graph.raise(id);
+        MovingNodes moving{.grab = position, .start = {}};
+        for (const NodeId selected : m_selection) {
+            moving.start.push_back(*m_graph.find(selected));
+        }
+        m_gesture = std::move(moving);
         invalidate();
         return coil::core::Reply::handled().capturePointer();
     }
-    return coil::core::Reply::unhandled();
+    m_gesture = Marquee{.anchor = position,
+                        .pointer = position,
+                        .additive = shift,
+                        .before = shift ? m_selection : std::vector<NodeId>{},
+                        .pressed = m_selection};
+    invalidate();
+    return coil::core::Reply::handled().capturePointer();
+}
+
+coil::core::Reply NodeCanvas::onContextMenu(Point position) {
+    if (m_skipMenu) {
+        m_skipMenu = false;
+        return coil::core::Reply::handled();
+    }
+    if (!m_onContextMenu) {
+        return coil::core::Reply::unhandled();
+    }
+    CanvasMenuTarget target{.node = std::nullopt, .position = position};
+    if (const Node* node = nodeAt(position)) {
+        target.node = node->id;
+        if (!isSelected(node->id)) {
+            select({node->id});
+        }
+    }
+    m_onContextMenu(target);
+    return coil::core::Reply::handled();
 }
 
 void NodeCanvas::onMove(Point position) {
-    if (const auto* moving = std::get_if<MovingNode>(&m_gesture)) {
-        const Point corner = origin();
-        const bool moved = m_graph.move(
-            moving->node, Point{.x = std::round(position.x - corner.x - moving->grab.x),
-                                .y = std::round(position.y - corner.y - moving->grab.y)});
-        COIL_EXPECTS(moved); // Nodes are never removed.
+    if (const auto* moving = std::get_if<MovingNodes>(&m_gesture)) {
+        const Point by{.x = std::round(position.x - moving->grab.x),
+                       .y = std::round(position.y - moving->grab.y)};
+        for (const Node& start : moving->start) {
+            static_cast<void>(m_graph.move(
+                start.id, Point{.x = start.position.x + by.x, .y = start.position.y + by.y}));
+        }
         invalidate();
     } else if (auto* wiring = std::get_if<Wiring>(&m_gesture)) {
         wiring->pointer = position;
         wiring->target = targetAt(wiring->anchor, position);
         invalidate();
+    } else if (auto* marquee = std::get_if<Marquee>(&m_gesture)) {
+        marquee->pointer = position;
+        // The selection follows the rectangle live; it is reported on release.
+        std::vector<NodeId> next = marquee->before;
+        const Rect area = spanning(marquee->anchor, position);
+        for (const Node& node : m_graph.nodes()) {
+            if (intersects(area, nodeRect(node, origin())) &&
+                std::ranges::find(next, node.id) == next.end()) {
+                next.push_back(node.id);
+            }
+        }
+        std::ranges::sort(next);
+        m_selection = std::move(next);
+        invalidate();
+    } else if (auto* panning = std::get_if<Panning>(&m_gesture)) {
+        const Point by{.x = position.x - panning->last.x, .y = position.y - panning->last.y};
+        panning->travelled += std::hypot(by.x, by.y);
+        panning->last = position;
+        setScrollOffset(Point{.x = m_scroll.x - by.x, .y = m_scroll.y - by.y});
+    } else if (const auto* minimap = std::get_if<MinimapDrag>(&m_gesture)) {
+        jumpTo(minimap->map, position);
     }
 }
 
 void NodeCanvas::onRelease() {
-    if (const auto* moving = std::get_if<MovingNode>(&m_gesture)) {
-        const Node& node = *m_graph.find(moving->node);
-        if (node.position != moving->start) {
-            report(std::format("node moved: {} to ({:.0f}, {:.0f})", nodeName(node),
-                               node.position.x, node.position.y));
-        }
+    if (const auto* moving = std::get_if<MovingNodes>(&m_gesture)) {
+        finishMove(*moving);
     } else if (const auto* wiring = std::get_if<Wiring>(&m_gesture)) {
         finishWire(*wiring);
+    } else if (const auto* marquee = std::get_if<Marquee>(&m_gesture)) {
+        finishMarquee(*marquee);
+    } else if (const auto* panning = std::get_if<Panning>(&m_gesture)) {
+        m_skipMenu = panning->button == coil::platform::PointerButton::Secondary &&
+                     panning->travelled > kPanThreshold;
     }
     m_gesture = std::monostate{};
     invalidate();
+}
+
+void NodeCanvas::finishMove(const MovingNodes& moving) {
+    if (moving.start.empty()) {
+        return;
+    }
+    const Node& first = *m_graph.find(moving.start.front().id);
+    const Point by{.x = first.position.x - moving.start.front().position.x,
+                   .y = first.position.y - moving.start.front().position.y};
+    if (by.x == 0.0F && by.y == 0.0F) {
+        return;
+    }
+    if (moving.start.size() == 1) {
+        report(std::format("node moved: {} to ({:.0f}, {:.0f})", nodeName(first), first.position.x,
+                           first.position.y));
+    } else {
+        report(std::format("nodes moved: {} by ({:.0f}, {:.0f})", moving.start.size(), by.x, by.y));
+    }
+}
+
+void NodeCanvas::finishMarquee(const Marquee& marquee) {
+    if (m_selection == marquee.pressed) {
+        return;
+    }
+    report(m_selection.empty() ? std::string{"selection cleared"}
+                               : std::format("selected: {}", names(m_graph, m_selection)));
 }
 
 void NodeCanvas::finishWire(const Wiring& wiring) {
@@ -425,19 +809,24 @@ void NodeCanvas::report(std::string line) const {
 void NodeCanvas::paintGrid(coil::render::Painter& painter) const {
     const Rect area = contentBounds();
     painter.fillRect(area, kBackground);
-    const int columns = static_cast<int>(area.size.width / kGridStep);
+    // Lines on the canvas's multiples of kGridStep, so the grid moves with the view.
+    const float shiftX = wrap(m_scroll.x, kGridStep);
+    const float shiftY = wrap(m_scroll.y, kGridStep);
+    const int columns = static_cast<int>((area.size.width + shiftX) / kGridStep);
     for (int i = 1; i <= columns; ++i) {
-        painter.fillRect(Rect{.origin = {.x = area.left() + (static_cast<float>(i) * kGridStep),
-                                         .y = area.top()},
-                              .size = {.width = 1.0F, .height = area.size.height}},
-                         kGridLine);
+        painter.fillRect(
+            Rect{.origin = {.x = area.left() + (static_cast<float>(i) * kGridStep) - shiftX,
+                            .y = area.top()},
+                 .size = {.width = 1.0F, .height = area.size.height}},
+            kGridLine);
     }
-    const int rows = static_cast<int>(area.size.height / kGridStep);
+    const int rows = static_cast<int>((area.size.height + shiftY) / kGridStep);
     for (int i = 1; i <= rows; ++i) {
-        painter.fillRect(Rect{.origin = {.x = area.left(),
-                                         .y = area.top() + (static_cast<float>(i) * kGridStep)},
-                              .size = {.width = area.size.width, .height = 1.0F}},
-                         kGridLine);
+        painter.fillRect(
+            Rect{.origin = {.x = area.left(),
+                            .y = area.top() + (static_cast<float>(i) * kGridStep) - shiftY},
+                 .size = {.width = area.size.width, .height = 1.0F}},
+            kGridLine);
     }
 }
 
@@ -452,6 +841,9 @@ void NodeCanvas::paintNode(coil::render::Painter& painter, const Node& node, boo
         faded(*std::next(kHeaders.begin(), static_cast<std::ptrdiff_t>(kindIndex(node.kind))),
               ghost));
     painter.strokeBorder(rect, CornerRadii::all(kNodeRadius), 1.0F, faded(kNodeBorder, ghost));
+    if (!ghost && isSelected(node.id)) {
+        painter.strokeBorder(rect, CornerRadii::all(kNodeRadius), 2.0F, kSelected);
+    }
     painter.drawGlyphRun(Point{.x = rect.left() + kTextInset,
                                .y = rect.top() + ((kNodeHeader - texts.title.size.height) / 2.0F) +
                                     texts.title.baseline},

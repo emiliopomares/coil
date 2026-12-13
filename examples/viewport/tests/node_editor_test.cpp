@@ -16,12 +16,15 @@
 #include <coil/layout/modifier.hpp>
 #include <coil/platform/input_source.hpp>
 #include <coil/platform/window_system.hpp>
+#include <coil/render/color.hpp>
 #include <coil/render/draw_list.hpp>
+#include <coil/render/paint.hpp>
 #include <coil/render/testing/fake_text_engine.hpp>
 
 #include <gtest/gtest.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -118,6 +121,44 @@ struct Harness {
                                                  .position = at}));
     }
 
+    void press(Point at, PointerButton button, bool shift = false) {
+        static_cast<void>(router.route(PointerDown{.window = kWindow,
+                                                   .pointer = kMouse,
+                                                   .button = button,
+                                                   .position = at,
+                                                   .modifiers = {.shift = shift}}));
+    }
+
+    void release(Point at, PointerButton button) {
+        static_cast<void>(router.route(
+            PointerUp{.window = kWindow, .pointer = kMouse, .button = button, .position = at}));
+    }
+
+    /// A drag with `button` (and Shift if `shift`), as drag() does.
+    void drag(Point from, Point to, PointerButton button, bool shift = false) {
+        press(from, button, shift);
+        move(Point{.x = (from.x + to.x) / 2.0F, .y = (from.y + to.y) / 2.0F});
+        move(to);
+        release(to, button);
+    }
+
+    void click(Point at, bool shift = false) {
+        press(at, PointerButton::Primary, shift);
+        release(at, PointerButton::Primary);
+    }
+
+    void wheel(Point at, float deltaX, float deltaY) {
+        static_cast<void>(router.route(coil::core::Scroll{
+            .window = kWindow, .position = at, .deltaX = deltaX, .deltaY = deltaY}));
+    }
+
+    /// What the mapper sends for a secondary release: the release, then the menu request.
+    void secondaryRelease(Point at) {
+        release(at, PointerButton::Secondary);
+        static_cast<void>(
+            router.route(coil::core::OpenContextMenu{.window = kWindow, .position = at}));
+    }
+
     /// Presses at `from`, moves halfway and to `to`, and releases there.
     void drag(Point from, Point to) {
         press(from);
@@ -146,6 +187,12 @@ struct Harness {
     std::vector<std::string> lines;
     IntentRouter router{context, root.handle()};
 };
+
+/// A header point of node `id`.
+Point header(const Harness& h, NodeId id) {
+    const Rect bounds = h.canvas->nodeBounds(id);
+    return Point{.x = bounds.left() + 30, .y = bounds.top() + 10};
+}
 
 TEST(NodeEditor, ThePaletteSitsBesideTheCanvasWithARowPerKind) {
     const Harness h;
@@ -317,6 +364,301 @@ TEST(NodeEditor, PaintsWiresAsDiscsBetweenThePorts) {
     const Point from = h.canvas->outletAt(source, 0);
     const Point to = h.canvas->inletAt(result, 0);
     EXPECT_EQ(discs(), viewport_demo::wirePoints(from, to, viewport_demo::kWireSpacing).size());
+}
+
+TEST(NodeEditor, AClickOnANodeSelectsOnlyItAndAClickOnTheEmptyCanvasClearsTheSelection) {
+    Harness h;
+    ASSERT_NE(h.palette, nullptr);
+    const NodeId a = h.dropNode(NodeKind::Source, {.x = 100, .y = 100});
+    const NodeId b = h.dropNode(NodeKind::Result, {.x = 300, .y = 300});
+    h.click(header(h, a));
+    EXPECT_EQ(h.canvas->selection(), std::vector<NodeId>{a});
+    EXPECT_EQ(h.lines.back(), "selected: Source #1");
+    h.click(header(h, b));
+    EXPECT_EQ(h.canvas->selection(), std::vector<NodeId>{b});
+    h.click({.x = 400, .y = 30});
+    EXPECT_TRUE(h.canvas->selection().empty());
+    EXPECT_EQ(h.lines.back(), "selection cleared");
+}
+
+TEST(NodeEditor, ShiftClicksAddAndRemoveNodesFromTheSelection) {
+    Harness h;
+    ASSERT_NE(h.palette, nullptr);
+    const NodeId a = h.dropNode(NodeKind::Source, {.x = 100, .y = 100});
+    const NodeId b = h.dropNode(NodeKind::Result, {.x = 300, .y = 300});
+    h.click(header(h, a));
+    h.click(header(h, b), true);
+    EXPECT_EQ(h.canvas->selection(), (std::vector<NodeId>{a, b}));
+    EXPECT_EQ(h.lines.back(), "selected: Source #1, Result #2");
+    h.click(header(h, a), true);
+    EXPECT_EQ(h.canvas->selection(), std::vector<NodeId>{b});
+}
+
+TEST(NodeEditor, ARectangleDraggedOnTheEmptyCanvasSelectsTheNodesItTouches) {
+    Harness h;
+    ASSERT_NE(h.palette, nullptr);
+    const NodeId a = h.dropNode(NodeKind::Source, {.x = 100, .y = 100}); // (25, 71) 150 x 58
+    const NodeId b = h.dropNode(NodeKind::Add, {.x = 300, .y = 120});    // (225, 79) 150 x 82
+    const NodeId c = h.dropNode(NodeKind::Result, {.x = 200, .y = 330}); // (125, 301) 150 x 58
+    h.press({.x = 10, .y = 10}, PointerButton::Primary);
+    h.move({.x = 230, .y = 90});
+    EXPECT_EQ(h.canvas->marqueeBounds(),
+              (std::optional<Rect>{Rect{.origin = {.x = 10, .y = 10}, .size = {220, 80}}}));
+    EXPECT_EQ(h.canvas->selection(), (std::vector<NodeId>{a, b})); // live, as it is dragged
+    h.release({.x = 230, .y = 90}, PointerButton::Primary);
+    EXPECT_EQ(h.canvas->marqueeBounds(), std::nullopt);
+    EXPECT_EQ(h.canvas->selection(), (std::vector<NodeId>{a, b}));
+    EXPECT_EQ(h.lines.back(), "selected: Source #1, Add #2");
+
+    // Shift adds to the selection; without it, a new rectangle starts over.
+    h.drag({.x = 120, .y = 395}, {.x = 130, .y = 350}, PointerButton::Primary, true);
+    EXPECT_EQ(h.canvas->selection(), (std::vector<NodeId>{a, b, c}));
+    h.drag({.x = 120, .y = 395}, {.x = 130, .y = 350}, PointerButton::Primary);
+    EXPECT_EQ(h.canvas->selection(), std::vector<NodeId>{c});
+}
+
+TEST(NodeEditor, DraggingASelectedNodeMovesTheWholeSelection) {
+    Harness h;
+    ASSERT_NE(h.palette, nullptr);
+    const NodeId a = h.dropNode(NodeKind::Source, {.x = 100, .y = 100});
+    const NodeId b = h.dropNode(NodeKind::Result, {.x = 300, .y = 300});
+    const NodeId c = h.dropNode(NodeKind::Add, {.x = 300, .y = 100});
+    h.canvas->selectAll();
+    h.click(header(h, c), true); // deselects c
+    const Rect beforeA = h.canvas->nodeBounds(a);
+    const Rect beforeB = h.canvas->nodeBounds(b);
+    const Rect beforeC = h.canvas->nodeBounds(c);
+    const Point grab = header(h, b);
+    h.drag(grab, {.x = grab.x + 50, .y = grab.y - 70});
+    EXPECT_EQ(h.canvas->nodeBounds(a).origin,
+              (Point{.x = beforeA.left() + 50, .y = beforeA.top() - 70}));
+    EXPECT_EQ(h.canvas->nodeBounds(b).origin,
+              (Point{.x = beforeB.left() + 50, .y = beforeB.top() - 70}));
+    EXPECT_EQ(h.canvas->nodeBounds(c).origin, beforeC.origin);
+    EXPECT_EQ(h.lines.back(), "nodes moved: 2 by (50, -70)");
+}
+
+TEST(NodeEditor, TheWheelAndAMiddleDragScrollTheView) {
+    Harness h;
+    ASSERT_NE(h.palette, nullptr);
+    const NodeId a = h.dropNode(NodeKind::Source, {.x = 100, .y = 100});
+    const Rect before = h.canvas->nodeBounds(a);
+    h.wheel({.x = 200, .y = 200}, 0.0F, -1.0F); // content down, i.e. the view moves down
+    EXPECT_EQ(h.canvas->scrollOffset(), (Point{.x = 0, .y = viewport_demo::kCanvasScrollStep}));
+    EXPECT_EQ(h.canvas->nodeBounds(a).top(), before.top() - viewport_demo::kCanvasScrollStep);
+    h.wheel({.x = 200, .y = 200}, 0.5F, 1.0F);
+    EXPECT_EQ(h.canvas->scrollOffset(), (Point{.x = 20, .y = 0}));
+
+    h.drag({.x = 300, .y = 300}, {.x = 340, .y = 250}, PointerButton::Middle);
+    EXPECT_EQ(h.canvas->scrollOffset(), (Point{.x = -20, .y = 50}));
+    EXPECT_EQ(h.canvas->nodeBounds(a).origin,
+              (Point{.x = before.left() + 20, .y = before.top() - 50}));
+    // Dropped nodes land under the pointer whatever the scroll.
+    const NodeId b = h.dropNode(NodeKind::Result, {.x = 200, .y = 200});
+    EXPECT_EQ(centre(h.canvas->nodeBounds(b)), (Point{.x = 200, .y = 200}));
+}
+
+TEST(NodeEditor, ASecondaryClickOnTheEmptyCanvasAsksForAMenuThere) {
+    Harness h;
+    ASSERT_NE(h.palette, nullptr);
+    static_cast<void>(h.dropNode(NodeKind::Source, {.x = 100, .y = 100}));
+    std::vector<viewport_demo::CanvasMenuTarget> targets;
+    h.canvas->setOnContextMenu(
+        [&targets](const viewport_demo::CanvasMenuTarget& target) { targets.push_back(target); });
+
+    h.press({.x = 400, .y = 30}, PointerButton::Secondary);
+    h.secondaryRelease({.x = 400, .y = 30});
+    ASSERT_EQ(targets.size(), 1U);
+    EXPECT_EQ(targets.back().node, std::nullopt);
+    EXPECT_EQ(targets.back().position, (Point{.x = 400, .y = 30}));
+}
+
+TEST(NodeEditor, ASecondaryClickOnAnUnselectedNodeSelectsItFirst) {
+    Harness h;
+    ASSERT_NE(h.palette, nullptr);
+    const NodeId a = h.dropNode(NodeKind::Source, {.x = 100, .y = 100});
+    const NodeId b = h.dropNode(NodeKind::Result, {.x = 300, .y = 300});
+    std::vector<viewport_demo::CanvasMenuTarget> targets;
+    h.canvas->setOnContextMenu(
+        [&targets](const viewport_demo::CanvasMenuTarget& target) { targets.push_back(target); });
+    h.click(header(h, a));
+    h.press(header(h, b), PointerButton::Secondary);
+    h.secondaryRelease(header(h, b));
+    ASSERT_EQ(targets.size(), 1U);
+    EXPECT_EQ(targets.back().node, std::optional<NodeId>{b});
+    EXPECT_EQ(h.canvas->selection(), std::vector<NodeId>{b}); // selected first
+}
+
+TEST(NodeEditor, ASecondaryClickOnASelectedNodeKeepsTheWholeSelection) {
+    Harness h;
+    ASSERT_NE(h.palette, nullptr);
+    const NodeId a = h.dropNode(NodeKind::Source, {.x = 100, .y = 100});
+    const NodeId b = h.dropNode(NodeKind::Result, {.x = 300, .y = 300});
+    std::vector<viewport_demo::CanvasMenuTarget> targets;
+    h.canvas->setOnContextMenu(
+        [&targets](const viewport_demo::CanvasMenuTarget& target) { targets.push_back(target); });
+    h.canvas->selectAll();
+    h.press(header(h, a), PointerButton::Secondary);
+    h.secondaryRelease(header(h, a));
+    EXPECT_EQ(h.canvas->selection(), (std::vector<NodeId>{a, b})); // already selected: kept
+    ASSERT_EQ(targets.size(), 1U);
+    EXPECT_EQ(targets.back().node, std::optional<NodeId>{a});
+}
+
+TEST(NodeEditor, ASecondaryDragOnlyPansAndAsksForNoMenu) {
+    Harness h;
+    ASSERT_NE(h.palette, nullptr);
+    std::vector<viewport_demo::CanvasMenuTarget> targets;
+    h.canvas->setOnContextMenu(
+        [&targets](const viewport_demo::CanvasMenuTarget& target) { targets.push_back(target); });
+    h.press({.x = 400, .y = 30}, PointerButton::Secondary);
+    h.move({.x = 380, .y = 40});
+    h.secondaryRelease({.x = 380, .y = 40});
+    EXPECT_TRUE(targets.empty());
+    EXPECT_EQ(h.canvas->scrollOffset(), (Point{.x = 20, .y = -10}));
+}
+
+TEST(NodeEditor, TheMinimapShowsOnlyWhileANodeIsOutOfViewAndAPressThereCentresTheView) {
+    Harness h;
+    ASSERT_NE(h.palette, nullptr);
+    const NodeId a = h.dropNode(NodeKind::Source, {.x = 100, .y = 100}); // canvas (25, 71)
+    EXPECT_EQ(h.canvas->minimapBounds(), std::nullopt);
+    h.canvas->setScrollOffset({.x = 300, .y = 0}); // a is now left of the view
+    // The canvas is 440 x 400: the minimap is 168 x 112, 10 in from its bottom-right corner.
+    EXPECT_EQ(h.canvas->minimapBounds(),
+              (std::optional<Rect>{Rect{.origin = {.x = 262, .y = 278}, .size = {168, 112}}}));
+    ASSERT_TRUE(h.canvas->minimapViewBounds().has_value());
+    const Rect view = h.canvas->minimapViewBounds().value_or(Rect{});
+    // The map holds the node and the view; the view is 440 x 400 of it.
+    EXPECT_NEAR(view.size.width / view.size.height, 440.0F / 400.0F, 0.01F);
+
+    // A press on the node's spot in the map centres the view on it.
+    const Point onView = centre(view);
+    h.press(onView, PointerButton::Primary);
+    h.release(onView, PointerButton::Primary);
+    EXPECT_NEAR(h.canvas->scrollOffset().x, 300.0F, 1.0F); // its own centre: no move
+    const float scale = view.size.width / 440.0F;
+    const Point nodeCentre{.x = view.left() + ((25.0F + 75.0F - 300.0F) * scale),
+                           .y = view.top() + ((71.0F + 29.0F) * scale)};
+    h.click(nodeCentre);
+    EXPECT_NEAR(h.canvas->scrollOffset().x, 100.0F - 220.0F, 2.0F);
+    EXPECT_NEAR(h.canvas->scrollOffset().y, 100.0F - 200.0F, 2.0F);
+    EXPECT_EQ(h.canvas->minimapBounds(), std::nullopt); // all in view again
+    EXPECT_TRUE(h.canvas->selection().empty());         // the press did not reach the canvas
+    static_cast<void>(a);
+}
+
+TEST(NodeEditor, DraggingInTheMinimapKeepsItsMapSteady) {
+    Harness h;
+    ASSERT_NE(h.palette, nullptr);
+    static_cast<void>(h.dropNode(NodeKind::Source, {.x = 100, .y = 100}));
+    h.canvas->setScrollOffset({.x = 600, .y = 0});
+    ASSERT_TRUE(h.canvas->minimapViewBounds().has_value());
+    const Rect view = h.canvas->minimapViewBounds().value_or(Rect{});
+    const Point start = centre(view);
+    h.press(start, PointerButton::Primary);
+    const float scale = view.size.width / 440.0F;
+    h.move({.x = start.x - (100.0F * scale), .y = start.y});
+    EXPECT_NEAR(h.canvas->scrollOffset().x, 500.0F, 1.0F);
+    h.move({.x = start.x - (200.0F * scale), .y = start.y});
+    EXPECT_NEAR(h.canvas->scrollOffset().x, 400.0F, 1.0F);
+    h.release({.x = start.x - (200.0F * scale), .y = start.y}, PointerButton::Primary);
+}
+
+TEST(NodeEditor, MenuActionsDeleteDuplicateAndDisconnectTheSelection) {
+    Harness h;
+    ASSERT_NE(h.palette, nullptr);
+    const NodeId source = h.dropNode(NodeKind::Source, {.x = 90, .y = 80});
+    const NodeId add = h.dropNode(NodeKind::Add, {.x = 260, .y = 120});
+    const NodeId result = h.dropNode(NodeKind::Result, {.x = 330, .y = 300});
+    h.drag(h.canvas->outletAt(source, 0), h.canvas->inletAt(add, 0));
+    h.drag(h.canvas->outletAt(add, 0), h.canvas->inletAt(result, 0));
+    ASSERT_EQ(h.canvas->graph().links().size(), 2U);
+
+    h.click(header(h, add));
+    EXPECT_EQ(h.canvas->disconnectSelection(), 2U);
+    EXPECT_EQ(h.lines.back(), "links removed: 2 from Add #2");
+    EXPECT_TRUE(h.canvas->graph().links().empty());
+    EXPECT_EQ(h.canvas->disconnectSelection(), 0U);
+
+    const Rect addBounds = h.canvas->nodeBounds(add);
+    EXPECT_EQ(h.canvas->duplicateSelection(), 1U);
+    EXPECT_EQ(h.lines.back(), "duplicated: Add #2 as Add #4");
+    EXPECT_EQ(h.canvas->selection(), std::vector<NodeId>{4});
+    EXPECT_EQ(h.canvas->nodeBounds(4).origin,
+              (Point{.x = addBounds.left() + viewport_demo::kDuplicateOffset.x,
+                     .y = addBounds.top() + viewport_demo::kDuplicateOffset.y}));
+
+    h.drag(h.canvas->outletAt(source, 0), h.canvas->inletAt(add, 0));
+    h.click(header(h, add));
+    h.click(header(h, result), true);
+    EXPECT_EQ(h.canvas->deleteSelection(), 2U);
+    EXPECT_EQ(h.lines.back(), "deleted: Add #2, Result #3");
+    EXPECT_EQ(h.canvas->graph().nodes().size(), 2U);
+    EXPECT_TRUE(h.canvas->graph().links().empty());
+    EXPECT_TRUE(h.canvas->selection().empty());
+    EXPECT_EQ(h.canvas->deleteSelection(), 0U);
+}
+
+TEST(NodeEditor, FrameAllCentresTheNodesInTheView) {
+    Harness h;
+    ASSERT_NE(h.palette, nullptr);
+    const NodeId a = h.dropNode(NodeKind::Source, {.x = 100, .y = 100}); // canvas (25, 71)
+    const NodeId b = h.dropNode(NodeKind::Result, {.x = 300, .y = 300}); // canvas (225, 271)
+    h.canvas->setScrollOffset({.x = 900, .y = -700});
+    h.canvas->frameAll();
+    // Nodes span (25, 71) to (375, 329): centre (200, 200), the view's centre is (220, 200).
+    EXPECT_EQ(h.canvas->scrollOffset(), (Point{.x = -20, .y = 0}));
+    EXPECT_EQ(h.lines.back(), "view framed on 2 nodes");
+    EXPECT_EQ(h.canvas->minimapBounds(), std::nullopt);
+    static_cast<void>(a);
+    static_cast<void>(b);
+}
+
+[[nodiscard]] coil::render::DrawList paintOf(const Harness& h) {
+    coil::render::DrawList list;
+    h.canvas->paintTree(list);
+    return list;
+}
+
+// Counts the StrokeBorders painted in one colour, and of one width if given.
+[[nodiscard]] std::size_t bordersIn(const coil::render::DrawList& list, std::uint32_t rgba,
+                                    std::optional<float> width = std::nullopt) {
+    const coil::render::Paint paint{coil::render::Color::fromHex(rgba)};
+    std::size_t found = 0;
+    for (const auto& command : list.commands()) {
+        const auto* border = std::get_if<coil::render::StrokeBorder>(&command);
+        if (border != nullptr && border->paint == paint &&
+            (!width || border->width == width.value_or(0.0F))) {
+            ++found;
+        }
+    }
+    return found;
+}
+
+constexpr std::uint32_t kSelectedRgba = 0x4C9AFFFFU;
+
+TEST(NodeEditor, PaintsTheSelectionAndTheRectangle) {
+    Harness h;
+    ASSERT_NE(h.palette, nullptr);
+    const NodeId a = h.dropNode(NodeKind::Source, {.x = 100, .y = 100});
+    h.click(header(h, a));
+    EXPECT_EQ(bordersIn(paintOf(h), kSelectedRgba, 2.0F), 1U);
+
+    h.press({.x = 400, .y = 30}, PointerButton::Primary);
+    h.move({.x = 420, .y = 60});
+    EXPECT_EQ(bordersIn(paintOf(h), kSelectedRgba, 1.0F), 1U);
+    h.release({.x = 420, .y = 60}, PointerButton::Primary);
+    EXPECT_EQ(bordersIn(paintOf(h), kSelectedRgba, 1.0F), 0U);
+}
+
+TEST(NodeEditor, PaintsTheMinimapViewOnlyWhileANodeIsOutOfView) {
+    Harness h;
+    ASSERT_NE(h.palette, nullptr);
+    static_cast<void>(h.dropNode(NodeKind::Source, {.x = 100, .y = 100}));
+    EXPECT_EQ(bordersIn(paintOf(h), 0xE8E8ECFFU), 0U);
+    h.canvas->setScrollOffset({.x = 500, .y = 0});
+    EXPECT_EQ(bordersIn(paintOf(h), 0xE8E8ECFFU), 1U);
 }
 
 } // namespace
