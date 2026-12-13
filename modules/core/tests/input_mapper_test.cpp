@@ -168,6 +168,18 @@ TEST(InputMapper, AC5_Text) {
               (std::vector<Intent>{coil::core::TextInput{.window = kWindow, .text = "\xC3\xA9"}}));
 }
 
+TEST(InputMapper, DroppedFilesBecomeDropFiles) {
+    const InputMapper mapper;
+    constexpr Point kAt{.x = 7.0F, .y = 9.0F};
+    EXPECT_EQ(mapper.map(coil::platform::FilesDropped{
+                  .window = kWindow, .position = kAt, .paths = {"/tmp/a.png", "b c.png"}}),
+              (std::vector<Intent>{coil::core::DropFiles{
+                  .window = kWindow, .position = kAt, .paths = {"/tmp/a.png", "b c.png"}}}));
+    EXPECT_TRUE(
+        mapper.map(coil::platform::FilesDropped{.window = kWindow, .position = kAt}).empty())
+        << "a drop of nothing is not a drop";
+}
+
 TEST(InputMapper, AC6_Rebinding) {
     Bindings bindings = Bindings::defaults();
     bindings.bind(KeyChord{.key = Key::F2}, IntentAction::Activate);

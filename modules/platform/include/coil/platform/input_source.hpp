@@ -128,9 +128,22 @@ struct TextEntered {
     friend bool operator==(const TextEntered&, const TextEntered&) = default;
 };
 
+/// Files dragged from another application (e.g. the file manager) were dropped on the window at
+/// `position` (DIPs). `paths` are the files in the order the platform listed them, as it spelled
+/// them (UTF-8 on every platform Coil supports); never empty. One drop of several files is one
+/// event.
+struct FilesDropped {
+    WindowId window;
+    Point position;
+    std::vector<std::string> paths;
+    InputTimestamp time{};
+
+    friend bool operator==(const FilesDropped&, const FilesDropped&) = default;
+};
+
 /// A raw input event, typed per device class (ADR-0007 Amendment 1). New classes add alternatives.
 using RawInputEvent = std::variant<PointerMoved, PointerPressed, PointerReleased, PointerScrolled,
-                                   KeyPressed, KeyReleased, TextEntered>;
+                                   KeyPressed, KeyReleased, TextEntered, FilesDropped>;
 
 /// Port: raw input from the user's devices (ADR-0007). Implemented by adapters in backends/. Used
 /// from the UI thread.

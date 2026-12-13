@@ -233,6 +233,8 @@ TEST(Intents, I3_PointerAndScrollPrintInDips) {
                                                          .position = kAt,
                                                          .deltaX = 0.0F,
                                                          .deltaY = -1.5F});
+            inject(fake, coil::platform::FilesDropped{
+                             .window = program, .position = kAt, .paths = {"a.png", "b.png"}});
         } else {
             close(fake, program);
         }
@@ -245,6 +247,7 @@ TEST(Intents, I3_PointerAndScrollPrintInDips) {
                              "intents: PointerUp 1 Secondary at (10.5, 20)",
                              "intents: OpenContextMenu at (10.5, 20)",
                              "intents: Scroll 0, -1.5 at (10.5, 20)",
+                             "intents: DropFiles 2 at (10.5, 20)",
                          }));
 }
 

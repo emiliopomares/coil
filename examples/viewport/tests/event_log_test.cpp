@@ -145,6 +145,12 @@ TEST(EventLog, DescribesInputEvents) {
               "key released Digit7");
     EXPECT_EQ(describe(RawInputEvent{TextEntered{.window = kWindow, .text = "é"}}),
               "text entered \"é\"");
+    EXPECT_EQ(describe(RawInputEvent{coil::platform::FilesDropped{
+                  .window = kWindow, .position = {.x = 5, .y = 6}, .paths = {"a.png"}}}),
+              "1 file dropped at (5, 6)");
+    EXPECT_EQ(describe(RawInputEvent{coil::platform::FilesDropped{
+                  .window = kWindow, .position = {.x = 5, .y = 6}, .paths = {"a.png", "b.png"}}}),
+              "2 files dropped at (5, 6)");
 }
 
 TEST(EventLog, OnlyPointerMovesMerge) {

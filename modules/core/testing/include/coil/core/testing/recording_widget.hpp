@@ -33,10 +33,10 @@ inline constexpr std::size_t kIntentCount = std::variant_size_v<Intent>;
 
 /// The name of each Intent alternative, by index. Adding an alternative to Intent without naming
 /// it here fails to compile.
-inline constexpr std::array<std::string_view, 13> kIntentNames{
-    "Activate",    "Cancel",    "Navigate",       "Scroll",       "PointerMove",
-    "PointerDown", "PointerUp", "TextInput",      "PointerEnter", "PointerLeave",
-    "FocusGained", "FocusLost", "OpenContextMenu"};
+inline constexpr std::array<std::string_view, 14> kIntentNames{
+    "Activate",    "Cancel",    "Navigate",        "Scroll",       "PointerMove",
+    "PointerDown", "PointerUp", "TextInput",       "PointerEnter", "PointerLeave",
+    "FocusGained", "FocusLost", "OpenContextMenu", "DropFiles"};
 static_assert(kIntentNames.size() == kIntentCount, "name every Intent alternative in kIntentNames");
 
 namespace detail {

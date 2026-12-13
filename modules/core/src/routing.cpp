@@ -30,7 +30,7 @@ std::optional<Point> positionOf(const Intent& intent) {
             using T = std::decay_t<decltype(value)>;
             if constexpr (std::is_same_v<T, PointerMove> || std::is_same_v<T, PointerDown> ||
                           std::is_same_v<T, PointerUp> || std::is_same_v<T, Scroll> ||
-                          std::is_same_v<T, OpenContextMenu>) {
+                          std::is_same_v<T, OpenContextMenu> || std::is_same_v<T, DropFiles>) {
                 return value.position;
             } else {
                 return std::nullopt;

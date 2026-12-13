@@ -405,9 +405,47 @@ private:
         }
     }
 
+    /// Gathers the files of a drop on a live window: SDL sends one event per file between
+    /// DROP_BEGIN and DROP_COMPLETE, and Coil reports them as one FilesDropped at the complete.
+    void translateDrop(const SDL_Event& event, std::vector<platform::RawInputEvent>& input) {
+        const Window* window = findByHandle(SDL_GetWindowFromEvent(&event));
+        if (window == nullptr) {
+            return;
+        }
+        const auto pending =
+            std::ranges::find(m_drops, window->id, &platform::FilesDropped::window);
+        if (event.type == SDL_EVENT_DROP_BEGIN) {
+            if (pending != m_drops.end()) {
+                pending->paths.clear();
+            }
+        } else if (event.type == SDL_EVENT_DROP_FILE) {
+            if (event.drop.data == nullptr || *event.drop.data == '\0') {
+                return;
+            }
+            platform::FilesDropped& drop =
+                pending != m_drops.end()
+                    ? *pending
+                    : m_drops.emplace_back(platform::FilesDropped{.window = window->id});
+            drop.position = Point{.x = event.drop.x, .y = event.drop.y};
+            drop.paths.emplace_back(event.drop.data);
+            drop.time = platform::InputTimestamp{event.common.timestamp};
+        } else if (pending != m_drops.end()) { // SDL_EVENT_DROP_COMPLETE
+            platform::FilesDropped drop = std::move(*pending);
+            m_drops.erase(pending);
+            if (!drop.paths.empty()) {
+                input.emplace_back(std::move(drop));
+            }
+        }
+    }
+
     /// Appends the Coil input event for `event`, if it is a pointer event for a live window
     /// (SPEC-0026 rules 2-5).
     void translateInput(const SDL_Event& event, std::vector<platform::RawInputEvent>& input) {
+        if (event.type == SDL_EVENT_DROP_BEGIN || event.type == SDL_EVENT_DROP_FILE ||
+            event.type == SDL_EVENT_DROP_COMPLETE) {
+            translateDrop(event, input);
+            return;
+        }
         if (event.type != SDL_EVENT_MOUSE_MOTION && event.type != SDL_EVENT_MOUSE_BUTTON_DOWN &&
             event.type != SDL_EVENT_MOUSE_BUTTON_UP && event.type != SDL_EVENT_MOUSE_WHEEL &&
             event.type != SDL_EVENT_KEY_DOWN && event.type != SDL_EVENT_KEY_UP &&
@@ -527,6 +565,8 @@ private:
     std::array<SdlCursorPtr, kCursorShapeCount> m_cursors;
     std::vector<platform::WindowEvent> m_pendingEvents;  ///< Translated, not yet polled.
     std::vector<platform::RawInputEvent> m_pendingInput; ///< Translated, not yet polled.
+    /// Drops under way (begun, not yet complete), one per window.
+    std::vector<platform::FilesDropped> m_drops;
     std::uint64_t m_nextId = 1; ///< Next id to issue; ids are never reused.
     SdlWindowSystemOptions m_options;
 

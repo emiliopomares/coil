@@ -122,6 +122,10 @@ std::vector<Intent> InputMapper::map(const platform::RawInputEvent& event) const
                                     .deltaY = scrolled->deltaY});
     } else if (const auto* text = std::get_if<platform::TextEntered>(&event)) {
         intents.emplace_back(TextInput{.window = text->window, .text = text->text});
+    } else if (const auto* dropped = std::get_if<platform::FilesDropped>(&event);
+               dropped != nullptr && !dropped->paths.empty()) {
+        intents.emplace_back(DropFiles{
+            .window = dropped->window, .position = dropped->position, .paths = dropped->paths});
     }
     return intents;
 }

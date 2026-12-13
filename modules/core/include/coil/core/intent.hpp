@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <string>
 #include <variant>
+#include <vector>
 
 namespace coil::core {
 
@@ -133,10 +134,21 @@ struct OpenContextMenu {
     friend constexpr bool operator==(OpenContextMenu, OpenContextMenu) = default;
 };
 
+/// Files from another application were dropped at `position` (DIPs); `paths` is never empty.
+/// Routed like OpenContextMenu: to the widget under `position` and up through its ancestors,
+/// never through a pointer captor.
+struct DropFiles {
+    platform::WindowId window;
+    Point position;
+    std::vector<std::string> paths;
+
+    friend bool operator==(const DropFiles&, const DropFiles&) = default;
+};
+
 /// What widgets receive instead of device input (ADR-0007). New alternatives are appended, so
 /// existing ones keep their indices.
 using Intent =
     std::variant<Activate, Cancel, Navigate, Scroll, PointerMove, PointerDown, PointerUp, TextInput,
-                 PointerEnter, PointerLeave, FocusGained, FocusLost, OpenContextMenu>;
+                 PointerEnter, PointerLeave, FocusGained, FocusLost, OpenContextMenu, DropFiles>;
 
 } // namespace coil::core

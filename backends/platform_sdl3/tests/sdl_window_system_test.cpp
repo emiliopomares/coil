@@ -238,6 +238,17 @@ void pushWheel(SDL_WindowID window, Point position, float dx, float dy,
     push(event);
 }
 
+/// One SDL drop event: BEGIN and COMPLETE carry no file, FILE carries `file` dropped at `position`.
+void pushDrop(SDL_EventType type, SDL_WindowID window, Point position, const char* file = nullptr) {
+    SDL_Event event{};
+    event.type = type;
+    event.drop.windowID = window;
+    event.drop.x = position.x;
+    event.drop.y = position.y;
+    event.drop.data = file;
+    push(event);
+}
+
 void pushMotion(SDL_WindowID window, Point position) {
     SDL_Event event{};
     event.type = SDL_EVENT_MOUSE_MOTION;
@@ -507,6 +518,44 @@ TEST(SdlInputSource, SI2_PressesCarryHeldModifiers) {
     const std::vector<RawInputEvent> expectedPlain{
         PointerPressed{.window = *id, .button = PointerButton::Primary, .position = at}};
     EXPECT_EQ(plain, expectedPlain);
+}
+
+TEST(SdlInputSource, FilesDroppedTogetherAreOneEventAtTheComplete) {
+    auto system = createSdlWindowSystem(headless());
+    ASSERT_TRUE(system.has_value()) << std::format("{}", system.error());
+    const auto id = (*system)->createWindow({.title = "A", .size = {.width = 100, .height = 80}});
+    ASSERT_TRUE(succeeds(id));
+    const auto source = platform_sdl3::inputSourceOf(**system);
+    ASSERT_TRUE(succeeds(source));
+    const SDL_WindowID window = sdlIdOf(**system, *id);
+    const Point at{.x = 30.0F, .y = 40.0F};
+
+    pushDrop(SDL_EVENT_DROP_BEGIN, window, {});
+    pushDrop(SDL_EVENT_DROP_FILE, window, at, "/photos/one.png");
+    EXPECT_EQ(source->get().pollInput(), std::vector<RawInputEvent>{}) << "not complete yet";
+    pushDrop(SDL_EVENT_DROP_FILE, window, at, "/photos/two words.png");
+    pushDrop(SDL_EVENT_DROP_FILE, window, at, ""); // not a file
+    pushDrop(SDL_EVENT_DROP_COMPLETE, window, at);
+    EXPECT_EQ(withoutTimeOrDevice(source->get().pollInput()),
+              (std::vector<RawInputEvent>{
+                  FilesDropped{.window = *id,
+                               .position = at,
+                               .paths = {"/photos/one.png", "/photos/two words.png"}}}));
+
+    // A drop of no files (e.g. text dragged in) is no event; neither is one on a foreign window.
+    pushDrop(SDL_EVENT_DROP_BEGIN, window, {});
+    pushDrop(SDL_EVENT_DROP_COMPLETE, window, at);
+    // A drop that begins again before completing forgets the files it had so far.
+    pushDrop(SDL_EVENT_DROP_FILE, window, at, "/photos/abandoned.png");
+    pushDrop(SDL_EVENT_DROP_BEGIN, window, {});
+    pushDrop(SDL_EVENT_DROP_COMPLETE, window, at);
+    SDL_Window* foreign = SDL_CreateWindow("Foreign", 64, 64, 0);
+    ASSERT_NE(foreign, nullptr) << SDL_GetError();
+    pushDrop(SDL_EVENT_DROP_BEGIN, SDL_GetWindowID(foreign), {});
+    pushDrop(SDL_EVENT_DROP_FILE, SDL_GetWindowID(foreign), at, "/elsewhere.png");
+    pushDrop(SDL_EVENT_DROP_COMPLETE, SDL_GetWindowID(foreign), at);
+    EXPECT_EQ(source->get().pollInput(), std::vector<RawInputEvent>{});
+    SDL_DestroyWindow(foreign);
 }
 
 // SPEC-0027: SDL keyboard specifics (SK<n>).
