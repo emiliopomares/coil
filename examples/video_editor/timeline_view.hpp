@@ -1,5 +1,6 @@
 #pragma once
 
+#include "media.hpp"
 #include "theme.hpp"
 #include "timeline.hpp"
 
@@ -14,7 +15,9 @@
 #include <cstddef>
 #include <functional>
 #include <optional>
+#include <string>
 #include <variant>
+#include <vector>
 
 namespace video_editor {
 
@@ -28,6 +31,9 @@ namespace video_editor {
 ///   and into another lane of the same kind under the pointer. The timeline changes live.
 /// - A primary press on an empty lane clears the selection.
 /// - The wheel scrolls horizontally.
+/// - Files dropped on it are reported with the lane and time under the drop.
+///
+/// Clips of imported pictures take their name and colours from `media`.
 class TimelineView final : public coil::core::Widget {
 public:
     static constexpr float kHeaderWidth = 56.0F;
@@ -37,7 +43,8 @@ public:
     /// DIPs scrolled per wheel step.
     static constexpr float kScrollStep = 40.0F;
 
-    TimelineView(coil::core::UiContext& context, const TextCache& text, Timeline& timeline);
+    TimelineView(coil::core::UiContext& context, const TextCache& text, Timeline& timeline,
+                 const MediaBin& media);
 
     [[nodiscard]] const Timeline& timeline() const noexcept { return *m_timeline; }
 
@@ -56,6 +63,11 @@ public:
 
     /// The user moved the playhead (to the given seconds).
     void setOnScrub(std::function<void(double)> onScrub);
+    /// Files were dropped on the timeline: their paths, the lane under the drop (none on the ruler
+    /// or below the last lane) and the time under it, in seconds (clamped into the timeline).
+    using DropHandler = std::function<void(const std::vector<std::string>& paths,
+                                           std::optional<std::size_t> lane, double seconds)>;
+    void setOnFilesDropped(DropHandler onDrop);
     /// The user selected a clip, or cleared the selection.
     void setOnSelect(std::function<void(std::optional<ClipId>)> onSelect);
     /// A drag moved a clip (called on every move that changed the timeline).
@@ -106,6 +118,7 @@ private:
 
     const TextCache* m_text;
     Timeline* m_timeline;
+    const MediaBin* m_media;
     double m_playhead = 0.0;
     float m_scroll = 0.0F;
     std::optional<ClipId> m_selected;
@@ -114,6 +127,7 @@ private:
     std::function<void(std::optional<ClipId>)> m_onSelect;
     std::function<void(ClipId)> m_onMoving;
     std::function<void(ClipId)> m_onMoved;
+    DropHandler m_onDrop;
 };
 
 } // namespace video_editor

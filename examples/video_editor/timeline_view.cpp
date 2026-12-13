@@ -1,6 +1,7 @@
 #include "timeline_view.hpp"
 
 #include "footage.hpp"
+#include "media.hpp"
 #include "theme.hpp"
 #include "timeline.hpp"
 
@@ -72,10 +73,11 @@ std::string rulerLabel(int seconds) {
 } // namespace
 
 TimelineView::TimelineView(coil::core::UiContext& context, const TextCache& text,
-                           Timeline& timeline)
+                           Timeline& timeline, const MediaBin& media)
     : Widget(context)
     , m_text(&text)
-    , m_timeline(&timeline) {}
+    , m_timeline(&timeline)
+    , m_media(&media) {}
 
 void TimelineView::setPlayhead(double seconds) {
     const double placed = std::clamp(snapToFrame(seconds), 0.0, m_timeline->duration());
@@ -94,6 +96,10 @@ void TimelineView::select(std::optional<ClipId> clip) {
 
 void TimelineView::setOnScrub(std::function<void(double)> onScrub) {
     m_onScrub = std::move(onScrub);
+}
+
+void TimelineView::setOnFilesDropped(DropHandler onDrop) {
+    m_onDrop = std::move(onDrop);
 }
 
 void TimelineView::setOnSelect(std::function<void(std::optional<ClipId>)> onSelect) {
@@ -273,6 +279,14 @@ coil::core::Reply TimelineView::onIntent(const coil::core::RoutedIntent& event) 
         m_gesture = std::monostate{};
         return coil::core::Reply::handled().releasePointer();
     }
+    if (const auto* drop = std::get_if<coil::core::DropFiles>(&intent)) {
+        if (m_onDrop) {
+            const double seconds =
+                std::clamp(secondsAt(drop->position.x), 0.0, m_timeline->duration());
+            m_onDrop(drop->paths, laneAt(drop->position.y), seconds);
+        }
+        return coil::core::Reply::handled();
+    }
     if (const auto* scroll = std::get_if<coil::core::Scroll>(&intent)) {
         setScroll(m_scroll + ((scroll->deltaX - scroll->deltaY) * kScrollStep));
         return coil::core::Reply::handled();
@@ -321,7 +335,7 @@ void TimelineView::paintClip(coil::render::Painter& painter, const Clip& clip,
                              std::size_t track) const {
     const Rect rect = clipRect(clip, track);
     const auto radii = coil::render::CornerRadii::all(kClipRadius);
-    const std::array<Color, 2> palette = paletteOf(clip.footage);
+    const std::array<Color, 2> palette = paletteOf(clip, *m_media);
     painter.fillRoundedRect(
         rect, radii,
         coil::render::LinearGradient{.start = {.x = rect.left(), .y = rect.top()},
@@ -369,7 +383,7 @@ void TimelineView::paintClip(coil::render::Painter& painter, const Clip& clip,
         }
         painter.fillPath(wave.close(), withAlpha(theme::kWhite, 0.55F));
     }
-    if (const coil::render::MeasuredText* title = m_text->text(titleOf(clip.footage))) {
+    if (const coil::render::MeasuredText* title = m_text->text(titleOf(clip, *m_media))) {
         painter.drawGlyphRun(
             Point{.x = rect.left() + kTextInset, .y = rect.top() + 5.0F + title->baseline},
             title->run, theme::kWhite);

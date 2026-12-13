@@ -1,7 +1,10 @@
+#include "media.hpp"
 #include "video_editor_app.hpp"
 
 #include <coil/core/ui_window.hpp>
 #include <coil/foundation/error.hpp>
+#include <coil/foundation/image.hpp>
+#include <coil/image_spng/png.hpp>
 #include <coil/platform/system_clock.hpp>
 #include <coil/platform/window_system.hpp>
 #include <coil/platform_sdl3/sdl_gl_context.hpp>
@@ -17,10 +20,12 @@
 #include <cstddef>
 #include <cstdio>
 #include <expected>
+#include <filesystem>
 #include <iostream>
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -142,6 +147,9 @@ int main(int argc, char** argv) {
         return std::make_unique<GlRendering>(std::move(*context), std::move(*renderer));
     };
     const coil::platform::SystemClock clock;
+    const video_editor::ImageLoader loadPng = [](const std::string& path) -> Expected<coil::Image> {
+        return coil::image_spng::loadPngFile(std::filesystem::path{path});
+    };
     return video_editor::runVideoEditor(system, input->get(), rendering, **text, *font, clock,
-                                        std::cout);
+                                        std::cout, loadPng);
 }

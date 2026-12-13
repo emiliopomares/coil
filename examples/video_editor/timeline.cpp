@@ -48,8 +48,8 @@ std::size_t Timeline::addTrack(std::string name, TrackKind kind) {
     return m_tracks.size() - 1;
 }
 
-Expected<ClipId> Timeline::addClip(std::size_t track, Footage footage, double start,
-                                   double length) {
+Expected<ClipId> Timeline::addClip(std::size_t track, Footage footage, double start, double length,
+                                   StillId still) {
     if (track >= m_tracks.size() || m_tracks.at(track).kind != kindOf(footage)) {
         return makeUnexpected(
             ErrorCode::InvalidArgument,
@@ -63,7 +63,8 @@ Expected<ClipId> Timeline::addClip(std::size_t track, Footage footage, double st
     }
     const ClipId id{.value = m_nextId++};
     std::vector<Clip>& clips = m_tracks.at(track).clips;
-    clips.push_back(Clip{.id = id, .footage = footage, .start = start, .length = length});
+    clips.push_back(
+        Clip{.id = id, .footage = footage, .still = still, .start = start, .length = length});
     std::ranges::sort(clips, {}, &Clip::start);
     return id;
 }

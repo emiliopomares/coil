@@ -112,6 +112,10 @@ Every drag works the same way, so the content browser, palette and canvas feel l
 
 Hit-testing respects z-order: test the topmost item first, and an item on top hides the ports and items under it. The port takes priority over the node body. Pressing empty canvas is left unhandled so parents can use it.
 
+**Files from the OS.** Files dragged in from Finder or Explorer arrive as one `DropFiles` intent: the paths, plus the drop position. It goes to the widget under the drop, never to a pointer captor.
+- Handle it like a release over a target: work out what is under `position` and report what happened with one log line per file, for example `"imported: a.png at 00:05:00 on V2"` or `"not imported: <why>"`.
+- Inject file reading, such as an `ImageLoader`, so tests can use a fake. See `TimelineView` and `Editor::importStills` in `examples/video_editor/`.
+
 ## 6. Structure and tests
 
 - Keep the model pure and separate from the widget, so the rules can be unit-tested without UI. For example, `NodeGraph` holds the connect/replace/cycle rules plus the geometry functions, and `NodeCanvas` holds the gestures and paint.

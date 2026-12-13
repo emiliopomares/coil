@@ -3,6 +3,7 @@
 #include "footage.hpp"
 #include "grade_slider.hpp"
 #include "histogram_view.hpp"
+#include "media.hpp"
 #include "preview_view.hpp"
 #include "theme.hpp"
 #include "timeline.hpp"
@@ -18,6 +19,7 @@
 #include <coil/layout/layout_element.hpp>
 #include <coil/platform/input_source.hpp>
 #include <coil/platform/window_system.hpp>
+#include <coil/render/color.hpp>
 #include <coil/render/draw_list.hpp>
 #include <coil/render/paint.hpp>
 #include <coil/render/path.hpp>
@@ -26,6 +28,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -34,6 +37,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -44,9 +48,11 @@ using coil::core::IntentRouter;
 using coil::core::UiContext;
 using coil::core::Widget;
 using coil::foundation::Point;
+
 using coil::foundation::Rect;
 using coil::foundation::Size;
 using coil::platform::PointerButton;
+using coil::render::Color;
 
 constexpr coil::platform::WindowId kWindow{.value = 1};
 constexpr coil::platform::PointerId kMouse{.value = 1};
@@ -116,6 +122,11 @@ struct Harness {
     IntentRouter router{context, root.handle()};
     W* widget;
 };
+
+/// Writes `pixel` at column `x` of a one-row `image`.
+void put(coil::Image& image, std::size_t x, coil::Pixel pixel) {
+    *std::next(image.pixels().begin(), static_cast<std::ptrdiff_t>(x)) = pixel;
+}
 
 /// Point `index` of `path`.
 Point pointAt(const coil::render::Path& path, std::size_t index) {
@@ -274,7 +285,7 @@ struct TimelineHarness {
     TimelineHarness()
         : timeline(demoTimeline())
         , h(Size{.width = 800, .height = 200}, [this](UiContext& context, const TextCache& text) {
-            return std::make_unique<TimelineView>(context, text, timeline);
+            return std::make_unique<TimelineView>(context, text, timeline, media);
         }) {}
 
     [[nodiscard]] ClipId clip(Footage footage) const {
@@ -304,6 +315,7 @@ struct TimelineHarness {
     }
 
     Timeline timeline;
+    MediaBin media;
     Harness<TimelineView> h;
 };
 
@@ -375,6 +387,75 @@ TEST(TimelineView, PressingAnEmptyLaneClearsTheSelectionAndTheWheelScrolls) {
     t.h.send(
         coil::core::Scroll{.window = kWindow, .position = centre(v2), .deltaX = 0, .deltaY = 50});
     EXPECT_FLOAT_EQ(t.h.widget->scrollOffset(), 0.0F) << "never before the start";
+}
+
+/// One drop the timeline reported.
+struct Drop {
+    std::vector<std::string> paths;
+    std::optional<std::size_t> lane;
+    double seconds = 0.0;
+
+    friend bool operator==(const Drop&, const Drop&) = default;
+};
+
+TEST(TimelineView, DroppedFilesAreReportedWithTheLaneAndTimeUnderThem) {
+    TimelineHarness t;
+    std::vector<Drop> drops;
+    t.h.widget->setOnFilesDropped([&drops](const std::vector<std::string>& paths,
+                                           std::optional<std::size_t> lane, double seconds) {
+        drops.push_back(Drop{.paths = paths, .lane = lane, .seconds = seconds});
+    });
+    const auto dropAt = [&t](Point at) {
+        t.h.send(coil::core::DropFiles{.window = kWindow, .position = at, .paths = {"a.png"}});
+    };
+    dropAt({.x = t.h.widget->xOf(3.0), .y = centre(t.h.widget->laneBounds(1)).y});
+    dropAt({.x = t.h.widget->xOf(3.0), .y = centre(t.h.widget->rulerBounds()).y});
+    dropAt({.x = 0.0F, .y = centre(t.h.widget->laneBounds(2)).y}); // on the lane's header
+    EXPECT_EQ(drops,
+              (std::vector<Drop>{
+                  {{"a.png"}, 1U, 3.0}, {{"a.png"}, std::nullopt, 3.0}, {{"a.png"}, 2U, 0.0}}));
+}
+
+/// The texts `list` draws.
+std::vector<std::string> textsIn(const coil::render::DrawList& list) {
+    std::vector<std::string> texts;
+    for (const coil::render::DrawCommand& command : list.commands()) {
+        if (const auto* run = std::get_if<coil::render::DrawGlyphRun>(&command)) {
+            std::string text;
+            for (const auto& glyph : run->run.glyphs) {
+                text.push_back(static_cast<char>(glyph.glyph.value));
+            }
+            texts.push_back(std::move(text));
+        }
+    }
+    return texts;
+}
+
+/// Whether `list` fills a rounded rect with a gradient from `from` to `to`.
+bool hasGradientBar(const coil::render::DrawList& list, Color from, Color to) {
+    return std::ranges::any_of(
+        list.commands(), [from, to](const coil::render::DrawCommand& command) {
+            const auto* rounded = std::get_if<coil::render::FillRoundedRect>(&command);
+            const auto* gradient = rounded != nullptr
+                                       ? std::get_if<coil::render::LinearGradient>(&rounded->paint)
+                                       : nullptr;
+            return gradient != nullptr && gradient->stops.size() == 2 &&
+                   gradient->stops.front().color == from && gradient->stops.back().color == to;
+        });
+}
+
+TEST(TimelineView, AStillClipShowsItsPicturesNameAndColours) {
+    TimelineHarness t;
+    coil::Image picture{2, 1};
+    put(picture, 0, coil::Pixel{.r = 255, .g = 0, .b = 0, .a = 255});
+    put(picture, 1, coil::Pixel{.r = 0, .g = 0, .b = 255, .a = 255});
+    const StillId still = t.media.add("red.png", picture, {.width = 16, .height = 9});
+    ASSERT_TRUE(t.timeline.addClip(0, Footage::Still, 0.0, 5.0, still).has_value());
+    const coil::render::DrawList painted = t.h.painted();
+    EXPECT_TRUE(std::ranges::contains(textsIn(painted), std::string{"red.png"}));
+    EXPECT_TRUE(hasGradientBar(painted, Color{.r = 1, .g = 0, .b = 0, .a = 1},
+                               Color{.r = 0, .g = 0, .b = 1, .a = 1}))
+        << "red on the left, blue on the right";
 }
 
 TEST(TimelineView, PaintsClipsWaveformsTheDashedSelectionAndThePlayhead) {

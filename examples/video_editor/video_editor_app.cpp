@@ -4,6 +4,7 @@
 #include "footage.hpp"
 #include "grade_slider.hpp"
 #include "histogram_view.hpp"
+#include "media.hpp"
 #include "preview_view.hpp"
 #include "theme.hpp"
 #include "timeline.hpp"
@@ -216,11 +217,13 @@ struct Views {
 /// surface; its histogram; playback.
 class Editor {
 public:
-    Editor(Timeline& timeline, Views views, coil::render::RenderBackend& renderer,
-           coil::render::SurfaceId surface, coil::platform::FrameScheduler& scheduler,
-           const coil::platform::Clock& clock, std::ostream& log,
-           std::optional<coil::Error>& failure)
+    Editor(Timeline& timeline, MediaBin& media, const ImageLoader& loadImage, Views views,
+           coil::render::RenderBackend& renderer, coil::render::SurfaceId surface,
+           coil::platform::FrameScheduler& scheduler, const coil::platform::Clock& clock,
+           std::ostream& log, std::optional<coil::Error>& failure)
         : m_timeline(&timeline)
+        , m_media(&media)
+        , m_loadImage(&loadImage)
         , m_views(views)
         , m_renderer(&renderer)
         , m_surface(surface)
@@ -242,13 +245,16 @@ public:
                 return;
             }
             if (const auto found = m_timeline->find(*clip)) {
-                line(std::format("selected: {}", titleOf(found->first.footage)));
+                line(std::format("selected: {}", titleOf(found->first, *m_media)));
             }
         });
         m_views.timeline->setOnClipMoving([this](ClipId /*clip*/) { refresh(); });
+        m_views.timeline->setOnFilesDropped(
+            [this](const std::vector<std::string>& paths, std::optional<std::size_t> lane,
+                   double seconds) { importStills(paths, lane, seconds); });
         m_views.timeline->setOnClipMoved([this](ClipId clip) {
             if (const auto found = m_timeline->find(clip)) {
-                line(std::format("moved: {} to {} on {}", titleOf(found->first.footage),
+                line(std::format("moved: {} to {} on {}", titleOf(found->first, *m_media),
                                  timecode(found->first.start),
                                  m_timeline->tracks().at(found->second).name));
             }
@@ -344,11 +350,50 @@ public:
         refresh();
     }
 
+    /// Imports the PNG pictures among `paths` as clips of kStillLength seconds on video track
+    /// `lane`, one after another from `seconds` (snapped to a frame). Logs each file's outcome.
+    void importStills(const std::vector<std::string>& paths, std::optional<std::size_t> lane,
+                      double seconds) {
+        if (!lane || m_timeline->tracks().at(*lane).kind != TrackKind::Video) {
+            line("not imported: drop pictures on a video track");
+            return;
+        }
+        const std::string& track = m_timeline->tracks().at(*lane).name;
+        const double last = m_timeline->duration() - kStillLength;
+        double start = std::clamp(snapToFrame(seconds), 0.0, last);
+        for (const std::string& path : paths) {
+            const std::string name{fileNameOf(path)};
+            if (!isPng(path)) {
+                line(std::format("not imported: {} is not a PNG picture", name));
+                continue;
+            }
+            Expected<coil::Image> image = (*m_loadImage)(path);
+            if (!image) {
+                line(std::format("not imported: {}: {}", name, image.error()));
+                continue;
+            }
+            const StillId still = m_media->add(name, *image, kPreviewSize);
+            if (!m_timeline->addClip(*lane, Footage::Still, start, kStillLength, still)) {
+                line(std::format("not imported: no room for {} at {} on {}", name, timecode(start),
+                                 track));
+                continue;
+            }
+            line(std::format("imported: {} at {} on {}", name, timecode(start), track));
+            start = std::min(start + kStillLength, last);
+        }
+        m_views.timeline->invalidate();
+        refresh();
+    }
+
     /// Draws the frame at the playhead, grades it, shows it and measures it.
     void refresh() {
         const double at = m_views.timeline->playhead();
         coil::Image frame{kPreviewSize.width, kPreviewSize.height};
-        if (const std::optional<Shot> shot = m_timeline->shotAt(at)) {
+        const std::optional<Shot> shot = m_timeline->shotAt(at);
+        const Still* still = shot ? m_media->find(shot->clip.still) : nullptr;
+        if (still != nullptr) {
+            frame = still->frame;
+        } else if (shot) {
             frame = renderFootage(shot->clip.footage, shot->offset, kPreviewSize.width,
                                   kPreviewSize.height);
         } else {
@@ -370,6 +415,8 @@ private:
     void line(std::string_view text) { *m_log << text << '\n'; }
 
     Timeline* m_timeline;
+    MediaBin* m_media;
+    const ImageLoader* m_loadImage;
     Views m_views;
     coil::render::RenderBackend* m_renderer;
     coil::render::SurfaceId m_surface;
@@ -483,7 +530,7 @@ Expected<std::unique_ptr<coil::core::Widget>> colorPanel(coil::core::UiContext& 
 /// The window's widgets: preview and colour panel side by side above the timeline.
 Expected<Tree> buildTree(coil::core::UiContext& context, const TextCache& text,
                          const coil::render::TextShaper& shaper, coil::render::FontId font,
-                         Timeline& timeline) {
+                         Timeline& timeline, const MediaBin& media) {
     Tree tree{.root = std::make_unique<Background>(context), .views = {}};
     Expected<std::unique_ptr<coil::core::Widget>> preview = previewPanel(context, text, tree);
     if (!preview) {
@@ -494,7 +541,7 @@ Expected<Tree> buildTree(coil::core::UiContext& context, const TextCache& text,
     if (!color) {
         return std::unexpected{color.error()};
     }
-    auto timelineView = std::make_unique<TimelineView>(context, text, timeline);
+    auto timelineView = std::make_unique<TimelineView>(context, text, timeline, media);
     tree.views.timeline = timelineView.get();
     std::unique_ptr<coil::widgets::Splitter> top = coil::widgets::Splitter::create(
         context, coil::widgets::SplitAxis::Horizontal, std::move(*preview), std::move(*color));
@@ -530,14 +577,15 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
                            coil::platform::InputSource& input, WindowRendering& rendering,
                            coil::platform::WindowId window, const coil::render::TextShaper& shaper,
                            coil::render::FontId font, const coil::platform::Clock& clock,
-                           std::ostream& log) {
+                           std::ostream& log, const ImageLoader& loadImage) {
     coil::core::UiContext context;
     coil::platform::FrameScheduler scheduler{clock, kFrameInterval};
     context.setFrameScheduler(&scheduler);
     const TextCache text{shaper, font, kFontSize};
     Timeline timeline = demoTimeline();
+    MediaBin media;
 
-    Expected<Tree> tree = buildTree(context, text, shaper, font, timeline);
+    Expected<Tree> tree = buildTree(context, text, shaper, font, timeline, media);
     if (!tree) {
         return std::unexpected{tree.error()};
     }
@@ -547,7 +595,8 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
         return std::unexpected{surface.error()};
     }
     std::optional<coil::Error> failure;
-    Editor editor{timeline, tree->views, renderer, *surface, scheduler, clock, log, failure};
+    Editor editor{timeline, media,     loadImage, tree->views, renderer,
+                  *surface, scheduler, clock,     log,         failure};
     editor.connect();
     tree->reset->setOnClick([&editor] { editor.resetGrade(); });
     tree->views.play->setOnClick([&editor] { editor.togglePlay(); });
@@ -575,8 +624,8 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
 
 int runVideoEditor(coil::platform::WindowSystem& windows, coil::platform::InputSource& input,
                    const RenderingFactory& rendering, const coil::render::TextShaper& shaper,
-                   coil::render::FontId font, const coil::platform::Clock& clock,
-                   std::ostream& log) {
+                   coil::render::FontId font, const coil::platform::Clock& clock, std::ostream& log,
+                   const ImageLoader& loadImage) {
     const Expected<coil::platform::WindowId> window =
         windows.createWindow({.title = std::string{kTitle}, .size = kSize, .resizable = true});
     if (!window) {
@@ -586,7 +635,7 @@ int runVideoEditor(coil::platform::WindowSystem& windows, coil::platform::InputS
     Expected<std::unique_ptr<WindowRendering>> made = rendering(*window);
     Expected<void> ran = made ? Expected<void>{} : std::unexpected{made.error()};
     if (made) {
-        ran = runInWindow(windows, input, **made, *window, shaper, font, clock, log);
+        ran = runInWindow(windows, input, **made, *window, shaper, font, clock, log, loadImage);
         made->reset(); // The renderer (and a GL context) go before the window.
     }
     const Expected<void> destroyed = windows.destroyWindow(*window);
@@ -603,14 +652,14 @@ int runVideoEditor(coil::platform::WindowSystem& windows, coil::platform::InputS
 
 int runVideoEditor(coil::platform::WindowSystem& windows, coil::platform::InputSource& input,
                    coil::render::RenderBackend& renderer, const coil::render::TextShaper& shaper,
-                   coil::render::FontId font, const coil::platform::Clock& clock,
-                   std::ostream& log) {
+                   coil::render::FontId font, const coil::platform::Clock& clock, std::ostream& log,
+                   const ImageLoader& loadImage) {
     const RenderingFactory borrowed =
         [&renderer](
             coil::platform::WindowId /*window*/) -> Expected<std::unique_ptr<WindowRendering>> {
         return std::make_unique<BorrowedRendering>(renderer);
     };
-    return runVideoEditor(windows, input, borrowed, shaper, font, clock, log);
+    return runVideoEditor(windows, input, borrowed, shaper, font, clock, log, loadImage);
 }
 
 } // namespace video_editor

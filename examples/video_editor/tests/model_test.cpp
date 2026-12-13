@@ -1,10 +1,12 @@
 // video_editor: colour grading, histograms, footage and the timeline model.
 #include "color_grade.hpp"
 #include "footage.hpp"
+#include "media.hpp"
 #include "timeline.hpp"
 
 #include <coil/foundation/error.hpp>
 #include <coil/foundation/image.hpp>
+#include <coil/render/color.hpp>
 
 #include <gtest/gtest.h>
 
@@ -199,6 +201,86 @@ TEST(Timeline, TheTopmostVideoClipIsShown) {
     EXPECT_EQ(timeline.shotAt(10.0).transform(footage), Footage::Neon) << "V2 is above V1";
     EXPECT_EQ(timeline.shotAt(10.0).transform(offset), 1.0);
     EXPECT_FALSE(timeline.shotAt(22.0).has_value()) << "nothing after the last clip";
+}
+
+// ---- Imported pictures ---------------------------------------------------------------------
+
+TEST(Media, PicturesFitInsideCentredOverBlackAveragingWhatEachPixelCovers) {
+    coil::Image wide{4, 1}; // 4:1 into 2 x 2: one row of 2 pixels, the other row black
+    put(wide, 0, coil::Pixel{.r = 200, .g = 0, .b = 0, .a = 255});
+    put(wide, 1, coil::Pixel{.r = 100, .g = 0, .b = 0, .a = 255});
+    put(wide, 2, coil::Pixel{.r = 0, .g = 0, .b = 250, .a = 255});
+    put(wide, 3, coil::Pixel{.r = 250, .g = 0, .b = 250, .a = 0}); // transparent: counts as black
+    const coil::Image out = fitted(wide, 2, 3);
+    ASSERT_EQ(out.width(), 2U);
+    ASSERT_EQ(out.height(), 3U);
+    constexpr coil::Pixel kBlack{.r = 0, .g = 0, .b = 0, .a = 255};
+    EXPECT_EQ(out.pixel(0, 0), kBlack) << "letterbox above";
+    EXPECT_EQ(out.pixel(0, 1), (coil::Pixel{.r = 150, .g = 0, .b = 0, .a = 255}));
+    EXPECT_EQ(out.pixel(1, 1), (coil::Pixel{.r = 0, .g = 0, .b = 125, .a = 255}));
+    EXPECT_EQ(out.pixel(1, 2), kBlack) << "letterbox below";
+    coil::Image dot{1, 1};
+    put(dot, 0, coil::Pixel{.r = 9, .g = 8, .b = 7, .a = 255});
+    const coil::Image grown = fitted(dot, 4, 2); // 2 x 2, one column of black each side
+    EXPECT_EQ(grown.pixel(0, 0), kBlack) << "pillarbox left";
+    EXPECT_EQ(grown.pixel(1, 1), (coil::Pixel{.r = 9, .g = 8, .b = 7, .a = 255})) << "upscaled";
+    EXPECT_EQ(grown.pixel(2, 0), (coil::Pixel{.r = 9, .g = 8, .b = 7, .a = 255}));
+    EXPECT_EQ(grown.pixel(3, 0), kBlack) << "pillarbox right";
+    EXPECT_TRUE(std::ranges::all_of(fitted(coil::Image{}, 2, 2).pixels(),
+                                    [&](coil::Pixel pixel) { return pixel == kBlack; }));
+}
+
+TEST(Media, APicturesPaletteIsTheAverageOfEachHalf) {
+    coil::Image image{4, 1};
+    put(image, 0, coil::Pixel{.r = 255, .g = 0, .b = 0, .a = 255});
+    put(image, 1, coil::Pixel{.r = 0, .g = 255, .b = 0, .a = 0}); // transparent: ignored
+    put(image, 2, coil::Pixel{.r = 0, .g = 0, .b = 255, .a = 255});
+    put(image, 3, coil::Pixel{.r = 0, .g = 255, .b = 255, .a = 255});
+    const auto palette = paletteOf(image);
+    EXPECT_EQ(palette.at(0), (coil::render::Color{.r = 1, .g = 0, .b = 0, .a = 1}));
+    EXPECT_EQ(palette.at(1), (coil::render::Color{.r = 0, .g = 0.5F, .b = 1, .a = 1}));
+}
+
+TEST(Media, PathsAreNamedByTheirLastPartAndPngsByTheirExtension) {
+    EXPECT_EQ(fileNameOf("/Users/me/Pictures/beach.png"), "beach.png");
+    EXPECT_EQ(fileNameOf("C:\\photos\\Dog.PNG"), "Dog.PNG");
+    EXPECT_EQ(fileNameOf("plain"), "plain");
+    EXPECT_TRUE(isPng("/a/beach.png"));
+    EXPECT_TRUE(isPng("Dog.PNG"));
+    EXPECT_FALSE(isPng("photo.jpg"));
+    EXPECT_FALSE(isPng(".png"));
+    EXPECT_FALSE(isPng("png"));
+}
+
+TEST(Media, TheBinKeepsFittedPicturesThatNameAndColourTheirClips) {
+    MediaBin media;
+    coil::Image red{2, 2};
+    std::ranges::fill(red.pixels(), coil::Pixel{.r = 255, .g = 0, .b = 0, .a = 255});
+    const StillId first = media.add("red.png", red, {.width = 4, .height = 2});
+    const StillId second = media.add("again.png", red, {.width = 4, .height = 2});
+    EXPECT_NE(first, second);
+    EXPECT_NE(first, StillId{});
+    const Still* still = media.find(first);
+    ASSERT_NE(still, nullptr);
+    EXPECT_EQ(still->name, "red.png");
+    EXPECT_EQ(still->frame, fitted(red, 4, 2));
+    EXPECT_EQ(media.find(StillId{.value = 99}), nullptr);
+    const Clip clip{.id = {}, .footage = Footage::Still, .still = first, .start = 0, .length = 1};
+    EXPECT_EQ(titleOf(clip, media), "red.png");
+    EXPECT_EQ(paletteOf(clip, media).at(0), (coil::render::Color{.r = 1, .g = 0, .b = 0, .a = 1}));
+    const Clip ocean{.id = {}, .footage = Footage::Ocean, .still = {}, .start = 0, .length = 1};
+    EXPECT_EQ(titleOf(ocean, media), "Ocean");
+    EXPECT_EQ(paletteOf(ocean, media), paletteOf(Footage::Ocean));
+}
+
+TEST(Timeline, StillClipsKeepTheirPicture) {
+    Timeline timeline{10.0};
+    const std::size_t video = timeline.addTrack("V1", TrackKind::Video);
+    const ClipId id =
+        timeline.addClip(video, Footage::Still, 1.0, 2.0, StillId{.value = 7}).value_or(ClipId{});
+    EXPECT_EQ(timeline.shotAt(1.5).transform([](const Shot& shot) { return shot.clip.still; }),
+              StillId{.value = 7});
+    EXPECT_NE(id, ClipId{});
 }
 
 } // namespace

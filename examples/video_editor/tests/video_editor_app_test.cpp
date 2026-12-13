@@ -1,4 +1,5 @@
 // video_editor: the whole app on fakes, driven by pointer input.
+#include "media.hpp"
 #include "video_editor_app.hpp"
 
 #include <coil/foundation/error.hpp>
@@ -27,6 +28,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -104,6 +106,26 @@ Seen seenIn(const DrawList& frame) {
     return seen;
 }
 
+/// The picture the fake loader gives for every PNG it knows: red on the left, blue on the right.
+coil::Image testPicture() {
+    coil::Image picture{4, 2};
+    std::size_t index = 0;
+    for (coil::Pixel& pixel : picture.pixels()) {
+        pixel = index++ % 4 < 2 ? coil::Pixel{.r = 255, .g = 0, .b = 0, .a = 255}
+                                : coil::Pixel{.r = 0, .g = 0, .b = 255, .a = 255};
+    }
+    return picture;
+}
+
+/// Loads "a.png" and "b.png" from any folder; anything else is not found.
+Expected<coil::Image> loadTestPicture(const std::string& path) {
+    const std::string_view name = video_editor::fileNameOf(path);
+    if (name == "a.png" || name == "b.png") {
+        return testPicture();
+    }
+    return coil::foundation::makeUnexpected(coil::foundation::ErrorCode::NotFound, path);
+}
+
 /// Runs the editor on fakes. Before each wait, `script` gets the wait's number (from 1) and what
 /// the newest frame showed, and may inject input; the window is closed once `done` holds (or
 /// after kMaxWaits waits).
@@ -133,7 +155,8 @@ struct AppRun {
             }
             onWait(waits, *this, ids.front(), seen);
         });
-        return video_editor::runVideoEditor(windows, windows, renderer, engine, font, clock, log);
+        return video_editor::runVideoEditor(windows, windows, renderer, engine, font, clock, log,
+                                            loadTestPicture);
     }
 
     void click(WindowId window, Point at) { drag(window, at, at); }
@@ -269,6 +292,47 @@ TEST(VideoEditor, GradeSlidersRegradeThePreviewAndResetUndoesIt) {
     EXPECT_FALSE(samePixels(snapshots.before, snapshots.graded)) << "regraded";
     EXPECT_TRUE(samePixels(snapshots.before, run.preview)) << "reset";
     expectHistogramFollowsTheGrade(snapshots, run.seen);
+}
+
+/// Drops `paths` on the window at `at`.
+void dropFiles(AppRun& app, WindowId window, Point at, std::vector<std::string> paths) {
+    EXPECT_TRUE(app.windows
+                    .injectInput(coil::platform::FilesDropped{
+                        .window = window, .position = at, .paths = std::move(paths)})
+                    .has_value());
+}
+
+/// Drops a file on the audio track at wait 2, and four on V2's header (time 0) at wait 3.
+void dropPictures(int wait, AppRun& app, WindowId window, const Seen& seen) {
+    if (wait == 2) {
+        dropFiles(app, window, seen.at("A1"), {"/pics/a.png"});
+    } else if (wait == 3) {
+        dropFiles(app, window, seen.at("V2"),
+                  {"/pics/a.png", "/pics/b.png", "/pics/c.jpg", "/pics/missing.png"});
+    }
+}
+
+/// What dropPictures' drops should have logged, file by file.
+void expectImportsLogged(const AppRun& run) {
+    EXPECT_TRUE(run.logged("not imported: drop pictures on a video track")) << run.log.str();
+    EXPECT_TRUE(run.logged("imported: a.png at 00:00:00 on V2")) << run.log.str();
+    EXPECT_TRUE(run.logged("not imported: no room for b.png at 00:05:00 on V2"))
+        << "Neon is at 9 s to 12 s: " << run.log.str();
+    EXPECT_TRUE(run.logged("not imported: c.jpg is not a PNG picture")) << run.log.str();
+    EXPECT_TRUE(run.log.str().contains("not imported: missing.png: ")) << run.log.str();
+}
+
+TEST(VideoEditor, PngsDroppedOnAVideoTrackBecomeStillClipsShownInThePreview) {
+    const AppRun run{dropPictures, [](const AppRun& app, const Seen& seen) {
+                         return app.logged("not imported: c.jpg is not a PNG picture") &&
+                                seen.shows("a.png");
+                     }};
+    EXPECT_EQ(run.result, 0);
+    expectImportsLogged(run);
+    // V2 is above V1: the playhead at 0 shows the picture, fitted and ungraded.
+    EXPECT_TRUE(samePixels(run.preview,
+                           video_editor::fitted(testPicture(), video_editor::kPreviewSize.width,
+                                                video_editor::kPreviewSize.height)));
 }
 
 TEST(VideoEditor, TheHistogramSwitchesToRgbAndPressingAClipSelectsIt) {

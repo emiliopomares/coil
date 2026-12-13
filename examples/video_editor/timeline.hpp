@@ -30,10 +30,18 @@ struct ClipId {
     friend constexpr auto operator<=>(ClipId, ClipId) = default;
 };
 
+/// Identifies an imported picture in the editor's MediaBin; 0 is none.
+struct StillId {
+    std::uint32_t value = 0;
+
+    friend constexpr auto operator<=>(StillId, StillId) = default;
+};
+
 /// A piece of footage placed on a track.
 struct Clip {
     ClipId id;
     Footage footage = Footage::Sunset;
+    StillId still;       ///< The picture shown, for Footage::Still.
     double start = 0.0;  ///< Seconds from the timeline's start.
     double length = 0.0; ///< Seconds, > 0.
 
@@ -71,11 +79,12 @@ public:
     /// Adds a track at the bottom; returns its index.
     std::size_t addTrack(std::string name, TrackKind kind);
 
-    /// Places `footage` on track `track` from `start` for `length` seconds. Fails with
-    /// InvalidArgument if the track does not exist, the footage's kind (video or audio) is not the
-    /// track's, the clip does not fit in [0, duration], or it overlaps another clip.
-    [[nodiscard]] coil::foundation::Expected<ClipId> addClip(std::size_t track, Footage footage,
-                                                             double start, double length);
+    /// Places `footage` on track `track` from `start` for `length` seconds, showing `still` if it
+    /// is Footage::Still. Fails with InvalidArgument if the track does not exist, the footage's
+    /// kind (video or audio) is not the track's, the clip does not fit in [0, duration], or it
+    /// overlaps another clip.
+    [[nodiscard]] coil::foundation::Expected<ClipId>
+    addClip(std::size_t track, Footage footage, double start, double length, StillId still = {});
 
     /// The clip with `id` and the index of its track, if any.
     [[nodiscard]] std::optional<std::pair<Clip, std::size_t>> find(ClipId id) const;

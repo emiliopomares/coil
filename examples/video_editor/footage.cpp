@@ -157,6 +157,8 @@ std::string_view titleOf(Footage footage) noexcept {
         return "Voiceover";
     case Footage::Music:
         return "Music";
+    case Footage::Still:
+        return "Still";
     }
     return "";
 }
@@ -180,6 +182,8 @@ std::array<coil::render::Color, 2> paletteOf(Footage footage) noexcept {
         return {Color::fromHex(0x1B5E20FFU), Color::fromHex(0x43A047FFU)};
     case Footage::Music:
         return {Color::fromHex(0x0D47A1FFU), Color::fromHex(0x1E88E5FFU)};
+    case Footage::Still:
+        return {Color::fromHex(0x3A3A48FFU), Color::fromHex(0x6A6A7AFFU)};
     }
     return {Color::fromHex(0x000000FFU), Color::fromHex(0x000000FFU)};
 }
@@ -213,6 +217,7 @@ coil::Image renderFootage(Footage footage, double seconds, std::uint32_t width,
                 break;
             case Footage::Voiceover:
             case Footage::Music:
+            case Footage::Still:
                 break;
             }
             *out++ = coil::Pixel{

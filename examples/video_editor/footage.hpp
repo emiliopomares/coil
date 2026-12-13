@@ -10,7 +10,8 @@
 
 namespace video_editor {
 
-/// The demo's footage: procedurally drawn, so the example needs no media files or decoders.
+/// The demo's footage: procedurally drawn, so the example needs no media files or decoders, and
+/// Still for a picture the user imported (its pixels live in the editor's MediaBin).
 enum class Footage : std::uint8_t {
     Sunset,    ///< A sun sinking into the sea under a purple-orange sky.
     Ocean,     ///< Rolling waves under a pale sky.
@@ -18,8 +19,10 @@ enum class Footage : std::uint8_t {
     Neon,      ///< A night city of glowing bars sliding past.
     Voiceover, ///< Audio only: its waveform.
     Music,     ///< Audio only: its waveform.
+    Still,     ///< An imported picture: the same frame throughout.
 };
 
+/// The procedural footage.
 inline constexpr std::array<Footage, 6> kAllFootage{Footage::Sunset,    Footage::Ocean,
                                                     Footage::Forest,    Footage::Neon,
                                                     Footage::Voiceover, Footage::Music};
@@ -34,7 +37,7 @@ inline constexpr std::array<Footage, 6> kAllFootage{Footage::Sunset,    Footage:
 [[nodiscard]] std::array<coil::render::Color, 2> paletteOf(Footage footage) noexcept;
 
 /// Frame `seconds` into `footage`, `width` x `height` pixels, opaque. The same arguments always
-/// give the same pixels. Audio footage gives black.
+/// give the same pixels. Audio footage and Still (drawn from its picture instead) give black.
 [[nodiscard]] coil::Image renderFootage(Footage footage, double seconds, std::uint32_t width,
                                         std::uint32_t height);
 

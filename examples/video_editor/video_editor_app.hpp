@@ -1,5 +1,7 @@
 #pragma once
 
+#include "media.hpp"
+
 #include <coil/core/ui_window.hpp>
 #include <coil/foundation/error.hpp>
 #include <coil/platform/clock.hpp>
@@ -61,19 +63,25 @@ using RenderingFactory = std::function<coil::foundation::Expected<std::unique_pt
 ///
 /// What the user does is written to `log`, one line each: "playhead: 00:03:12", "playing",
 /// "paused", "hue: +30°", "saturation: -25%", "lightness: +10%", "grade reset", "histogram:
-/// RGB", "selected: Ocean", "moved: Ocean to 00:08:00 on V2". Text is shaped with `font`.
+/// RGB", "selected: Ocean", "moved: Ocean to 00:08:00 on V2", "imported: photo.png at 00:05:00 on
+/// V1", "not imported: <why>". Text is shaped with `font`.
+///
+/// PNG files dropped on a video track become clips of kStillLength seconds there, placed one after
+/// another from the drop point; `loadImage` reads them.
 /// Runs until the user asks to close the window; returns 0, or 1 on an error (on stderr).
 [[nodiscard]] int runVideoEditor(coil::platform::WindowSystem& windows,
                                  coil::platform::InputSource& input,
                                  const RenderingFactory& rendering,
                                  const coil::render::TextShaper& shaper, coil::render::FontId font,
-                                 const coil::platform::Clock& clock, std::ostream& log);
+                                 const coil::platform::Clock& clock, std::ostream& log,
+                                 const ImageLoader& loadImage);
 
 /// As above, drawing with `renderer` and showing each frame's capture.
 [[nodiscard]] int runVideoEditor(coil::platform::WindowSystem& windows,
                                  coil::platform::InputSource& input,
                                  coil::render::RenderBackend& renderer,
                                  const coil::render::TextShaper& shaper, coil::render::FontId font,
-                                 const coil::platform::Clock& clock, std::ostream& log);
+                                 const coil::platform::Clock& clock, std::ostream& log,
+                                 const ImageLoader& loadImage);
 
 } // namespace video_editor
