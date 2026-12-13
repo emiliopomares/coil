@@ -29,6 +29,15 @@ struct WindowSize {
     friend constexpr bool operator==(WindowSize, WindowSize) = default;
 };
 
+/// A point on the desktop, in the same units as WindowSize; (0, 0) is the OS's desktop origin
+/// (SPEC-0052).
+struct ScreenPoint {
+    std::int32_t x = 0;
+    std::int32_t y = 0;
+
+    friend constexpr bool operator==(ScreenPoint, ScreenPoint) = default;
+};
+
 /// The range a window's size must stay in (SPEC-0011). Each bound is optional; both dimensions of
 /// a bound must be > 0, and min must not exceed max in either dimension.
 struct WindowSizeLimits {
@@ -44,6 +53,8 @@ struct WindowDesc {
     WindowSize size;           ///< Both dimensions must be > 0, and within `limits`.
     bool resizable = false;    ///< Whether the user may resize the window (e.g. by dragging edges).
     WindowSizeLimits limits{}; ///< Applies to every size change.
+    /// Where the window's content top-left goes; nullopt lets the OS choose (SPEC-0052).
+    std::optional<ScreenPoint> position;
 };
 
 /// The OS or the user asked to close a window (close button, Cmd+W, Alt+F4, ...).
@@ -148,6 +159,14 @@ public:
     /// platform without that shape shows its default cursor. Fails with NotFound for an unknown
     /// window. Default: Unavailable, for window systems without a mouse cursor.
     [[nodiscard]] virtual Expected<void> setCursor(WindowId id, CursorShape shape);
+
+    /// The screen position of the window's content top-left (SPEC-0052). Fails with NotFound for
+    /// an unknown window. Default: Unavailable, for window systems without a desktop.
+    [[nodiscard]] virtual Expected<ScreenPoint> position(WindowId id) const;
+
+    /// Moves the window so its content top-left is at `point` (SPEC-0052). Fails with NotFound for
+    /// an unknown window. Default: Unavailable, for window systems without a desktop.
+    [[nodiscard]] virtual Expected<void> setPosition(WindowId id, ScreenPoint point);
 
     /// Returns all events that occurred since the previous call, in order; each event is returned
     /// once. Events for windows destroyed before this call are dropped. Non-blocking.

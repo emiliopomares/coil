@@ -59,6 +59,10 @@ inline std::ostream& operator<<(std::ostream& os, WindowId id) {
     return os << "WindowId{" << id.value << "}";
 }
 
+inline std::ostream& operator<<(std::ostream& os, ScreenPoint point) {
+    return os << "ScreenPoint{" << point.x << ", " << point.y << "}";
+}
+
 inline std::ostream& operator<<(std::ostream& os, WindowSize size) {
     return os << "WindowSize{" << size.width << ", " << size.height << "}";
 }
@@ -742,6 +746,43 @@ TYPED_TEST_P(WindowSystemContract, CU1_SetsEveryCursorShapeOnLiveWindowsOnly) {
     }
 }
 
+TYPED_TEST_P(WindowSystemContract, PO1_CreatedPositionIsReported) {
+    constexpr ScreenPoint kWhere{.x = 120, .y = 80};
+    const WindowId placed = this->createWith(
+        WindowDesc{.title = "A", .size = {.width = 40, .height = 30}, .position = kWhere});
+    EXPECT_EQ(this->system().position(placed).value_or(ScreenPoint{}), kWhere);
+    const WindowId unplaced = this->create("B", {.width = 40, .height = 30});
+    EXPECT_TRUE(succeeds(this->system().position(unplaced)));
+}
+
+TYPED_TEST_P(WindowSystemContract, PO2_SetPositionMovesOnlyThatWindow) {
+    WindowSystem& system = this->system();
+    constexpr ScreenPoint kFirst{.x = 120, .y = 80};
+    constexpr ScreenPoint kSecond{.x = 300, .y = 200};
+    const WindowId moved = this->createWith(
+        WindowDesc{.title = "A", .size = {.width = 40, .height = 30}, .position = kFirst});
+    const WindowId still = this->createWith(
+        WindowDesc{.title = "B", .size = {.width = 40, .height = 30}, .position = kSecond});
+    constexpr ScreenPoint kTo{.x = 210, .y = 150};
+
+    ASSERT_TRUE(succeeds(system.setPosition(moved, kTo)));
+
+    EXPECT_EQ(system.position(moved).value_or(ScreenPoint{}), kTo);
+    EXPECT_EQ(system.position(still).value_or(ScreenPoint{}), kSecond);
+}
+
+TYPED_TEST_P(WindowSystemContract, PO3_UnknownIdsAreNotFound) {
+    WindowSystem& system = this->system();
+    const WindowId destroyed = this->create("A", {.width = 4, .height = 3});
+    ASSERT_TRUE(succeeds(system.destroyWindow(destroyed)));
+    for (const WindowId gone : {destroyed, WindowId{.value = 999}}) {
+        EXPECT_TRUE(failsWith(system.position(gone), ErrorCode::NotFound)) << gone;
+        EXPECT_TRUE(
+            failsWith(system.setPosition(gone, ScreenPoint{.x = 1, .y = 2}), ErrorCode::NotFound))
+            << gone;
+    }
+}
+
 REGISTER_TYPED_TEST_SUITE_P(
     WindowSystemContract, AC1_CreateReturnsValidIdAndListsWindow, AC2_ReportsTitleAndSizeFromDesc,
     AC3_SetTitleChangesOnlyThatWindow, AC4_RejectsNonPositiveSize, AC5_DestroyedWindowIsNotFound,
@@ -758,6 +799,7 @@ REGISTER_TYPED_TEST_SUITE_P(
     SL7_UserResizeIsClampedToLimits, PX1_PixelSizeAndScaleArePositive, PX2_PixelSizeFollowsResize,
     PX3_UnknownIdsAreNotFound, PI1_PresentsImagePixelForPixel, PI2_CompositesOverBlack,
     PI3_CropsAndFillsBlack, PI4_UnknownWindowsAreNotFound,
-    CU1_SetsEveryCursorShapeOnLiveWindowsOnly);
+    CU1_SetsEveryCursorShapeOnLiveWindowsOnly, PO1_CreatedPositionIsReported,
+    PO2_SetPositionMovesOnlyThatWindow, PO3_UnknownIdsAreNotFound);
 
 } // namespace coil::platform

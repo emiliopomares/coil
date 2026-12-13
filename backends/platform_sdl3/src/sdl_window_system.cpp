@@ -15,6 +15,7 @@
 #include <SDL3/SDL_keycode.h>
 #include <SDL3/SDL_mouse.h>
 #include <SDL3/SDL_pixels.h>
+#include <SDL3/SDL_properties.h>
 #include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_surface.h>
 #include <SDL3/SDL_video.h>
@@ -76,6 +77,31 @@ SDL_SystemCursor toSystemCursor(platform::CursorShape shape) {
 
 std::unexpected<Error> sdlFailure(ErrorCode code, std::string_view what) {
     return makeUnexpected(code, std::format("{}: {}", what, SDL_GetError()));
+}
+
+/// Creates the SDL window for `desc` with `flags`, at desc.position if set, otherwise where the OS
+/// chooses (SPEC-0052). Null on failure, with SDL_GetError() set.
+SDL_Window* createSdlWindow(const platform::WindowDesc& desc, SDL_WindowFlags flags) {
+    const SDL_PropertiesID props = SDL_CreateProperties();
+    if (props == 0) {
+        return nullptr;
+    }
+    // Without X and Y properties SDL lets the OS choose the position.
+    const bool placed =
+        !desc.position.has_value() ||
+        (SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_X_NUMBER, desc.position->x) &&
+         SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_Y_NUMBER, desc.position->y));
+    SDL_Window* window = nullptr;
+    if (placed &&
+        SDL_SetStringProperty(props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, desc.title.c_str()) &&
+        SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, desc.size.width) &&
+        SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, desc.size.height) &&
+        SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_FLAGS_NUMBER,
+                              static_cast<Sint64>(flags))) {
+        window = SDL_CreateWindowWithProperties(props);
+    }
+    SDL_DestroyProperties(props);
+    return window;
 }
 
 std::unexpected<Error> notFound(platform::WindowId id) {
@@ -543,8 +569,7 @@ public:
         if (m_options.hiddenWindows) {
             flags |= SDL_WINDOW_HIDDEN;
         }
-        SdlWindowPtr handle{
-            SDL_CreateWindow(desc.title.c_str(), desc.size.width, desc.size.height, flags)};
+        SdlWindowPtr handle{createSdlWindow(desc, flags)};
         if (!handle) {
             return sdlFailure(ErrorCode::Internal, "SDL_CreateWindow failed");
         }
@@ -685,6 +710,32 @@ public:
         if (SDL_GetMouseFocus() == window->handle.get()) {
             showCursor(shape); // Otherwise shown when the mouse enters the window (rule 2).
         }
+        return {};
+    }
+
+    [[nodiscard]] Expected<platform::ScreenPoint> position(platform::WindowId id) const override {
+        const Window* window = find(id);
+        if (window == nullptr) {
+            return notFound(id);
+        }
+        platform::ScreenPoint result;
+        if (!SDL_GetWindowPosition(window->handle.get(), &result.x, &result.y)) {
+            return sdlFailure(ErrorCode::Internal, "SDL_GetWindowPosition failed");
+        }
+        return result;
+    }
+
+    [[nodiscard]] Expected<void> setPosition(platform::WindowId id,
+                                             platform::ScreenPoint point) override {
+        const Window* window = find(id);
+        if (window == nullptr) {
+            return notFound(id);
+        }
+        if (!SDL_SetWindowPosition(window->handle.get(), point.x, point.y)) {
+            return sdlFailure(ErrorCode::Internal, "SDL_SetWindowPosition failed");
+        }
+        // Some platforms move windows asynchronously; wait so position() reports the move.
+        static_cast<void>(SDL_SyncWindow(window->handle.get()));
         return {};
     }
 

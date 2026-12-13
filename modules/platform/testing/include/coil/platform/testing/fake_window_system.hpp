@@ -44,6 +44,8 @@ public:
     [[nodiscard]] Expected<float> displayScale(WindowId id) const override;
     [[nodiscard]] Expected<void> presentImage(WindowId id, const Image& image) override;
     [[nodiscard]] Expected<void> setCursor(WindowId id, CursorShape shape) override;
+    [[nodiscard]] Expected<ScreenPoint> position(WindowId id) const override;
+    [[nodiscard]] Expected<void> setPosition(WindowId id, ScreenPoint point) override;
     [[nodiscard]] std::vector<WindowEvent> pollEvents() override;
     [[nodiscard]] std::vector<WindowEvent> waitEvents(Clock::Duration timeout) override;
     [[nodiscard]] std::vector<RawInputEvent> pollInput() override;
@@ -59,6 +61,15 @@ public:
     /// Test control: resizes `id` as if the user dragged its edge. Same rules and errors as
     /// setSize.
     [[nodiscard]] Expected<void> userResize(WindowId id, WindowSize size);
+
+    /// Test control: moves `id` as if the user dragged its title bar. Fails with NotFound for an
+    /// unknown window.
+    [[nodiscard]] Expected<void> userMove(WindowId id, ScreenPoint point);
+
+    /// Where a window created without a position goes: the first at kDefaultPosition, each next one
+    /// kCascade further right and down (SPEC-0052 AC2).
+    static constexpr ScreenPoint kDefaultPosition{.x = 100, .y = 100};
+    static constexpr std::int32_t kCascade = 30;
 
     /// Test control: changes `id`'s display scale as if it moved to another display. Fails with
     /// NotFound for an unknown window and InvalidArgument unless `scale` is finite and > 0.
@@ -92,6 +103,7 @@ private:
         Image frame;        ///< What the window shows, at its pixel size (SPEC-0022).
         CursorShape cursor = CursorShape::Arrow; ///< As last set (SPEC-0051).
         int cursorChanges = 0;                   ///< Successful setCursor calls.
+        ScreenPoint position;                    ///< Content top-left on the desktop.
     };
 
     /// The live window with `id`, or nullptr.
@@ -105,6 +117,7 @@ private:
     std::vector<WindowEvent> m_events;  ///< Events not yet returned by pollEvents().
     std::vector<RawInputEvent> m_input; ///< Input not yet returned by pollInput().
     std::uint64_t m_nextId = 1;         ///< Next id to issue; ids are never reused.
+    std::int32_t m_cascaded = 0;        ///< Windows placed at a default position so far.
     FakeClock m_ownClock;               ///< Used when no external clock is given.
     FakeClock* m_clock;                 ///< The clock waits advance (never null).
     std::function<void()> m_waitHook;   ///< Optional; see setWaitHook().

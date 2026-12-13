@@ -141,12 +141,21 @@ Expected<WindowId> FakeWindowSystem::createWindow(const WindowDesc& desc) {
                                           desc.size.width, desc.size.height));
     }
     const WindowId id{.value = m_nextId++};
+    ScreenPoint position = kDefaultPosition;
+    if (desc.position.has_value()) {
+        position = *desc.position;
+    } else {
+        position.x += m_cascaded * kCascade;
+        position.y += m_cascaded * kCascade;
+        ++m_cascaded;
+    }
     m_windows.push_back(Window{.id = id,
                                .title = desc.title,
                                .size = desc.size,
                                .resizable = desc.resizable,
                                .limits = desc.limits,
-                               .frame = showOnBlack(desc.size, Image{})});
+                               .frame = showOnBlack(desc.size, Image{}),
+                               .position = position});
     return id;
 }
 
@@ -259,6 +268,27 @@ Expected<void> FakeWindowSystem::setCursor(WindowId id, CursorShape shape) {
     window->cursor = shape;
     ++window->cursorChanges;
     return {};
+}
+
+Expected<ScreenPoint> FakeWindowSystem::position(WindowId id) const {
+    const Window* window = find(id);
+    if (window == nullptr) {
+        return notFound(id);
+    }
+    return window->position;
+}
+
+Expected<void> FakeWindowSystem::setPosition(WindowId id, ScreenPoint point) {
+    Window* window = find(id);
+    if (window == nullptr) {
+        return notFound(id);
+    }
+    window->position = point;
+    return {};
+}
+
+Expected<void> FakeWindowSystem::userMove(WindowId id, ScreenPoint point) {
+    return setPosition(id, point);
 }
 
 Expected<CursorShape> FakeWindowSystem::cursor(WindowId id) const {
