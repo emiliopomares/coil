@@ -33,6 +33,9 @@ public:
     /// sphere of a Material. nullptr for an unknown node.
     [[nodiscard]] const coil::Image* preview(NodeId id) const;
 
+    /// Changes whenever node `id`'s preview does, and is never reused; 0 for an unknown node.
+    [[nodiscard]] std::uint64_t version(NodeId id) const;
+
 private:
     struct Entry {
         std::uint64_t version = 0; ///< Unique to each computation.

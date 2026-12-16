@@ -84,4 +84,9 @@ const coil::Image* Evaluator::preview(NodeId id) const {
     return found == m_entries.end() ? nullptr : &found->second.preview;
 }
 
+std::uint64_t Evaluator::version(NodeId id) const {
+    const auto found = m_entries.find(id);
+    return found == m_entries.end() ? 0 : found->second.version;
+}
+
 } // namespace material_editor

@@ -144,7 +144,7 @@ struct Footprint {
     return {.r = (x * c) + (y * s) + 0.5F, .g = (y * c) - (x * s) + 0.5F, .b = 0.0F};
 }
 
-// ---- The lit sphere ----------------------------------------------------------------------------
+// ---- The lit sphere ----
 
 struct Vec {
     float x = 0.0F;
