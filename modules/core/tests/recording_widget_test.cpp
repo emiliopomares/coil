@@ -155,10 +155,10 @@ TEST(RecordingWidget, AC4_IgnoredTypesAreInvisible) {
 }
 
 TEST(RecordingWidget, AC5_EveryIntentHasAName) {
-    const std::vector<Intent> intents{Activate{},        Cancel{},       Navigate{},    Scroll{},
-                                      PointerMove{},     PointerDown{},  PointerUp{},   TextInput{},
-                                      PointerEnter{},    PointerLeave{}, FocusGained{}, FocusLost{},
-                                      OpenContextMenu{}, DropFiles{}};
+    const std::vector<Intent> intents{
+        Activate{},    Cancel{},    Navigate{},        Scroll{},       PointerMove{},
+        PointerDown{}, PointerUp{}, TextInput{},       PointerEnter{}, PointerLeave{},
+        FocusGained{}, FocusLost{}, OpenContextMenu{}, DropFiles{},    coil::core::Edit{}};
     ASSERT_EQ(intents.size(), kIntentCount);
 
     std::set<std::string_view> names;
@@ -173,6 +173,7 @@ TEST(RecordingWidget, AC5_EveryIntentHasAName) {
     EXPECT_EQ(intentName(FocusLost{}), "FocusLost");
     EXPECT_EQ(intentName(OpenContextMenu{}), "OpenContextMenu");
     EXPECT_EQ(intentName(DropFiles{}), "DropFiles");
+    EXPECT_EQ(intentName(coil::core::Edit{}), "Edit");
 }
 
 TEST(RecordingWidget, AC6_IntentBuilders) {

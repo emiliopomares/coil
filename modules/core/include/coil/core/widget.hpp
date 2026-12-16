@@ -144,6 +144,10 @@ public:
     [[nodiscard]] virtual std::optional<platform::CursorShape>
     cursor(foundation::Point position) const;
 
+    /// Whether typing goes into this widget while it has focus. Keys that type a character are then
+    /// its own, and not shortcuts of the application (UiWindow::offerInput). Default: false.
+    [[nodiscard]] virtual bool takesText() const;
+
     /// Sets the text of this widget's tooltip; empty (the default) for none.
     void setTooltip(std::string text) { m_tooltip = std::move(text); }
 

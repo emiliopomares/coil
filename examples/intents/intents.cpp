@@ -15,6 +15,7 @@
 #include <print>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -109,6 +110,10 @@ struct Describer {
 
     std::string operator()(const coil::core::TextInput& intent) const {
         return std::format("TextInput \"{}\"", intent.text);
+    }
+
+    std::string operator()(const coil::core::Edit& intent) const {
+        return std::format("Edit {}", std::to_underlying(intent.action));
     }
 
     // The router generates these (SPEC-0043); the mapper never does, so they are never printed.

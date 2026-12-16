@@ -17,6 +17,9 @@ enum class NavigationDirection : std::uint8_t { Up, Down, Left, Right, Next, Pre
 /// Do the default action of the focused widget (press a button, toggle a checkbox).
 struct Activate {
     platform::WindowId window;
+    /// The key that asked for it also types a character, which follows as TextInput (Space): a
+    /// widget that takes text leaves such an Activate alone.
+    bool typed = false;
 
     friend constexpr bool operator==(Activate, Activate) = default;
 };
@@ -56,13 +59,15 @@ struct PointerMove {
 };
 
 /// A pointer button went down at `position` (DIPs), with `modifiers` held, e.g. Shift for a
-/// Shift+drag.
+/// Shift+drag. `clicks` is 2 for the second press of a double click, as platform::PointerPressed
+/// counts them.
 struct PointerDown {
     platform::WindowId window;
     platform::PointerId pointer;
     platform::PointerButton button = platform::PointerButton::Primary;
     Point position;
-    platform::KeyModifiers modifiers;
+    platform::KeyModifiers modifiers{};
+    std::uint32_t clicks = 1;
 
     friend constexpr bool operator==(PointerDown, PointerDown) = default;
 };
@@ -145,10 +150,45 @@ struct DropFiles {
     friend bool operator==(const DropFiles&, const DropFiles&) = default;
 };
 
+/// What to do with the text being edited, at the caret. "Word" and "Line" go to the word's or
+/// line's near or far end; the Select ones take the text passed over into the selection; the Delete
+/// ones remove the selection if there is one.
+enum class EditAction : std::uint8_t {
+    MoveWordLeft,
+    MoveWordRight,
+    MoveLineStart,
+    MoveLineEnd,
+    SelectLeft,
+    SelectRight,
+    SelectWordLeft,
+    SelectWordRight,
+    SelectLineStart,
+    SelectLineEnd,
+    SelectAll,
+    DeleteLeft,
+    DeleteRight,
+    DeleteWordLeft,
+    DeleteWordRight,
+    Cut,
+    Copy,
+    Paste,
+    Undo,
+    Redo
+};
+
+/// Edit the focused text, or whatever else the focused widget can delete, copy or undo. A caret
+/// moves by one character with Navigate Left and Right.
+struct Edit {
+    platform::WindowId window;
+    EditAction action = EditAction::SelectAll;
+
+    friend constexpr bool operator==(Edit, Edit) = default;
+};
+
 /// What widgets receive instead of device input (ADR-0007). New alternatives are appended, so
 /// existing ones keep their indices.
-using Intent =
-    std::variant<Activate, Cancel, Navigate, Scroll, PointerMove, PointerDown, PointerUp, TextInput,
-                 PointerEnter, PointerLeave, FocusGained, FocusLost, OpenContextMenu, DropFiles>;
+using Intent = std::variant<Activate, Cancel, Navigate, Scroll, PointerMove, PointerDown, PointerUp,
+                            TextInput, PointerEnter, PointerLeave, FocusGained, FocusLost,
+                            OpenContextMenu, DropFiles, Edit>;
 
 } // namespace coil::core

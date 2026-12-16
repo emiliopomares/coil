@@ -43,6 +43,12 @@ Expected<render::RenderTargetDesc> currentDesc(const platform::WindowSystem& win
         .scale = *scale};
 }
 
+/// Whether `key` types a character where text is edited.
+bool typesText(const platform::KeyPressed& key) {
+    const bool character = key.key <= platform::Key::Digit9 || key.key == platform::Key::Space;
+    return character && !key.modifiers.control && !key.modifiers.super;
+}
+
 /// Whether `event` is a Resized or ScaleChanged event of `window` (rule 2).
 bool changesLook(const platform::WindowEvent& event, platform::WindowId window) {
     if (const auto* resized = std::get_if<platform::Resized>(&event)) {
@@ -118,15 +124,24 @@ void UiWindow::handleWindowEvent(const platform::WindowEvent& event) {
 }
 
 void UiWindow::handleInput(const platform::RawInputEvent& event) {
+    static_cast<void>(offerInput(event));
+}
+
+bool UiWindow::offerInput(const platform::RawInputEvent& event) {
     COIL_EXPECTS(m_context->isUiThread());
     const platform::WindowId target = std::visit([](const auto& raw) { return raw.window; }, event);
     if (target != m_window) {
-        return; // SPEC-0049 rule 1
+        return false; // SPEC-0049 rule 1
     }
+    const auto* const key = std::get_if<platform::KeyPressed>(&event);
+    const Widget* const focused = m_context->resolve(m_router.focused());
+    // Control and Command make shortcuts, not characters.
+    bool used = key != nullptr && focused != nullptr && focused->takesText() &&
+                focused->isEnabled() && typesText(*key);
     for (const Intent& intent : m_mapper.map(event)) {
         // Rule 2 (Q3): replies are not reported; the router's state is observable via router().
         const Reply reply = m_router.route(intent);
-        static_cast<void>(reply);
+        used = used || (key != nullptr && reply.isHandled());
     }
     // SPEC-0051 rule 6: show the router's cursor, asking the window system only on a change. A
     // failed request is asked again with the next input.
@@ -134,6 +149,7 @@ void UiWindow::handleInput(const platform::RawInputEvent& event) {
     if (wanted != m_shownCursor && m_windows->setCursor(m_window, wanted).has_value()) {
         m_shownCursor = wanted;
     }
+    return used;
 }
 
 void UiWindow::setAfterLayout(std::function<Expected<void>()> afterLayout) {

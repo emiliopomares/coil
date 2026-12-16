@@ -89,6 +89,10 @@ public:
     /// in order (SPEC-0049 rules 1-3). Replies are not reported. Then shows the router's cursor in
     /// the window if it changed (SPEC-0051 rule 6). Precondition: on the UI thread.
     void handleInput(const platform::RawInputEvent& event);
+    /// handleInput, telling whether the key pressed is used up: a widget handled it, it moved
+    /// focus, or it types into the focused widget. The application runs its shortcuts on the keys
+    /// that are not. Always false for other events. Precondition: on the UI thread.
+    [[nodiscard]] bool offerInput(const platform::RawInputEvent& event);
     /// The window's input mapper (default bindings at creation), e.g. to change bindings
     /// (SPEC-0049 rule 4).
     [[nodiscard]] InputMapper& inputMapper() noexcept;

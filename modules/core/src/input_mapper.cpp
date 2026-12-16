@@ -1,6 +1,7 @@
 #include <coil/core/input_mapper.hpp>
 #include <coil/core/intent.hpp>
 #include <coil/platform/input_source.hpp>
+#include <coil/platform/menu_bar.hpp>
 #include <coil/platform/window_system.hpp>
 
 #include <optional>
@@ -17,6 +18,48 @@ using platform::Key;
 /// Whether holding the key repeats the action (SPEC-0028 rule 4).
 bool repeats(IntentAction action) {
     return action != IntentAction::Activate && action != IntentAction::Cancel;
+}
+
+/// The editing keys of `style`'s platforms.
+void bindEditing(Bindings& bindings, platform::ShortcutStyle style) {
+    const bool mac = style == platform::ShortcutStyle::Symbols;
+    const platform::KeyModifiers command{.control = !mac, .super = mac};
+    const platform::KeyModifiers word{.control = !mac, .alt = mac};
+    const auto shifted = [](platform::KeyModifiers modifiers) {
+        modifiers.shift = true;
+        return modifiers;
+    };
+    const auto bind = [&bindings](Key key, platform::KeyModifiers modifiers, EditAction action) {
+        bindings.bind(KeyChord{.key = key, .modifiers = modifiers}, action);
+    };
+    bind(Key::Left, word, EditAction::MoveWordLeft);
+    bind(Key::Right, word, EditAction::MoveWordRight);
+    bind(Key::Left, shifted(word), EditAction::SelectWordLeft);
+    bind(Key::Right, shifted(word), EditAction::SelectWordRight);
+    bind(Key::Left, shifted({}), EditAction::SelectLeft);
+    bind(Key::Right, shifted({}), EditAction::SelectRight);
+    bind(Key::Home, {}, EditAction::MoveLineStart);
+    bind(Key::End, {}, EditAction::MoveLineEnd);
+    bind(Key::Home, shifted({}), EditAction::SelectLineStart);
+    bind(Key::End, shifted({}), EditAction::SelectLineEnd);
+    bind(Key::Backspace, {}, EditAction::DeleteLeft);
+    bind(Key::Delete, {}, EditAction::DeleteRight);
+    bind(Key::Backspace, word, EditAction::DeleteWordLeft);
+    bind(Key::Delete, word, EditAction::DeleteWordRight);
+    bind(Key::A, command, EditAction::SelectAll);
+    bind(Key::X, command, EditAction::Cut);
+    bind(Key::C, command, EditAction::Copy);
+    bind(Key::V, command, EditAction::Paste);
+    bind(Key::Z, command, EditAction::Undo);
+    bind(Key::Z, shifted(command), EditAction::Redo);
+    if (mac) {
+        bind(Key::Left, command, EditAction::MoveLineStart);
+        bind(Key::Right, command, EditAction::MoveLineEnd);
+        bind(Key::Left, shifted(command), EditAction::SelectLineStart);
+        bind(Key::Right, shifted(command), EditAction::SelectLineEnd);
+    } else {
+        bind(Key::Y, command, EditAction::Redo);
+    }
 }
 
 Intent toIntent(IntentAction action, platform::WindowId window) {
@@ -46,7 +89,7 @@ Intent toIntent(IntentAction action, platform::WindowId window) {
 
 } // namespace
 
-Bindings Bindings::defaults() {
+Bindings Bindings::defaults(platform::ShortcutStyle style) {
     Bindings bindings;
     bindings.bind(KeyChord{.key = Key::Enter}, IntentAction::Activate);
     bindings.bind(KeyChord{.key = Key::Space}, IntentAction::Activate);
@@ -58,14 +101,22 @@ Bindings Bindings::defaults() {
     bindings.bind(KeyChord{.key = Key::Down}, IntentAction::NavigateDown);
     bindings.bind(KeyChord{.key = Key::Left}, IntentAction::NavigateLeft);
     bindings.bind(KeyChord{.key = Key::Right}, IntentAction::NavigateRight);
+    bindEditing(bindings, style);
     return bindings;
 }
 
 void Bindings::bind(KeyChord chord, IntentAction action) {
+    m_edits.erase(chord);
     m_actions.insert_or_assign(chord, action);
 }
 
+void Bindings::bind(KeyChord chord, EditAction action) {
+    m_actions.erase(chord);
+    m_edits.insert_or_assign(chord, action);
+}
+
 void Bindings::unbind(KeyChord chord) {
+    m_edits.erase(chord);
     m_actions.erase(chord);
 }
 
@@ -75,6 +126,11 @@ std::optional<IntentAction> Bindings::find(KeyChord chord) const {
         return std::nullopt;
     }
     return found->second;
+}
+
+std::optional<EditAction> Bindings::findEdit(KeyChord chord) const {
+    const auto found = m_edits.find(chord);
+    return found != m_edits.end() ? std::optional{found->second} : std::nullopt;
 }
 
 InputMapper::InputMapper(Bindings bindings)
@@ -92,9 +148,15 @@ std::vector<Intent> InputMapper::map(const platform::RawInputEvent& event) const
     std::vector<Intent> intents;
     if (const auto* key = std::get_if<platform::KeyPressed>(&event)) {
         // Exact chords only; releases give nothing (rule 3).
-        const auto action = m_bindings.find(KeyChord{.key = key->key, .modifiers = key->modifiers});
+        const KeyChord chord{.key = key->key, .modifiers = key->modifiers};
+        const auto action = m_bindings.find(chord);
         if (action && (!key->repeat || repeats(*action))) {
             intents.push_back(toIntent(*action, key->window));
+            if (auto* activate = std::get_if<Activate>(&intents.back())) {
+                activate->typed = chord == KeyChord{.key = Key::Space};
+            }
+        } else if (const auto edit = m_bindings.findEdit(chord)) {
+            intents.emplace_back(Edit{.window = key->window, .action = *edit});
         }
     } else if (const auto* moved = std::get_if<platform::PointerMoved>(&event)) {
         intents.emplace_back(PointerMove{
@@ -104,7 +166,8 @@ std::vector<Intent> InputMapper::map(const platform::RawInputEvent& event) const
                                          .pointer = pressed->pointer,
                                          .button = pressed->button,
                                          .position = pressed->position,
-                                         .modifiers = pressed->modifiers});
+                                         .modifiers = pressed->modifiers,
+                                         .clicks = pressed->clicks});
     } else if (const auto* released = std::get_if<platform::PointerReleased>(&event)) {
         intents.emplace_back(PointerUp{.window = released->window,
                                        .pointer = released->pointer,

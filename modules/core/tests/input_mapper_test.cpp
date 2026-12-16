@@ -2,6 +2,7 @@
 #include <coil/core/intent.hpp>
 #include <coil/foundation/geometry.hpp>
 #include <coil/platform/input_source.hpp>
+#include <coil/platform/menu_bar.hpp>
 #include <coil/platform/window_system.hpp>
 
 #include <gtest/gtest.h>
@@ -57,7 +58,7 @@ KeyPressed press(Key key, KeyModifiers modifiers = {}, bool repeat = false) {
 /// SPEC-0028 rule 2, written out: each default chord and the intent it gives.
 const std::array<std::pair<KeyChord, Intent>, 8> kDefaults{{
     {KeyChord{.key = Key::Enter}, Activate{.window = kWindow}},
-    {KeyChord{.key = Key::Space}, Activate{.window = kWindow}},
+    {KeyChord{.key = Key::Space}, Activate{.window = kWindow, .typed = true}},
     {KeyChord{.key = Key::Escape}, Cancel{.window = kWindow}},
     {KeyChord{.key = Key::Tab},
      Navigate{.window = kWindow, .direction = NavigationDirection::Next}},
@@ -162,6 +163,75 @@ TEST(InputMapper, PointerDownKeepsModifiers) {
               expected);
 }
 
+TEST(InputMapper, PointerDownKeepsTheClickCount) {
+    const std::vector<Intent> mapped =
+        InputMapper{}.map(coil::platform::PointerPressed{.window = kWindow, .clicks = 2});
+    EXPECT_EQ(mapped,
+              (std::vector<Intent>{coil::core::PointerDown{.window = kWindow, .clicks = 2}}));
+}
+
+TEST(InputMapper, EditingKeysFollowThePlatform) {
+    using coil::core::Edit;
+    using coil::core::EditAction;
+    using coil::platform::ShortcutStyle;
+    constexpr KeyModifiers kControl{.control = true};
+    constexpr KeyModifiers kCommand{.super = true};
+    constexpr KeyModifiers kAlt{.alt = true};
+
+    struct Case {
+        Key key = Key::A;
+        KeyModifiers mac;
+        KeyModifiers other;
+        EditAction action = EditAction::Copy;
+    };
+
+    const InputMapper mac{Bindings::defaults(ShortcutStyle::Symbols)};
+    const InputMapper other{Bindings::defaults(ShortcutStyle::Words)};
+    for (const Case& each : std::array{
+             Case{.key = Key::Left,
+                  .mac = kAlt,
+                  .other = kControl,
+                  .action = EditAction::MoveWordLeft},
+             Case{.key = Key::Right,
+                  .mac = {.shift = true, .alt = true},
+                  .other = {.shift = true, .control = true},
+                  .action = EditAction::SelectWordRight},
+             Case{.key = Key::Left,
+                  .mac = kShift,
+                  .other = kShift,
+                  .action = EditAction::SelectLeft},
+             Case{.key = Key::End, .mac = {}, .other = {}, .action = EditAction::MoveLineEnd},
+             Case{.key = Key::Backspace, .mac = {}, .other = {}, .action = EditAction::DeleteLeft},
+             Case{.key = Key::Delete,
+                  .mac = kAlt,
+                  .other = kControl,
+                  .action = EditAction::DeleteWordRight},
+             Case{.key = Key::C, .mac = kCommand, .other = kControl, .action = EditAction::Copy},
+             Case{.key = Key::Z,
+                  .mac = {.shift = true, .super = true},
+                  .other = {.shift = true, .control = true},
+                  .action = EditAction::Redo}}) {
+        const std::vector<Intent> expected{Edit{.window = kWindow, .action = each.action}};
+        EXPECT_EQ(mac.map(press(each.key, each.mac)), expected);
+        EXPECT_EQ(other.map(press(each.key, each.other, true)), expected) << "editing repeats";
+    }
+    EXPECT_EQ(mac.map(press(Key::C, kControl)), std::vector<Intent>{});
+    EXPECT_EQ(other.map(press(Key::Left, kAlt)), std::vector<Intent>{});
+}
+
+TEST(Bindings, AChordHasOneActionOfEitherKind) {
+    Bindings bindings;
+    constexpr KeyChord kChord{.key = Key::F3};
+    bindings.bind(kChord, coil::core::EditAction::Undo);
+    bindings.bind(kChord, IntentAction::Cancel);
+    EXPECT_EQ(bindings.findEdit(kChord), std::nullopt);
+    bindings.bind(kChord, coil::core::EditAction::Undo);
+    EXPECT_EQ(bindings.find(kChord), std::nullopt);
+    EXPECT_EQ(bindings.findEdit(kChord), coil::core::EditAction::Undo);
+    bindings.unbind(kChord);
+    EXPECT_EQ(bindings, Bindings{});
+}
+
 TEST(InputMapper, AC5_Text) {
     const InputMapper mapper;
     EXPECT_EQ(mapper.map(coil::platform::TextEntered{.window = kWindow, .text = "\xC3\xA9"}),
@@ -225,11 +295,41 @@ TEST(Bindings, AC7_Defaults) {
     EXPECT_EQ(defaults.find(KeyChord{.key = Key::A}), std::nullopt);
     EXPECT_EQ(defaults.find(KeyChord{.key = Key::Enter, .modifiers = kShift}), std::nullopt);
 
+    using coil::core::EditAction;
+    constexpr KeyModifiers kControl{.control = true};
+    constexpr KeyModifiers kControlShift{.shift = true, .control = true};
+    const std::array<std::pair<KeyChord, EditAction>, 21> editing{{
+        {KeyChord{.key = Key::Left, .modifiers = kControl}, EditAction::MoveWordLeft},
+        {KeyChord{.key = Key::Right, .modifiers = kControl}, EditAction::MoveWordRight},
+        {KeyChord{.key = Key::Left, .modifiers = kControlShift}, EditAction::SelectWordLeft},
+        {KeyChord{.key = Key::Right, .modifiers = kControlShift}, EditAction::SelectWordRight},
+        {KeyChord{.key = Key::Left, .modifiers = kShift}, EditAction::SelectLeft},
+        {KeyChord{.key = Key::Right, .modifiers = kShift}, EditAction::SelectRight},
+        {KeyChord{.key = Key::Home}, EditAction::MoveLineStart},
+        {KeyChord{.key = Key::End}, EditAction::MoveLineEnd},
+        {KeyChord{.key = Key::Home, .modifiers = kShift}, EditAction::SelectLineStart},
+        {KeyChord{.key = Key::End, .modifiers = kShift}, EditAction::SelectLineEnd},
+        {KeyChord{.key = Key::Backspace}, EditAction::DeleteLeft},
+        {KeyChord{.key = Key::Delete}, EditAction::DeleteRight},
+        {KeyChord{.key = Key::Backspace, .modifiers = kControl}, EditAction::DeleteWordLeft},
+        {KeyChord{.key = Key::Delete, .modifiers = kControl}, EditAction::DeleteWordRight},
+        {KeyChord{.key = Key::A, .modifiers = kControl}, EditAction::SelectAll},
+        {KeyChord{.key = Key::X, .modifiers = kControl}, EditAction::Cut},
+        {KeyChord{.key = Key::C, .modifiers = kControl}, EditAction::Copy},
+        {KeyChord{.key = Key::V, .modifiers = kControl}, EditAction::Paste},
+        {KeyChord{.key = Key::Z, .modifiers = kControl}, EditAction::Undo},
+        {KeyChord{.key = Key::Z, .modifiers = kControlShift}, EditAction::Redo},
+        {KeyChord{.key = Key::Y, .modifiers = kControl}, EditAction::Redo},
+    }};
     Bindings rebuilt;
     for (const auto& [chord, action] : table) {
         rebuilt.bind(chord, action);
     }
-    EXPECT_EQ(defaults, rebuilt) << "the defaults hold more than the table";
+    for (const auto& [chord, action] : editing) {
+        rebuilt.bind(chord, action);
+    }
+    EXPECT_EQ(Bindings::defaults(coil::platform::ShortcutStyle::Words), rebuilt)
+        << "the defaults hold more than the tables";
     EXPECT_EQ(Bindings::defaults(), Bindings::defaults());
 }
 

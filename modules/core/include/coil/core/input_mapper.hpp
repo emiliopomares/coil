@@ -2,6 +2,7 @@
 
 #include <coil/core/intent.hpp>
 #include <coil/platform/input_source.hpp>
+#include <coil/platform/menu_bar.hpp>
 
 #include <compare>
 #include <cstdint>
@@ -44,20 +45,27 @@ enum class IntentAction : std::uint8_t {
 class Bindings {
 public:
     /// The default bindings (SPEC-0028 rule 2): Enter and Space activate, Escape cancels, Tab and
-    /// Shift+Tab move through the focus order, arrows navigate.
-    [[nodiscard]] static Bindings defaults();
+    /// Shift+Tab move through the focus order, arrows navigate. The editing keys are those of
+    /// `style`'s platforms: e.g. Alt+Left goes back a word and Command+C copies on macOS,
+    /// Control+Left and Control+C elsewhere.
+    [[nodiscard]] static Bindings
+    defaults(platform::ShortcutStyle style = platform::shortcutStyle());
 
     /// Binds `chord` to `action`, replacing any action it had.
     void bind(KeyChord chord, IntentAction action);
+    void bind(KeyChord chord, EditAction action);
     /// Removes the chord's binding, if any.
     void unbind(KeyChord chord);
-    /// The chord's action, if bound.
+    /// The chord's action, if it is bound to an IntentAction.
     [[nodiscard]] std::optional<IntentAction> find(KeyChord chord) const;
+    /// The chord's action, if it is bound to an EditAction.
+    [[nodiscard]] std::optional<EditAction> findEdit(KeyChord chord) const;
 
     friend bool operator==(const Bindings&, const Bindings&) = default;
 
 private:
     std::map<KeyChord, IntentAction> m_actions;
+    std::map<KeyChord, EditAction> m_edits; ///< No chord is in both.
 };
 
 /// Turns raw input into intents (ADR-0007 layer 2). Stateless apart from its bindings.

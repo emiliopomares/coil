@@ -213,13 +213,14 @@ void push(SDL_Event event) {
     ASSERT_TRUE(SDL_PushEvent(&event)) << SDL_GetError();
 }
 
-void pushButton(SDL_WindowID window, Uint8 button, bool down, Point position) {
+void pushButton(SDL_WindowID window, Uint8 button, bool down, Point position, Uint8 clicks = 1) {
     SDL_Event event{};
     event.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
     event.button.windowID = window;
     event.button.which = kSdlMouse;
     event.button.button = button;
     event.button.down = down;
+    event.button.clicks = clicks;
     event.button.x = position.x;
     event.button.y = position.y;
     push(event);
@@ -519,6 +520,15 @@ TEST(SdlInputSource, SI2_PressesCarryHeldModifiers) {
     const std::vector<RawInputEvent> expectedPlain{
         PointerPressed{.window = *id, .button = PointerButton::Primary, .position = at}};
     EXPECT_EQ(plain, expectedPlain);
+
+    // The second press of a double click; a device that does not count still pressed once.
+    pushButton(window, SDL_BUTTON_LEFT, true, at, 2);
+    pushButton(window, SDL_BUTTON_LEFT, true, at, 0);
+    const std::vector<RawInputEvent> expectedDouble{
+        PointerPressed{
+            .window = *id, .button = PointerButton::Primary, .position = at, .clicks = 2},
+        PointerPressed{.window = *id, .button = PointerButton::Primary, .position = at}};
+    EXPECT_EQ(withoutTimeOrDevice(source->get().pollInput()), expectedDouble);
 }
 
 TEST(SdlInputSource, FilesDroppedTogetherAreOneEventAtTheComplete) {
@@ -637,10 +647,22 @@ TEST(SdlWindowSystem, AnAnsweredFileDialogEndsTheWait) {
     EXPECT_FALSE(results.front().paths.has_value());
 }
 
+TEST(SdlWindowSystem, TheClipboardGivesBackTheTextPutOnIt) {
+    // The dummy driver keeps a clipboard of its own, apart from the desktop's.
+    const auto system = createSdlWindowSystem(headless());
+    ASSERT_TRUE(system.has_value());
+    const auto clipboard = coil::platform_sdl3::clipboardOf(**system);
+    ASSERT_TRUE(clipboard.has_value());
+    EXPECT_EQ(clipboard->get().text().value_or("failed"), "");
+    EXPECT_TRUE(clipboard->get().setText("añil\n2").has_value());
+    EXPECT_EQ(clipboard->get().text().value_or("failed"), "añil\n2");
+}
+
 TEST(SdlWindowSystem, DesktopPartsComeOnlyFromAnSdlWindowSystem) {
     coil::platform::testing::FakeWindowSystem fake;
     EXPECT_EQ(coil::platform_sdl3::menuBarOf(fake).error().code(), ErrorCode::InvalidArgument);
     EXPECT_EQ(coil::platform_sdl3::fileDialogsOf(fake).error().code(), ErrorCode::InvalidArgument);
+    EXPECT_EQ(coil::platform_sdl3::clipboardOf(fake).error().code(), ErrorCode::InvalidArgument);
     const auto system = createSdlWindowSystem(headless());
     ASSERT_TRUE(system.has_value());
     EXPECT_EQ(coil::platform_sdl3::menuBarOf(**system).error().code(), ErrorCode::Unavailable)

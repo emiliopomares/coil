@@ -1,5 +1,5 @@
 coil_add_module(platform
-    SOURCES src/clock.cpp src/input_source.cpp src/system_clock.cpp src/window_system.cpp src/app_runner.cpp src/own_loop_runner.cpp src/frame_scheduler.cpp src/menu_bar.cpp src/file_dialogs.cpp
+    SOURCES src/clipboard.cpp src/clock.cpp src/input_source.cpp src/system_clock.cpp src/window_system.cpp src/app_runner.cpp src/own_loop_runner.cpp src/frame_scheduler.cpp src/menu_bar.cpp src/file_dialogs.cpp
     DEPENDS coil::foundation)
 
 # Test-support library: fakes for the platform ports. Linked only by test executables.

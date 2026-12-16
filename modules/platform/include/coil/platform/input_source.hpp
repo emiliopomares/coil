@@ -47,12 +47,15 @@ struct PointerMoved {
 };
 
 /// A pointer button went down at `position` (DIPs), with `modifiers` held (SPEC-0026 rule 10).
+/// `clicks` counts presses in quick succession at about the same place, as the platform defines
+/// that: 1 for a single press, 2 for a double click, and so on.
 struct PointerPressed {
     WindowId window;
     PointerId pointer;
     PointerButton button = PointerButton::Primary;
     Point position;
-    KeyModifiers modifiers;
+    KeyModifiers modifiers{};
+    std::uint32_t clicks = 1;
     InputTimestamp time{};
 
     friend constexpr bool operator==(const PointerPressed&, const PointerPressed&) = default;

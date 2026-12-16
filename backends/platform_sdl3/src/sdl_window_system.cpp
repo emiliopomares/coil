@@ -1,8 +1,10 @@
+#include "sdl_clipboard.hpp"
 #include "sdl_file_dialogs.hpp"
 
 #include <coil/foundation/error.hpp>
 #include <coil/foundation/geometry.hpp>
 #include <coil/foundation/image.hpp>
+#include <coil/platform/clipboard.hpp>
 #include <coil/platform/clock.hpp>
 #include <coil/platform/file_dialogs.hpp>
 #include <coil/platform/input_source.hpp>
@@ -524,13 +526,14 @@ private:
             const platform::PointerId pointer{.value = event.button.which};
             const Point position{.x = event.button.x, .y = event.button.y};
             if (event.button.down) {
-                input.emplace_back(
-                    platform::PointerPressed{.window = window->id,
-                                             .pointer = pointer,
-                                             .button = *button,
-                                             .position = position,
-                                             .modifiers = toModifiers(SDL_GetModState()),
-                                             .time = time});
+                input.emplace_back(platform::PointerPressed{
+                    .window = window->id,
+                    .pointer = pointer,
+                    .button = *button,
+                    .position = position,
+                    .modifiers = toModifiers(SDL_GetModState()),
+                    .clicks = std::max<std::uint32_t>(event.button.clicks, 1U),
+                    .time = time});
             } else {
                 input.emplace_back(platform::PointerReleased{.window = window->id,
                                                              .pointer = pointer,
@@ -609,6 +612,7 @@ private:
     bool m_woken = false;                         ///< wakeWait() was called since the last wait.
     std::uint64_t m_nextId = 1;                   ///< Next id to issue; ids are never reused.
     std::unique_ptr<platform::MenuBar> m_menuBar; ///< Made when first asked for.
+    SdlClipboard m_clipboard;
     SdlFileDialogs m_fileDialogs{[this](platform::WindowId id) { return sdlWindow(id); },
                                  &wakeWait};
     SdlWindowSystemOptions m_options;
@@ -928,6 +932,8 @@ public:
 
     [[nodiscard]] platform::FileDialogs& fileDialogs() noexcept { return m_fileDialogs; }
 
+    [[nodiscard]] platform::Clipboard& clipboard() noexcept { return m_clipboard; }
+
     /// Whether windows get a GL back buffer.
     [[nodiscard]] bool openGl() const noexcept { return m_options.openGl; }
 
@@ -1002,6 +1008,15 @@ inputSourceOf(platform::WindowSystem& system) {
                               "window system was not created by createSdlWindowSystem");
     }
     return std::ref<platform::InputSource>(*sdlSystem);
+}
+
+Expected<std::reference_wrapper<platform::Clipboard>> clipboardOf(platform::WindowSystem& system) {
+    auto* sdlSystem = dynamic_cast<SdlWindowSystem*>(&system);
+    if (sdlSystem == nullptr) {
+        return makeUnexpected(ErrorCode::InvalidArgument,
+                              "window system was not created by createSdlWindowSystem");
+    }
+    return std::ref(sdlSystem->clipboard());
 }
 
 Expected<std::reference_wrapper<platform::MenuBar>> menuBarOf(platform::WindowSystem& system) {

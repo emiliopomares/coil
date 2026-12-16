@@ -235,4 +235,43 @@ TEST(UiWindowInput, CU12_InputOfOtherWindowsLeavesTheCursorAlone) {
     EXPECT_EQ(h.windows.cursorChanges(h.window).value_or(-1), 0);
 }
 
+/// A focusable widget that handles nothing, and may take text.
+class Quiet final : public coil::core::Widget {
+public:
+    Quiet(UiContext& ui, bool text)
+        : Widget(ui)
+        , m_text{text} {
+        setFocusable(true);
+    }
+
+    [[nodiscard]] bool takesText() const override { return m_text; }
+
+private:
+    bool m_text;
+};
+
+TEST(UiWindowInput, OfferInputTellsWhichKeysAreLeftForShortcuts) {
+    Harness h;
+    ASSERT_NE(h.ui, nullptr);
+    const auto used = [&h](Key key, coil::platform::KeyModifiers modifiers = {}) {
+        return h.ui->offerInput(
+            KeyPressed{.window = h.window, .key = key, .modifiers = modifiers, .repeat = false});
+    };
+    const Quiet& plain = h.root->addChild(std::make_unique<Quiet>(h.context, false));
+    const Quiet& text = h.root->addChild(std::make_unique<Quiet>(h.context, true));
+    ASSERT_TRUE(h.ui->router().setFocus(plain.handle()).has_value());
+    EXPECT_FALSE(used(Key::D));
+    EXPECT_FALSE(used(Key::Delete)) << "nobody handled it";
+    ASSERT_TRUE(h.ui->router().setFocus(text.handle()).has_value());
+    EXPECT_TRUE(used(Key::D)) << "it types a d";
+    EXPECT_TRUE(used(Key::D, {.shift = true}));
+    EXPECT_FALSE(used(Key::D, {.control = true}));
+    EXPECT_FALSE(used(Key::F5));
+    EXPECT_TRUE(used(Key::Tab)) << "it moved the focus";
+    ASSERT_TRUE(h.ui->router().setFocus(h.a->handle()).has_value());
+    EXPECT_TRUE(used(Key::Enter)) << "A handles everything";
+    EXPECT_FALSE(h.ui->offerInput(PointerPressed{.window = h.window, .position = kOverA}))
+        << "only keys can be shortcuts";
+}
+
 } // namespace
