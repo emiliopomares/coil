@@ -7,6 +7,7 @@
 #include <coil/widgets/label.hpp>
 #include <coil/widgets/panels.hpp>
 #include <coil/widgets/scroll_view.hpp>
+#include <coil/widgets/text_field.hpp>
 #include <coil/widgets/theme.hpp>
 #include <coil/widgets/tooltip_layer.hpp>
 #include <coil/widgets/tree_view.hpp>
@@ -53,6 +54,20 @@ ButtonStyle Theme::primaryButtonStyle() const {
     style.hovered = mixed(accent, onAccent, 0.15F);
     style.pressed = mixed(accent, canvas, 0.25F);
     style.focusRing = onAccent;
+    return style;
+}
+
+TextFieldStyle Theme::textFieldStyle() const {
+    TextFieldStyle style;
+    style.text = textStyle();
+    style.placeholder = disabledText;
+    style.disabledText = disabledText;
+    style.background = field;
+    style.border = border;
+    style.focusedBorder = focusRing;
+    style.invalidBorder = error;
+    style.selection = selection;
+    style.cornerRadius = cornerRadius;
     return style;
 }
 

@@ -9,6 +9,7 @@
 #include <coil/widgets/label.hpp>
 #include <coil/widgets/panels.hpp>
 #include <coil/widgets/scroll_view.hpp>
+#include <coil/widgets/text_field.hpp>
 #include <coil/widgets/tooltip_layer.hpp>
 #include <coil/widgets/tree_view.hpp>
 
@@ -61,6 +62,7 @@ struct Theme {
     [[nodiscard]] AlertDialogStyle dialogStyle() const;
     [[nodiscard]] ScrollBarStyle scrollBarStyle() const;
     [[nodiscard]] TreeViewStyle treeStyle() const;
+    [[nodiscard]] TextFieldStyle textFieldStyle() const;
 };
 
 } // namespace coil::widgets

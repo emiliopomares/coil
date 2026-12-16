@@ -20,7 +20,7 @@ TEST(Theme, EveryStyleUsesItsFontSizeAndTextColour) {
     for (const TextStyle& style :
          std::array{theme.textStyle(), theme.buttonStyle().text, theme.dropdownStyle().text,
                     theme.menuStyle().text, theme.tooltipStyle().text, theme.treeStyle().text,
-                    theme.dialogStyle().button.text}) {
+                    theme.dialogStyle().button.text, theme.textFieldStyle().text}) {
         EXPECT_EQ(style, expected);
     }
     EXPECT_EQ(theme.dialogStyle().message, theme.dimTextStyle());
