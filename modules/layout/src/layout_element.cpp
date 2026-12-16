@@ -43,6 +43,10 @@ const ModifierChain& LayoutElement::modifiers() const noexcept {
 }
 
 Size LayoutElement::measure(const BoxConstraints& constraints) {
+    if (m_collapsed) {
+        m_measuredSize = constraints.constrain(Size{});
+        return m_measuredSize;
+    }
     const auto stages = m_modifiers.layoutStages();
     m_stageConstraints.resize(stages.size() + 1);
     m_stageSizes.resize(stages.size() + 1);
@@ -71,6 +75,11 @@ Size LayoutElement::measure(const BoxConstraints& constraints) {
 }
 
 void LayoutElement::arrange(Rect bounds) {
+    if (m_collapsed) {
+        m_bounds = Rect{.origin = bounds.origin, .size = {}};
+        m_contentBounds = m_bounds;
+        return;
+    }
     const auto stages = m_modifiers.layoutStages();
     m_stageSizes.resize(stages.size() + 1);
 

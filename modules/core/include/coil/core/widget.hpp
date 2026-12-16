@@ -14,6 +14,7 @@
 
 #include <concepts>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -24,6 +25,13 @@
 namespace coil::core {
 
 class UiContext;
+
+/// Whether a widget shows, and whether it keeps its place while it does not.
+enum class Visibility : std::uint8_t {
+    Visible,
+    Hidden,   ///< Takes its space, but is neither drawn nor hit.
+    Collapsed ///< Takes no space either.
+};
 
 /// Base class of every widget, built-in or custom (ADR-0005 Amendment 1, SPEC-0035). Construction
 /// registers the widget in its context; destruction unregisters it and destroys its children
@@ -95,8 +103,27 @@ public:
     /// thread.
     void setFocusable(bool focusable);
 
-    /// Whether this widget can take focus (SPEC-0044).
-    [[nodiscard]] bool isFocusable() const noexcept { return m_focusable; }
+    /// Whether this widget can take focus now (SPEC-0044): it was made focusable, and it is enabled
+    /// and visible.
+    [[nodiscard]] bool isFocusable() const noexcept;
+
+    /// Enables or disables this widget and everything in it (default enabled). While disabled it
+    /// receives no intents, except hover, focus and what a pointer it has captured does; intents
+    /// go on to its ancestors. Precondition: on the UI thread.
+    void setEnabled(bool enabled);
+
+    /// Whether this widget and all its ancestors are enabled.
+    [[nodiscard]] bool isEnabled() const noexcept;
+
+    /// Shows or hides this widget and everything in it (default Visible). Precondition: on the UI
+    /// thread.
+    void setVisibility(Visibility visibility);
+
+    /// This widget's own visibility, whatever its ancestors'.
+    [[nodiscard]] Visibility visibility() const noexcept { return m_visibility; }
+
+    /// Whether this widget and all its ancestors are Visible.
+    [[nodiscard]] bool isVisible() const noexcept;
 
     /// This widget and its subtree as plain data, with ids relative to this widget as the root
     /// (SPEC-0039 rules 3-5). Precondition: on the UI thread.
@@ -128,6 +155,10 @@ protected:
     /// Default: stack. Arranges every child in the whole `contentBounds`.
     void arrangeContent(foundation::Rect contentBounds) override;
 
+    /// Called after isEnabled() changed, through this widget or an ancestor: the place to drop a
+    /// press or change colours. Must not change the tree. Default: does nothing.
+    virtual void enabledChanged();
+
     /// Draws this widget, in root coordinates (DIPs), typically within bounds() or contentBounds().
     /// Its children are drawn afterwards, on top. Default: draws nothing.
     virtual void paint(render::Painter& painter) const;
@@ -150,6 +181,9 @@ protected:
 private:
     /// Non-template part of insertChild. Precondition: `child` is not null.
     void insertOwned(std::size_t index, std::unique_ptr<Widget> child);
+    /// Calls enabledChanged() on this widget and on every descendant that is not disabled itself or
+    /// through a widget in between.
+    void announceEnabled();
     /// The snapshot of this subtree (SPEC-0039). `parentId` is empty for the snapshot's root;
     /// `index` is this widget's position among its siblings; `repeats` is how many earlier siblings
     /// have the same explicit segment.
@@ -165,6 +199,8 @@ private:
     /// The explicit automation id segment, if one was set.
     std::optional<std::string> m_automationSegment;
     bool m_focusable = false;
+    bool m_enabled = true;
+    Visibility m_visibility = Visibility::Visible;
 };
 
 } // namespace coil::core

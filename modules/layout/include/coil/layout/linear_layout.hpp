@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -32,9 +33,23 @@ struct LinearLayoutOptions {
     CrossAxisAlignment crossAxis = CrossAxisAlignment::Start;
 };
 
-namespace detail {
-
+/// The direction children follow each other in.
 enum class Axis : std::uint8_t { Horizontal, Vertical };
+
+/// Whether setOptions would accept `options`: InvalidArgument unless spacing is finite and >= 0.
+[[nodiscard]] Expected<void> validate(const LinearLayoutOptions& options);
+
+/// What Row and Column do (SPEC-0018 rules 2-7), for a container that keeps its children itself:
+/// measures `children` and returns the size they need together, before constraining it. Collapsed
+/// children are left out. Preconditions: no child is null; `options` passes validate().
+[[nodiscard]] Size measureLinear(Axis axis, const LinearLayoutOptions& options,
+                                 std::span<LayoutElement* const> children,
+                                 const BoxConstraints& constraints);
+/// Arranges `children` in `contentBounds`, after measureLinear with the same arguments.
+void arrangeLinear(Axis axis, const LinearLayoutOptions& options,
+                   std::span<LayoutElement* const> children, Rect contentBounds);
+
+namespace detail {
 
 /// The flex algorithm shared by Row and Column (SPEC-0018 rules 2-7), for one main axis.
 class LinearLayout {
@@ -57,6 +72,7 @@ private:
     Axis m_axis;
     LinearLayoutOptions m_options;
     std::vector<std::unique_ptr<LayoutElement>> m_children;
+    std::vector<LayoutElement*> m_elements; ///< m_children, as the functions above take them.
 };
 
 } // namespace detail
@@ -88,7 +104,7 @@ protected:
     void arrangeContent(Rect contentBounds) override { m_layout.arrange(contentBounds); }
 
 private:
-    detail::LinearLayout m_layout{detail::Axis::Horizontal};
+    detail::LinearLayout m_layout{Axis::Horizontal};
 };
 
 /// Children top to bottom: Row with the axes swapped.
@@ -118,7 +134,7 @@ protected:
     void arrangeContent(Rect contentBounds) override { m_layout.arrange(contentBounds); }
 
 private:
-    detail::LinearLayout m_layout{detail::Axis::Vertical};
+    detail::LinearLayout m_layout{Axis::Vertical};
 };
 
 } // namespace coil::layout

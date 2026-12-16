@@ -142,6 +142,7 @@ Reply IntentRouter::route(const Intent& intent) {
     const std::optional<PointerContext> context = pointerContext(intent);
     // SPEC-0042 rule 3: a living captor replaces the hit test.
     const Widget* start = context.has_value() ? livingCaptor(context->pointer) : nullptr;
+    const WidgetHandle captor = start != nullptr ? start->handle() : WidgetHandle{};
     if (start == nullptr) {
         start = root->findWidgetAt(*position);
     }
@@ -163,7 +164,7 @@ Reply IntentRouter::route(const Intent& intent) {
     if (const auto* const pressed = std::get_if<PointerDown>(&intent); pressed != nullptr) {
         focusOnRoute(route, pressed->window); // SPEC-0044 rule 6.
     }
-    const auto [reply, receiver] = deliverAlong(event, route);
+    const auto [reply, receiver] = deliverAlong(event, route, captor);
     if (reply.isHandled()) {
         if (context.has_value()) {
             updateCapture(context->pointer, receiver, reply.captureRequest(),
@@ -276,14 +277,15 @@ void IntentRouter::clearFocus() {
 
 WidgetHandle IntentRouter::focused() const {
     COIL_EXPECTS(m_context->isUiThread());
-    return m_context->resolve(m_focused) != nullptr ? m_focused : WidgetHandle{}; // Rule 7.
+    const Widget* const widget = m_context->resolve(m_focused);
+    return widget != nullptr && widget->isVisible() ? m_focused : WidgetHandle{}; // Rule 7.
 }
 
 Reply IntentRouter::routeKeyboard(const Intent& intent, const Widget& root) {
-    if (const Widget* const focus = m_context->resolve(m_focused); focus != nullptr) {
+    if (const Widget* const focus = m_context->resolve(focused()); focus != nullptr) {
         // Rule 3: the focus route, as for pointer intents.
         const RoutedIntent event{intent, m_focused};
-        if (const auto [reply, receiver] = deliverAlong(event, pathFrom(*focus, root));
+        if (const auto [reply, receiver] = deliverAlong(event, pathFrom(*focus, root), {});
             reply.isHandled()) {
             return reply;
         }
@@ -316,7 +318,8 @@ void IntentRouter::focusOnRoute(const std::vector<WidgetHandle>& route, platform
 }
 
 void IntentRouter::changeFocus(WidgetHandle to, platform::WindowId window) {
-    const WidgetHandle from = focused(); // Rule 7: a destroyed focus is no focus.
+    // Rule 7: a destroyed focus is no focus. A hidden one still hears that it lost it.
+    const WidgetHandle from = m_context->resolve(m_focused) != nullptr ? m_focused : WidgetHandle{};
     if (from == to) {
         return;
     }
@@ -329,11 +332,12 @@ void IntentRouter::changeFocus(WidgetHandle to, platform::WindowId window) {
 }
 
 std::pair<Reply, WidgetHandle> IntentRouter::deliverAlong(const RoutedIntent& event,
-                                                          const std::vector<WidgetHandle>& route) {
+                                                          const std::vector<WidgetHandle>& route,
+                                                          WidgetHandle captor) {
     // SPEC-0041 rules 4-5: in order, skipping widgets destroyed on the way.
     for (const WidgetHandle handle : route) {
         Widget* const receiver = m_context->resolve(handle);
-        if (receiver == nullptr) {
+        if (receiver == nullptr || (handle != captor && !receiver->isEnabled())) {
             continue;
         }
         if (const Reply reply = receiver->onIntent(event); reply.isHandled()) {

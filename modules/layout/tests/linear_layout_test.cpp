@@ -265,4 +265,19 @@ TEST(LinearLayout, AC8_OverflowingChildren) {
     EXPECT_EQ(xsFor(MainAxisAlignment::SpaceBetween), (Floats{0.0F, 60.0F, 110.0F}));
 }
 
+TEST(LinearLayout, CollapsedChildrenTakeNeitherSpaceNorSpacing) {
+    Row row;
+    ASSERT_TRUE(row.setOptions({.spacing = 5.0F}).has_value());
+    addLeaf(row, dims(10.0F, 10.0F));
+    Leaf& gone = addLeaf(row, dims(20.0F, 40.0F));
+    const Leaf& last = addLeaf(row, dims(30.0F, 10.0F));
+    gone.setCollapsed(true);
+    const Size measured = row.measure(BoxConstraints::unbounded());
+    EXPECT_EQ(measured, dims(45.0F, 10.0F));
+    row.arrange(Rect{.origin = {}, .size = measured});
+    EXPECT_EQ(last.bounds().left(), 15.0F);
+    gone.setCollapsed(false);
+    EXPECT_EQ(row.measure(BoxConstraints::unbounded()), dims(70.0F, 40.0F));
+}
+
 } // namespace

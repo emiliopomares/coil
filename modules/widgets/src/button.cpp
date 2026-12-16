@@ -19,7 +19,6 @@
 #include <string>
 #include <utility>
 #include <variant>
-#include <vector>
 
 namespace coil::widgets {
 
@@ -61,15 +60,9 @@ void Button::setOnClick(std::function<void()> onClick) {
     m_onClick = std::move(onClick);
 }
 
-void Button::setEnabled(bool enabled) {
-    if (enabled == m_enabled) {
-        return;
-    }
-    m_enabled = enabled;
-    m_pressed = m_pressed && enabled;
-    setFocusable(enabled);
-    m_label->setColor(enabled ? m_style.text.color : m_style.disabledText);
-    invalidate();
+void Button::enabledChanged() {
+    m_pressed = m_pressed && isEnabled();
+    m_label->setColor(isEnabled() ? m_style.text.color : m_style.disabledText);
 }
 
 core::Reply Button::onIntent(const core::RoutedIntent& event) {
@@ -90,9 +83,6 @@ core::Reply Button::onIntent(const core::RoutedIntent& event) {
     if (std::holds_alternative<core::FocusLost>(intent)) {
         update(m_focused, false);
         return core::Reply::handled();
-    }
-    if (!m_enabled) {
-        return core::Reply::unhandled();
     }
     if (const auto* down = std::get_if<core::PointerDown>(&intent)) {
         if (down->button != platform::PointerButton::Primary) {
@@ -124,7 +114,7 @@ core::Reply Button::onIntent(const core::RoutedIntent& event) {
 
 void Button::paint(render::Painter& painter) const {
     render::Color background = m_style.normal;
-    if (!m_enabled) {
+    if (!isEnabled()) {
         background = m_style.disabled;
     } else if (m_pressed) {
         background = m_style.pressed;
@@ -133,17 +123,16 @@ void Button::paint(render::Painter& painter) const {
     }
     const render::CornerRadii radii = render::CornerRadii::all(m_style.cornerRadius);
     painter.fillRoundedRect(contentBounds(), radii, background);
-    if (m_focused && m_enabled) {
+    if (m_focused && isEnabled()) {
         painter.strokeBorder(contentBounds(), radii, m_style.focusRingWidth, m_style.focusRing);
     }
 }
 
 core::AutomationInfo Button::automationInfo() const {
-    return core::AutomationInfo{
-        .role = core::AutomationRole::Button,
-        .name = m_label->text(),
-        .state = core::AutomationState{.enabled = m_enabled, .focused = m_focused},
-        .actions = m_enabled ? std::vector<std::string>{"press"} : std::vector<std::string>{}};
+    return core::AutomationInfo{.role = core::AutomationRole::Button,
+                                .name = m_label->text(),
+                                .state = core::AutomationState{.focused = m_focused},
+                                .actions = {"press"}};
 }
 
 void Button::click() const {

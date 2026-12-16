@@ -75,9 +75,13 @@ void Widget::insertOwned(std::size_t index, std::unique_ptr<Widget> child) {
     COIL_EXPECTS(m_context->isUiThread());
     COIL_EXPECTS(child->m_context == m_context);
     COIL_EXPECTS(index <= m_children.size());
+    Widget& added = *child;
     child->m_parent = this;
     m_children.insert(std::next(m_children.begin(), static_cast<std::ptrdiff_t>(index)),
                       std::move(child));
+    if (added.m_enabled && !isEnabled()) {
+        added.announceEnabled();
+    }
     invalidate(); // SPEC-0050 rule 2
 }
 
@@ -97,6 +101,9 @@ std::unique_ptr<Widget> Widget::takeChild(Widget& child) {
     std::unique_ptr<Widget> owned = std::move(*found);
     m_children.erase(found);
     owned->m_parent = nullptr;
+    if (owned->m_enabled && !isEnabled()) {
+        owned->announceEnabled();
+    }
     invalidate(); // SPEC-0050 rule 2 (removeChild goes through here)
     return owned;
 }
@@ -119,6 +126,9 @@ Widget& Widget::childAt(std::size_t index) const {
 foundation::Size Widget::measureContent(const layout::BoxConstraints& constraints) {
     foundation::Size largest;
     for (const std::unique_ptr<Widget>& child : m_children) {
+        if (child->isCollapsed()) {
+            continue;
+        }
         const foundation::Size size = child->measure(constraints);
         largest.width = std::max(largest.width, size.width);
         largest.height = std::max(largest.height, size.height);
@@ -136,6 +146,9 @@ void Widget::arrangeContent(foundation::Rect contentBounds) {
 // SPEC-0038 rule 2: clip, own drawing, children in order, end of clip.
 void Widget::paintTree(render::DrawList& target) const {
     COIL_EXPECTS(m_context->isUiThread());
+    if (m_visibility != Visibility::Visible) {
+        return;
+    }
     render::Painter clip{target};
     clip.pushClip(bounds());
     {
@@ -155,6 +168,61 @@ void Widget::paint(render::Painter& /*painter*/) const {}
 void Widget::setFocusable(bool focusable) {
     COIL_EXPECTS(m_context->isUiThread());
     m_focusable = focusable;
+}
+
+bool Widget::isFocusable() const noexcept {
+    return m_focusable && isEnabled() && isVisible();
+}
+
+void Widget::setEnabled(bool enabled) {
+    COIL_EXPECTS(m_context->isUiThread());
+    if (enabled == m_enabled) {
+        return;
+    }
+    m_enabled = enabled;
+    if (m_parent == nullptr || m_parent->isEnabled()) {
+        announceEnabled();
+    }
+    invalidate();
+}
+
+bool Widget::isEnabled() const noexcept {
+    for (const Widget* widget = this; widget != nullptr; widget = widget->m_parent) {
+        if (!widget->m_enabled) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void Widget::enabledChanged() {}
+
+void Widget::announceEnabled() {
+    enabledChanged();
+    for (const std::unique_ptr<Widget>& child : m_children) {
+        if (child->m_enabled) {
+            child->announceEnabled();
+        }
+    }
+}
+
+void Widget::setVisibility(Visibility visibility) {
+    COIL_EXPECTS(m_context->isUiThread());
+    if (visibility == m_visibility) {
+        return;
+    }
+    m_visibility = visibility;
+    setCollapsed(visibility == Visibility::Collapsed);
+    invalidate();
+}
+
+bool Widget::isVisible() const noexcept {
+    for (const Widget* widget = this; widget != nullptr; widget = widget->m_parent) {
+        if (widget->m_visibility != Visibility::Visible) {
+            return false;
+        }
+    }
+    return true;
 }
 
 Expected<void> Widget::setAutomationId(std::string_view segment) {
@@ -178,6 +246,11 @@ AutomationInfo Widget::automationInfo() const {
 AutomationNode Widget::snapshotAs(std::string_view parentId, std::size_t index,
                                   std::size_t repeats) const {
     AutomationInfo info = automationInfo();
+    info.state.enabled = info.state.enabled && isEnabled();
+    info.state.hidden = info.state.hidden || !isVisible();
+    if (!info.state.enabled) {
+        info.actions.clear();
+    }
     if (info.state.sensitive) {
         info.value = std::monostate{}; // Rule 7.
     }
@@ -217,7 +290,7 @@ Widget* Widget::findWidgetAt(foundation::Point position) {
 
 Widget* Widget::findWidgetAtUnchecked(foundation::Point position) {
     // Rule 2: nothing outside this widget's bounds can be hit, its subtree included.
-    if (!contains(bounds(), position)) {
+    if (m_visibility != Visibility::Visible || !contains(bounds(), position)) {
         return nullptr;
     }
     // Rule 3a: the widget may claim the point ahead of its children.

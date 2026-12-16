@@ -59,12 +59,6 @@ public:
     /// callback; an empty function clears it.
     void setOnClick(std::function<void()> onClick);
 
-    /// Enables or disables the button (default enabled). Disabling ends a press and makes the
-    /// button unfocusable; invalidates if the state changes.
-    void setEnabled(bool enabled);
-
-    [[nodiscard]] bool isEnabled() const noexcept { return m_enabled; }
-
     [[nodiscard]] bool isHovered() const noexcept { return m_hovered; }
 
     [[nodiscard]] bool isPressed() const noexcept { return m_pressed; }
@@ -77,6 +71,8 @@ public:
     [[nodiscard]] core::Reply onIntent(const core::RoutedIntent& event) override;
 
 protected:
+    /// Disabling ends a press and dims the text.
+    void enabledChanged() override;
     void paint(render::Painter& painter) const override;
     [[nodiscard]] core::AutomationInfo automationInfo() const override;
 
@@ -89,7 +85,6 @@ private:
     ButtonStyle m_style;
     Label* m_label = nullptr; ///< Owned as a child.
     std::function<void()> m_onClick;
-    bool m_enabled = true;
     bool m_hovered = false;
     bool m_pressed = false;
     bool m_focused = false;

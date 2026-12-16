@@ -25,6 +25,13 @@ public:
     [[nodiscard]] Expected<void> setModifiers(ModifierChain chain);
     [[nodiscard]] const ModifierChain& modifiers() const noexcept;
 
+    /// Whether the element takes no part in layout (default false): it measures to the smallest
+    /// size its constraints allow, its content is neither measured nor arranged, and Row and Column
+    /// leave no spacing for it.
+    void setCollapsed(bool collapsed) noexcept { m_collapsed = collapsed; }
+
+    [[nodiscard]] bool isCollapsed() const noexcept { return m_collapsed; }
+
     /// Measures the element through its chain. Returns a finite size that satisfies `constraints`,
     /// also kept as measuredSize().
     [[nodiscard]] Size measure(const BoxConstraints& constraints);
@@ -56,6 +63,7 @@ private:
     Size m_measuredSize;
     Rect m_bounds;
     Rect m_contentBounds;
+    bool m_collapsed = false;
 };
 
 /// Lays out `root` to fill `size`: measures it with tight constraints, then arranges it at (0, 0).

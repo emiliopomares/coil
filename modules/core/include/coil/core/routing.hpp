@@ -101,7 +101,8 @@ public:
     /// Clears focus (SPEC-0044 rule 2). Precondition: on the UI thread.
     void clearFocus();
 
-    /// The focused widget, or the null handle (SPEC-0044 rules 2, 7). Precondition: on the UI
+    /// The focused widget, or the null handle (SPEC-0044 rules 2, 7). A focused widget that is
+    /// hidden counts as none until it shows again. Precondition: on the UI
     /// thread.
     [[nodiscard]] WidgetHandle focused() const;
 
@@ -128,9 +129,10 @@ private:
     void changeFocus(WidgetHandle to, platform::WindowId window);
 
     /// Delivers `event` along `route` until handled (SPEC-0041 rules 4-5): the stopping reply and
-    /// its receiver, or unhandled and the null handle.
+    /// its receiver, or unhandled and the null handle. Skips disabled widgets, except `captor`.
     [[nodiscard]] std::pair<Reply, WidgetHandle>
-    deliverAlong(const RoutedIntent& event, const std::vector<WidgetHandle>& route);
+    deliverAlong(const RoutedIntent& event, const std::vector<WidgetHandle>& route,
+                 WidgetHandle captor);
 
     /// The first cursor wanted along `route` (deepest first) at `position`, skipping widgets that
     /// no longer live; Arrow if none wants one (SPEC-0051 rule 5).
