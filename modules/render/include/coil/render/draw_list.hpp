@@ -77,16 +77,34 @@ struct DrawGlyphRun {
     friend bool operator==(const DrawGlyphRun&, const DrawGlyphRun&) = default;
 };
 
-/// Shows surface `surface`'s current pixels stretched over `rect` (ADR-0009 GpuSurface, ADR-0020
-/// slice 5). Pixel (x, y) of the target, if inside `rect` scaled to pixels, shows the surface pixel
-/// floor((x + 0.5 - left) / width * surfaceWidth) (likewise for y), clamped into the surface; edges
-/// are covered by area like FillRect. The surface's pixels are straight-alpha sRGB, blended
-/// source-over. An empty surface draws nothing.
+/// Which part of a surface to show, and how. The default is all of it, as it is.
+struct SurfaceView {
+    /// In surface pixels, from its top-left corner; cut to the surface. An empty part means the
+    /// whole surface.
+    Rect part;
+    /// Multiplies every component of every pixel: white leaves them as they are, white with an
+    /// alpha of 0.5 makes the surface half as opaque.
+    Color tint{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
+    /// Mix the four nearest pixels, for pictures shown larger or a little smaller than they are.
+    /// Otherwise the nearest one shows.
+    bool smooth = false;
+
+    friend constexpr bool operator==(const SurfaceView&, const SurfaceView&) = default;
+};
+
+/// Shows `view.part` of surface `surface` stretched over `rect` (ADR-0009 GpuSurface, ADR-0020
+/// slice 5). Pixel (x, y) of the target, if inside `rect` scaled to pixels, maps to
+/// part.left + (x + 0.5 - left) / width * part.width in the surface (likewise for y), and shows the
+/// surface pixel that holds that point, or with `view.smooth` a mix of the four whose centres are
+/// nearest, alpha included; pixels outside the part are never used. Edges are covered by area like
+/// FillRect. The surface's pixels are straight-alpha sRGB, blended source-over. An empty surface
+/// draws nothing.
 struct DrawSurface {
     Rect rect;
     SurfaceId surface;
+    SurfaceView view{};
 
-    friend constexpr bool operator==(DrawSurface, DrawSurface) = default;
+    friend constexpr bool operator==(const DrawSurface&, const DrawSurface&) = default;
 };
 
 /// Fills `mesh`'s triangles with `paint` (SPEC-0054): each vertex resolved by vertexPixel and

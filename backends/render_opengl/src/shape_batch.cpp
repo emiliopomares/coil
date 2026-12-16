@@ -8,6 +8,7 @@
 #include <coil/render/draw_list.hpp>
 #include <coil/render/mesh.hpp>
 #include <coil/render/paint.hpp>
+#include <coil/render/surface.hpp>
 #include <coil/render/text.hpp>
 
 #include <algorithm>
@@ -82,6 +83,18 @@ std::optional<std::array<float, 4>> premultiplied(const render::Paint& paint) {
     const float alpha = clampComponent(color->a);
     return std::array<float, 4>{clampComponent(color->r) * alpha, clampComponent(color->g) * alpha,
                                 clampComponent(color->b) * alpha, alpha};
+}
+
+/// The part of a surface of `size` that `view` shows, in its pixels (SurfaceView::part).
+PixelBox surfacePart(const render::SurfaceView& view, render::SurfaceSize size) {
+    const PixelBox whole{.x0 = 0.0F,
+                         .y0 = 0.0F,
+                         .x1 = static_cast<float>(size.width),
+                         .y1 = static_cast<float>(size.height)};
+    if (view.part.size.width <= 0.0F || view.part.size.height <= 0.0F) {
+        return whole;
+    }
+    return intersect(whole, toPixels(view.part, 1.0F));
 }
 
 class Builder {
@@ -223,17 +236,21 @@ private:
             return;
         }
         const SurfaceTexture& surface = found->second;
-        if (surface.size.isEmpty()) {
+        const PixelBox part = surfacePart(command.view, surface.size);
+        if (surface.size.isEmpty() || part.isEmpty()) {
             return;
         }
         const PixelBox box = toPixels(command.rect, m_scale);
         ShapeInstance shape;
         shape.box = toArray(box);
-        shape.inner = {0.0F, 0.0F, static_cast<float>(surface.size.width),
-                       static_cast<float>(surface.size.height)};
+        shape.inner = toArray(part);
+        shape.innerRadii = {static_cast<float>(surface.size.height),
+                            command.view.smooth ? 1.0F : 0.0F, 0.0F, 0.0F};
         shape.params = {static_cast<float>(ShapeKind::Surface), static_cast<float>(surface.texture),
                         0.0F, 0.0F};
-        pushColored(std::array<float, 4>{1.0F, 1.0F, 1.0F, 1.0F}, box, box, shape);
+        const render::Color tint = command.view.tint;
+        pushColored(std::array<float, 4>{tint.r * tint.a, tint.g * tint.a, tint.b * tint.a, tint.a},
+                    box, box, shape);
     }
 
     /// Adds `shape` over the whole pixels of `bounds` inside the clip, unless nothing is drawn.

@@ -1,0 +1,128 @@
+#include <coil/foundation/geometry.hpp>
+#include <coil/render/color.hpp>
+#include <coil/widgets/alert_dialog.hpp>
+#include <coil/widgets/button.hpp>
+#include <coil/widgets/context_menu.hpp>
+#include <coil/widgets/dropdown.hpp>
+#include <coil/widgets/label.hpp>
+#include <coil/widgets/panels.hpp>
+#include <coil/widgets/scroll_view.hpp>
+#include <coil/widgets/theme.hpp>
+#include <coil/widgets/tooltip_layer.hpp>
+#include <coil/widgets/tree_view.hpp>
+
+namespace coil::widgets {
+
+TextStyle Theme::textStyle() const {
+    return {.font = font, .size = fontSize, .color = text};
+}
+
+TextStyle Theme::dimTextStyle() const {
+    return {.font = font, .size = fontSize, .color = dimText};
+}
+
+PanelStyle Theme::panelStyle() const {
+    return {.background = panel, .border = {}};
+}
+
+ButtonStyle Theme::buttonStyle() const {
+    ButtonStyle style;
+    style.text = textStyle();
+    style.disabledText = disabledText;
+    style.normal = control;
+    style.hovered = hovered;
+    style.pressed = pressed;
+    style.disabled = panel;
+    style.focusRing = focusRing;
+    style.focusRingWidth = 1.0F;
+    style.cornerRadius = cornerRadius;
+    style.padding = foundation::Insets{.left = 12.0F, .top = 5.0F, .right = 12.0F, .bottom = 5.0F};
+    return style;
+}
+
+ButtonStyle Theme::primaryButtonStyle() const {
+    const auto mixed = [](render::Color from, render::Color to, float share) {
+        return render::Color{.r = from.r + ((to.r - from.r) * share),
+                             .g = from.g + ((to.g - from.g) * share),
+                             .b = from.b + ((to.b - from.b) * share),
+                             .a = from.a};
+    };
+    ButtonStyle style = buttonStyle();
+    style.text.color = onAccent;
+    style.normal = accent;
+    style.hovered = mixed(accent, onAccent, 0.15F);
+    style.pressed = mixed(accent, canvas, 0.25F);
+    style.focusRing = onAccent;
+    return style;
+}
+
+DropdownStyle Theme::dropdownStyle() const {
+    DropdownStyle style;
+    style.text = textStyle();
+    style.normal = control;
+    style.hovered = hovered;
+    style.active = pressed;
+    style.border = border;
+    style.focusRing = focusRing;
+    style.focusRingWidth = 1.0F;
+    style.cornerRadius = cornerRadius;
+    style.arrow = dimText;
+    style.listBackground = popup;
+    style.listBorder = border;
+    style.highlightedRow = accent;
+    return style;
+}
+
+ContextMenuStyle Theme::menuStyle() const {
+    ContextMenuStyle style;
+    style.text = textStyle();
+    style.background = popup;
+    style.border = border;
+    style.cornerRadius = cornerRadius;
+    style.highlightedRow = accent;
+    style.disabledText = disabledText;
+    style.separator = border;
+    return style;
+}
+
+TooltipStyle Theme::tooltipStyle() const {
+    TooltipStyle style;
+    style.text = textStyle();
+    style.background = popup;
+    style.border = border;
+    style.cornerRadius = cornerRadius;
+    return style;
+}
+
+AlertDialogStyle Theme::dialogStyle() const {
+    AlertDialogStyle style;
+    style.title = textStyle();
+    style.title.size = fontSize + 2.0F;
+    style.message = dimTextStyle();
+    style.button = buttonStyle();
+    style.panel = popup;
+    style.border = border;
+    return style;
+}
+
+ScrollBarStyle Theme::scrollBarStyle() const {
+    ScrollBarStyle style;
+    style.track = canvas;
+    style.thumb = hovered;
+    style.hoveredThumb = border;
+    return style;
+}
+
+TreeViewStyle Theme::treeStyle() const {
+    TreeViewStyle style;
+    style.text = textStyle();
+    style.hoveredRow = control;
+    style.selectedRow = hovered;
+    style.focusedSelectedRow = selection;
+    style.disclosure = dimText;
+    style.guide = control;
+    style.rowHeight = rowHeight;
+    return style;
+}
+
+} // namespace coil::widgets

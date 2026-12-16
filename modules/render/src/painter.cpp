@@ -10,7 +10,9 @@
 #include <coil/render/text.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <utility>
 
@@ -116,11 +118,48 @@ void Painter::drawGlyphRun(Point origin, const ShapedRun& run, Color color) {
     m_target->append(DrawGlyphRun{.origin = origin, .run = run, .color = color});
 }
 
-void Painter::drawSurface(Rect rect, SurfaceId surface) {
-    if (!isDrawable(rect)) {
+void Painter::drawSurface(Rect rect, SurfaceId surface, const SurfaceView& view) {
+    const std::array values{view.part.origin.x,    view.part.origin.y, view.part.size.width,
+                            view.part.size.height, view.tint.r,        view.tint.g,
+                            view.tint.b,           view.tint.a};
+    if (!isDrawable(rect) ||
+        !std::ranges::all_of(values, [](float value) { return std::isfinite(value); })) {
         return;
     }
-    m_target->append(DrawSurface{.rect = rect, .surface = surface});
+    m_target->append(DrawSurface{.rect = rect, .surface = surface, .view = view});
+}
+
+void Painter::drawNineSlice(Rect rect, SurfaceId surface, SurfaceSize size, Insets borders,
+                            float borderScale, const SurfaceView& view) {
+    const auto width = static_cast<float>(size.width);
+    const auto height = static_cast<float>(size.height);
+    // Less than 1 where the borders would meet inside the rectangle.
+    const float across = (borders.left + borders.right) * borderScale;
+    const float down = (borders.top + borders.bottom) * borderScale;
+    const float fit = std::min({1.0F, across > 0.0F ? rect.size.width / across : 1.0F,
+                                down > 0.0F ? rect.size.height / down : 1.0F}) *
+                      borderScale;
+    const std::array fromX{0.0F, borders.left, width - borders.right, width};
+    const std::array fromY{0.0F, borders.top, height - borders.bottom, height};
+    const std::array toX{rect.left(), rect.left() + (borders.left * fit),
+                         rect.right() - (borders.right * fit), rect.right()};
+    const std::array toY{rect.top(), rect.top() + (borders.top * fit),
+                         rect.bottom() - (borders.bottom * fit), rect.bottom()};
+    for (std::size_t row = 0; row < 3; ++row) {
+        for (std::size_t column = 0; column < 3; ++column) {
+            SurfaceView slice = view;
+            slice.part = Rect{.origin = {.x = fromX.at(column), .y = fromY.at(row)},
+                              .size = {.width = fromX.at(column + 1) - fromX.at(column),
+                                       .height = fromY.at(row + 1) - fromY.at(row)}};
+            if (slice.part.size.width <= 0.0F || slice.part.size.height <= 0.0F) {
+                continue; // Nothing of the surface is there; an empty part would mean all of it.
+            }
+            drawSurface(Rect{.origin = {.x = toX.at(column), .y = toY.at(row)},
+                             .size = {.width = toX.at(column + 1) - toX.at(column),
+                                      .height = toY.at(row + 1) - toY.at(row)}},
+                        surface, slice);
+        }
+    }
 }
 
 void Painter::fillPath(const Path& path, const Paint& paint, FillRule rule) {

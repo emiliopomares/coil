@@ -90,3 +90,4 @@ A step is listed here once its commit is on `main`, so the list and the gates ag
 | 1.1 | Done |
 | 1.2, 1.3 | Done; used by `material_editor` and the content browser in `viewport` |
 | 1.4 | Done: tooltips, nested menus, dialogs with any buttons. Menus still stay inside their window; popup windows move to stage 5 |
+| 1.5, 1.6 | Done: `Theme`; `ImageView`; tinted, smooth, partial and nine-slice images in both renderers |

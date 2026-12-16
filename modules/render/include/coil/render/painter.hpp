@@ -42,8 +42,14 @@ public:
     /// Records a DrawGlyphRun (a copy of `run`). Skipped if `run` has no glyphs, its size is not
     /// finite and > 0, or `origin` is not finite.
     void drawGlyphRun(Point origin, const ShapedRun& run, Color color);
-    /// Records a DrawSurface. Skipped like fillRect.
-    void drawSurface(Rect rect, SurfaceId surface);
+    /// Records a DrawSurface. Skipped like fillRect, or if `view` is not finite.
+    void drawSurface(Rect rect, SurfaceId surface, const SurfaceView& view = {});
+    /// Draws a frame-like surface of `size` pixels so that its corners keep their shape: `borders`
+    /// (surface pixels) cut it in nine, corners show at `borderScale` DIPs per surface pixel, edges
+    /// stretch along their side and the middle stretches both ways. Borders that do not fit in
+    /// `rect` shrink together. `view.part` is not used. Skipped like drawSurface.
+    void drawNineSlice(Rect rect, SurfaceId surface, SurfaceSize size, Insets borders,
+                       float borderScale = 1.0F, const SurfaceView& view = {});
 
     /// Fills `path` under `rule` (SPEC-0054). Skipped if the path is empty or not finite, or
     /// covers nothing.

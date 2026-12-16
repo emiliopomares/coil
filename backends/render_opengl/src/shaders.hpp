@@ -163,6 +163,14 @@ float roundedCoverage(vec4 b, vec4 r, vec2 p) {
     return clamp(0.5 - roundedBoxDistance(b, r, p + 0.5), 0.0, 1.0);
 }
 
+// The surface's texel (x, y) counted from its top, premultiplied; GL rows go up, so the top row is
+// the last one. Texels outside the part shown are replaced by the nearest inside it.
+vec4 surfaceTexel(vec2 texel) {
+    ivec2 inside = ivec2(clamp(texel, floor(vInner.xy), ceil(vInner.zw) - 1.0));
+    vec4 straight = texelFetch(surface, ivec2(inside.x, int(vInnerRadii.x) - 1 - inside.y), 0);
+    return vec4(straight.rgb * straight.a, straight.a);
+}
+
 void main() {
     vec2 p = vec2(floor(gl_FragCoord.x), targetSize.y - 1.0 - floor(gl_FragCoord.y));
     float coverage;
@@ -177,13 +185,19 @@ void main() {
         // Glyph: the bitmap's texel for this pixel (SPEC-0033 rule 5).
         coverage = texelFetch(atlas, ivec2(vInner.xy + (p - vBox.xy)), 0).r;
     } else {
-        // Surface: the texel the pixel's centre maps to (DrawSurface); GL rows go up, so the
-        // surface's top row is its last.
+        // Surface: the texel the pixel's centre maps to, or a mix of four (DrawSurface), tinted.
         coverage = areaCoverage(vBox, p);
-        vec2 uv = floor((p + 0.5 - vBox.xy) / (vBox.zw - vBox.xy) * vInner.zw);
-        ivec2 texel = ivec2(clamp(uv, vec2(0.0), vInner.zw - 1.0));
-        vec4 straight = texelFetch(surface, ivec2(texel.x, int(vInner.w) - 1 - texel.y), 0);
-        color = vec4(straight.rgb * straight.a, straight.a);
+        vec2 at = vInner.xy + (p + 0.5 - vBox.xy) / (vBox.zw - vBox.xy) * (vInner.zw - vInner.xy);
+        if (vInnerRadii.y > 0.5) {
+            vec2 corner = floor(at - 0.5);
+            vec2 share = at - 0.5 - corner;
+            vec4 top = mix(surfaceTexel(corner), surfaceTexel(corner + vec2(1.0, 0.0)), share.x);
+            vec4 bottom = mix(surfaceTexel(corner + vec2(0.0, 1.0)),
+                              surfaceTexel(corner + vec2(1.0, 1.0)), share.x);
+            color *= mix(top, bottom, share.y);
+        } else {
+            color *= surfaceTexel(floor(at));
+        }
     }
     float amount = coverage * areaCoverage(vClip, p);
     if (amount <= 0.0) {

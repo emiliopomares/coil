@@ -149,6 +149,52 @@ TEST(SoftwareSurface, EdgesAreCoveredByAreaAndClipsApply) {
     EXPECT_EQ(shown.pixel(2, 1), Pixel{});
 }
 
+TEST(SoftwareSurface, APartIsStretchedWithoutItsNeighbours) {
+    SoftwareRenderBackend backend;
+    const Image image = checker(4, 3);
+    const SurfaceId surface = surfaceOf(backend, image);
+    for (const bool smooth : {false, true}) {
+        const Image shown =
+            draw(backend, 4, 4, 1.0F,
+                 {DrawSurface{.rect = rect(0, 0, 4, 4),
+                              .surface = surface,
+                              .view = {.part = rect(2, 1, 1, 1), .smooth = smooth}}});
+        for (const Pixel& pixel : shown.pixels()) {
+            EXPECT_EQ(pixel, image.pixel(2, 1).value_or(Pixel{}));
+        }
+    }
+}
+
+TEST(SoftwareSurface, ATintMultipliesColourAndOpacity) {
+    SoftwareRenderBackend backend;
+    Image white{1, 1};
+    put(white, 0, 0, Pixel{.r = 255, .g = 255, .b = 255, .a = 255});
+    const SurfaceId surface = surfaceOf(backend, white);
+    const Image shown = draw(
+        backend, 1, 1, 1.0F,
+        {DrawSurface{.rect = rect(0, 0, 1, 1),
+                     .surface = surface,
+                     .view = {.part = {}, .tint = {.r = 1.0F, .g = 0.4F, .b = 0.0F, .a = 0.2F}}}});
+    EXPECT_EQ(shown.pixel(0, 0), (Pixel{.r = 255, .g = 102, .b = 0, .a = 51}));
+}
+
+TEST(SoftwareSurface, SmoothingMixesNeighbouringPixels) {
+    SoftwareRenderBackend backend;
+    Image ramp{2, 1};
+    put(ramp, 0, 0, Pixel{.r = 0, .g = 0, .b = 0, .a = 255});
+    put(ramp, 1, 0, Pixel{.r = 200, .g = 0, .b = 0, .a = 255});
+    const SurfaceId surface = surfaceOf(backend, ramp);
+    const Image shown = draw(backend, 4, 1, 1.0F,
+                             {DrawSurface{.rect = rect(0, 0, 4, 1),
+                                          .surface = surface,
+                                          .view = {.part = {}, .smooth = true}}});
+    std::vector<int> reds;
+    for (const Pixel& pixel : shown.pixels()) {
+        reds.push_back(pixel.r);
+    }
+    EXPECT_EQ(reds, (std::vector<int>{0, 50, 150, 200}));
+}
+
 TEST(SoftwareSurface, TranslucentSurfacePixelsBlendOverWhatIsBelow) {
     SoftwareRenderBackend backend;
     Image halfBlue{1, 1};

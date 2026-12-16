@@ -1,0 +1,66 @@
+#pragma once
+
+#include <coil/render/color.hpp>
+#include <coil/render/text.hpp>
+#include <coil/widgets/alert_dialog.hpp>
+#include <coil/widgets/button.hpp>
+#include <coil/widgets/context_menu.hpp>
+#include <coil/widgets/dropdown.hpp>
+#include <coil/widgets/label.hpp>
+#include <coil/widgets/panels.hpp>
+#include <coil/widgets/scroll_view.hpp>
+#include <coil/widgets/tooltip_layer.hpp>
+#include <coil/widgets/tree_view.hpp>
+
+namespace coil::widgets {
+
+/// One set of colours and sizes for a whole application, and the style of every widget made from
+/// it. A plain value: change what differs, then pass the styles to the widgets. The defaults are
+/// Coil's dark editor look. Widgets copy their style, so a later change to the theme does not reach
+/// them.
+struct Theme {
+    render::FontId font;
+    float fontSize = 13.0F;
+
+    // Surfaces, darkest to lightest.
+    render::Color canvas = render::Color::fromHex(0x15151AFFU);  ///< Behind content and grids.
+    render::Color field = render::Color::fromHex(0x1B1B21FFU);   ///< Where values are entered.
+    render::Color panel = render::Color::fromHex(0x1E1E24FFU);   ///< Panes and tool bars.
+    render::Color popup = render::Color::fromHex(0x26262EFFU);   ///< Menus and dialogs.
+    render::Color control = render::Color::fromHex(0x2E2E36FFU); ///< Buttons and drop-downs.
+    render::Color hovered = render::Color::fromHex(0x3A3A44FFU);
+    render::Color pressed = render::Color::fromHex(0x26262EFFU);
+    render::Color border = render::Color::fromHex(0x4A4A56FFU);
+
+    render::Color text = render::Color::fromHex(0xE8E8ECFFU);
+    render::Color dimText = render::Color::fromHex(0x9A9AA6FFU);
+    render::Color disabledText = render::Color::fromHex(0x6A6A7AFFU);
+    /// What is chosen, filled or focused, and the text on it.
+    render::Color accent = render::Color::fromHex(0x3B82F6FFU);
+    render::Color onAccent = render::Color::fromHex(0xFFFFFFFFU);
+    render::Color focusRing = render::Color::fromHex(0x8AB4F8FFU);
+    render::Color selection = render::Color::fromHex(0x2B4F86FFU);
+    /// Values that are not accepted.
+    render::Color error = render::Color::fromHex(0xE5534BFFU);
+
+    float cornerRadius = 4.0F;
+    float rowHeight = 24.0F;
+    /// Between neighbours, e.g. the fields of a panel.
+    float spacing = 8.0F;
+
+    [[nodiscard]] TextStyle textStyle() const;
+    [[nodiscard]] TextStyle dimTextStyle() const;
+    /// A pane filled with the panel colour.
+    [[nodiscard]] PanelStyle panelStyle() const;
+    [[nodiscard]] ButtonStyle buttonStyle() const;
+    /// For the one button that stands for what the user most likely wants.
+    [[nodiscard]] ButtonStyle primaryButtonStyle() const;
+    [[nodiscard]] DropdownStyle dropdownStyle() const;
+    [[nodiscard]] ContextMenuStyle menuStyle() const;
+    [[nodiscard]] TooltipStyle tooltipStyle() const;
+    [[nodiscard]] AlertDialogStyle dialogStyle() const;
+    [[nodiscard]] ScrollBarStyle scrollBarStyle() const;
+    [[nodiscard]] TreeViewStyle treeStyle() const;
+};
+
+} // namespace coil::widgets

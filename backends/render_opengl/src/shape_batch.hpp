@@ -47,13 +47,15 @@ enum class ShapeKind : std::uint8_t {
 /// One instance of the shape shader: a quad of whole pixels and what to cover within it. Laid out
 /// as eight vec4 attributes.
 struct ShapeInstance {
-    std::array<float, 4> quad{};       ///< Whole pixels drawn: x0, y0, x1, y1.
-    std::array<float, 4> box{};        ///< The shape's box, x0, y0, x1, y1.
-    std::array<float, 4> radii{};      ///< Top-left, top-right, bottom-right, bottom-left.
-    std::array<float, 4> inner{};      ///< Border only: the inner box (all 0 when empty).
-    std::array<float, 4> innerRadii{}; ///< Border only: the inner box's radii.
-    std::array<float, 4> color{};      ///< Premultiplied RGBA, components in [0, 1].
-    std::array<float, 4> clip{};       ///< The clip box in force.
+    std::array<float, 4> quad{};  ///< Whole pixels drawn: x0, y0, x1, y1.
+    std::array<float, 4> box{};   ///< The shape's box, x0, y0, x1, y1.
+    std::array<float, 4> radii{}; ///< Top-left, top-right, bottom-right, bottom-left.
+    /// Border: the inner box (all 0 when empty). Surface: the part shown, in its pixels.
+    std::array<float, 4> inner{};
+    /// Border: the inner box's radii. Surface: its height, and 1 to show it smoothly.
+    std::array<float, 4> innerRadii{};
+    std::array<float, 4> color{}; ///< Premultiplied RGBA, components in [0, 1].
+    std::array<float, 4> clip{};  ///< The clip box in force.
     /// x: ShapeKind; z: 0 for the solid `color`, else 1 + the paint's row in ShapeFrame::paints
     /// (Rect, RoundedRect and Border).
     std::array<float, 4> params{};

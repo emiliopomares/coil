@@ -15,6 +15,9 @@
 #include <limits>
 #include <optional>
 #include <span>
+#include <utility>
+#include <variant>
+#include <vector>
 
 namespace {
 
@@ -125,6 +128,48 @@ TEST(Surface, TheRecordingDoubleChecksAndKeepsWrittenPixels) {
     EXPECT_EQ(backend.surfacePixels(*id).value_or(Image{1, 1}), std::nullopt); // a resize clears
     ASSERT_TRUE(backend.destroySurface(*id).has_value());
     EXPECT_EQ(backend.surfacePixels(*id).error().code(), ErrorCode::NotFound);
+}
+
+/// The parts and places of the surfaces `list` draws.
+std::vector<std::pair<coil::foundation::Rect, coil::foundation::Rect>>
+slices(const coil::render::DrawList& list) {
+    std::vector<std::pair<coil::foundation::Rect, coil::foundation::Rect>> found;
+    for (const auto& command : list.commands()) {
+        if (const auto* surface = std::get_if<coil::render::DrawSurface>(&command)) {
+            found.emplace_back(surface->view.part, surface->rect);
+        }
+    }
+    return found;
+}
+
+constexpr coil::foundation::Rect box(float x, float y, float width, float height) {
+    return {.origin = {.x = x, .y = y}, .size = {.width = width, .height = height}};
+}
+
+TEST(NineSlice, KeepsTheCornersAndStretchesTheRest) {
+    coil::render::DrawList list;
+    coil::render::Painter{list}.drawNineSlice(box(10, 20, 100, 50), {.value = 1},
+                                              {.width = 30, .height = 20},
+                                              {.left = 8, .top = 4, .right = 6, .bottom = 4}, 0.5F);
+    const auto drawn = slices(list);
+    ASSERT_EQ(drawn.size(), 9U);
+    EXPECT_EQ(drawn.front(), std::pair(box(0, 0, 8, 4), box(10, 20, 4, 2)));
+    EXPECT_EQ(drawn.at(4), std::pair(box(8, 4, 16, 12), box(14, 22, 93, 46)));
+    EXPECT_EQ(drawn.back(), std::pair(box(24, 16, 6, 4), box(107, 68, 3, 2)));
+}
+
+TEST(NineSlice, BordersShrinkTogetherWhereTheyDoNotFitAndMayBeMissing) {
+    coil::render::DrawList list;
+    coil::render::Painter painter{list};
+    painter.drawNineSlice(box(0, 0, 10, 100), {.value = 1}, {.width = 30, .height = 30},
+                          {.left = 10, .top = 10, .right = 10, .bottom = 10});
+    const auto narrow = slices(list);
+    ASSERT_EQ(narrow.size(), 6U) << "no room is left for the middle column";
+    EXPECT_EQ(narrow.front().second, box(0, 0, 5, 5));
+    list.clear();
+    painter.drawNineSlice(box(0, 0, 10, 10), {.value = 1}, {.width = 30, .height = 30},
+                          {.left = 5});
+    EXPECT_EQ(slices(list).size(), 2U);
 }
 
 } // namespace

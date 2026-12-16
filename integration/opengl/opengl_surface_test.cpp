@@ -228,6 +228,29 @@ TEST(OpenGlSurface, FractionalClippedInterleavedAndScaledMatchSoftware) {
               }});
 }
 
+TEST(OpenGlSurface, PartsTintsAndSmoothingMatchSoftware) {
+    expectParity(Scene{
+        .width = 48,
+        .height = 30,
+        .scale = 1.5F,
+        .commands = [](SurfaceId first, SurfaceId second) {
+            return std::vector<DrawCommand>{
+                FillRect{.rect = rect(0, 0, 48, 30), .paint = kRed},
+                DrawSurface{.rect = rect(1, 1, 13, 9),
+                            .surface = first,
+                            .view = {.part = rect(1, 1, 3, 2)}},
+                DrawSurface{.rect = rect(16.5F, 1, 14, 12),
+                            .surface = first,
+                            .view = {.part = {}, .tint = kHalfTeal}},
+                DrawSurface{.rect = rect(2, 12, 12, 17),
+                            .surface = second,
+                            .view = {.part = {}, .smooth = true}},
+                DrawSurface{.rect = rect(18, 15, 25, 13),
+                            .surface = first,
+                            .view = {.part = rect(2, 1, 9, 2), .tint = kHalfTeal, .smooth = true}}};
+        }});
+}
+
 TEST(OpenGlSurface, WhatTheApplicationDrawsIsShown) {
     auto harness = gpu_tests::GlHarness::create();
     ASSERT_TRUE(harness.has_value()) << std::format("no GL context: {}", harness.error());

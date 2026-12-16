@@ -283,9 +283,11 @@ private:
         const Box box = toPixels(command.rect, m_scale);
         const Box clip = m_clips.back();
         const Box area = intersect(box, clip);
-        if (surface.width() == 0 || surface.height() == 0 || area.isEmpty()) {
+        const Box part = surfacePart(command.view, surface);
+        if (part.isEmpty() || area.isEmpty()) {
             return;
         }
+        const Color tint = command.view.tint;
         const auto firstX = static_cast<std::uint32_t>(std::max(0.0F, std::floor(area.x0)));
         const auto firstY = static_cast<std::uint32_t>(std::max(0.0F, std::floor(area.y0)));
         const auto endX =
@@ -294,17 +296,26 @@ private:
             static_cast<std::uint32_t>(std::min(static_cast<float>(m_height), std::ceil(area.y1)));
         for (std::uint32_t y = firstY; y < endY; ++y) {
             const auto py = static_cast<float>(y);
-            const std::uint32_t row = surfaceTexel(py, box.y0, box.y1, surface.height());
+            const float atY =
+                part.y0 + ((py + 0.5F - box.y0) / (box.y1 - box.y0) * (part.y1 - part.y0));
             for (std::uint32_t x = firstX; x < endX; ++x) {
                 const auto px = static_cast<float>(x);
                 const float amount = areaCoverage(box, px, py) * areaCoverage(clip, px, py);
                 if (amount <= 0.0F) {
                     continue;
                 }
-                const Pixel texel =
-                    surface.pixel(surfaceTexel(px, box.x0, box.x1, surface.width()), row)
-                        .value_or(Pixel{});
-                blend(pixelAt(x, y), premultiplied(texel), amount);
+                const float atX =
+                    part.x0 + ((px + 0.5F - box.x0) / (box.x1 - box.x0) * (part.x1 - part.x0));
+                const Premultiplied shown =
+                    command.view.smooth
+                        ? smoothTexel(surface, part, atX, atY)
+                        : surfaceTexel(surface, part, std::floor(atX), std::floor(atY));
+                blend(pixelAt(x, y),
+                      Premultiplied{.r = shown.r * tint.r * tint.a,
+                                    .g = shown.g * tint.g * tint.a,
+                                    .b = shown.b * tint.b * tint.a,
+                                    .a = shown.a * tint.a},
+                      amount);
             }
         }
     }
@@ -455,12 +466,44 @@ private:
         }
     }
 
-    /// The surface texel pixel `pixel` (its integer corner) shows along one axis, for a surface of
-    /// `size` texels stretched over [start, end) (DrawSurface).
-    static std::uint32_t surfaceTexel(float pixel, float start, float end, std::uint32_t size) {
-        const float texel =
-            std::floor((pixel + 0.5F - start) / (end - start) * static_cast<float>(size));
-        return toIndex(texel, 0, size - 1);
+    /// The part of `surface` that `view` shows, in its pixels (SurfaceView::part).
+    static Box surfacePart(const render::SurfaceView& view, const Image& surface) {
+        const Box whole{.x0 = 0.0F,
+                        .y0 = 0.0F,
+                        .x1 = static_cast<float>(surface.width()),
+                        .y1 = static_cast<float>(surface.height())};
+        if (view.part.size.width <= 0.0F || view.part.size.height <= 0.0F) {
+            return whole;
+        }
+        return intersect(whole, toPixels(view.part, 1.0F));
+    }
+
+    /// The surface's pixel (x, y), or the nearest one inside `part` (DrawSurface).
+    static Premultiplied surfaceTexel(const Image& surface, Box part, float x, float y) {
+        const float column = std::clamp(x, std::floor(part.x0), std::ceil(part.x1) - 1.0F);
+        const float row = std::clamp(y, std::floor(part.y0), std::ceil(part.y1) - 1.0F);
+        return premultiplied(
+            surface.pixel(static_cast<std::uint32_t>(column), static_cast<std::uint32_t>(row))
+                .value_or(Pixel{}));
+    }
+
+    /// The four pixels around (x, y), weighted by how near their centres are.
+    static Premultiplied smoothTexel(const Image& surface, Box part, float x, float y) {
+        const float left = std::floor(x - 0.5F);
+        const float top = std::floor(y - 0.5F);
+        const float shareX = x - 0.5F - left;
+        const float shareY = y - 0.5F - top;
+        const auto mix = [](Premultiplied a, Premultiplied b, float share) {
+            return Premultiplied{.r = std::lerp(a.r, b.r, share),
+                                 .g = std::lerp(a.g, b.g, share),
+                                 .b = std::lerp(a.b, b.b, share),
+                                 .a = std::lerp(a.a, b.a, share)};
+        };
+        return mix(mix(surfaceTexel(surface, part, left, top),
+                       surfaceTexel(surface, part, left + 1.0F, top), shareX),
+                   mix(surfaceTexel(surface, part, left, top + 1.0F),
+                       surfaceTexel(surface, part, left + 1.0F, top + 1.0F), shareX),
+                   shareY);
     }
 
     /// A straight-alpha 8-bit pixel as premultiplied floats.

@@ -21,6 +21,7 @@
 #include <coil/render/render_backend.hpp>
 #include <coil/widgets/context_menu.hpp>
 #include <coil/widgets/panels.hpp>
+#include <coil/widgets/theme.hpp>
 
 #include <cstdio>
 #include <expected>
@@ -121,8 +122,7 @@ Tree buildTree(coil::core::UiContext& context, Document& document, const AppServ
     tree.root->addChild(std::move(rows));
     tree.views.menu = &tree.root->addChild(coil::widgets::ContextMenu::create(
         context, *services.shaper,
-        coil::widgets::ContextMenuStyle{
-            .text = {.font = services.font, .size = kUiFontSize, .color = theme::kText}}));
+        coil::widgets::Theme{.font = services.font, .fontSize = kUiFontSize}.menuStyle()));
     return tree;
 }
 
