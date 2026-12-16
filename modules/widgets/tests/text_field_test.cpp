@@ -13,6 +13,7 @@
 #include <coil/render/color.hpp>
 #include <coil/render/draw_list.hpp>
 #include <coil/render/testing/fake_text_engine.hpp>
+#include <coil/widgets/line_editor.hpp>
 #include <coil/widgets/text_field.hpp>
 
 #include <gtest/gtest.h>

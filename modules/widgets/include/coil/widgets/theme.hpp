@@ -4,12 +4,14 @@
 #include <coil/render/text.hpp>
 #include <coil/widgets/alert_dialog.hpp>
 #include <coil/widgets/button.hpp>
+#include <coil/widgets/checkbox.hpp>
 #include <coil/widgets/context_menu.hpp>
 #include <coil/widgets/dropdown.hpp>
 #include <coil/widgets/label.hpp>
+#include <coil/widgets/line_editor.hpp>
 #include <coil/widgets/panels.hpp>
 #include <coil/widgets/scroll_view.hpp>
-#include <coil/widgets/text_field.hpp>
+#include <coil/widgets/slider.hpp>
 #include <coil/widgets/tooltip_layer.hpp>
 #include <coil/widgets/tree_view.hpp>
 
@@ -62,7 +64,12 @@ struct Theme {
     [[nodiscard]] AlertDialogStyle dialogStyle() const;
     [[nodiscard]] ScrollBarStyle scrollBarStyle() const;
     [[nodiscard]] TreeViewStyle treeStyle() const;
+    /// For text and number fields.
     [[nodiscard]] TextFieldStyle textFieldStyle() const;
+    /// For checkboxes and radio groups.
+    [[nodiscard]] CheckStyle checkStyle() const;
+    [[nodiscard]] SliderStyle sliderStyle() const;
+    [[nodiscard]] ProgressBarStyle progressBarStyle() const;
 };
 
 } // namespace coil::widgets

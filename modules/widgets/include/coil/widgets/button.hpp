@@ -1,15 +1,14 @@
 #pragma once
 
 #include <coil/core/automation.hpp>
-#include <coil/core/routing.hpp>
 #include <coil/core/ui_context.hpp>
-#include <coil/core/widget.hpp>
 #include <coil/foundation/error.hpp>
 #include <coil/foundation/geometry.hpp>
 #include <coil/render/color.hpp>
 #include <coil/render/painter.hpp>
 #include <coil/render/text_shaper.hpp>
 #include <coil/widgets/label.hpp>
+#include <coil/widgets/pressable.hpp>
 
 #include <functional>
 #include <memory>
@@ -35,11 +34,10 @@ struct ButtonStyle {
 };
 
 /// A labelled push button (EPIC-011): a background per state (normal, hovered, pressed, disabled,
-/// plus a focus ring) and a centred Label child. Clicked by a primary pointer press and release
-/// inside it, or by Activate while focused; never while disabled. A click calls the onClick
-/// callback (ADR-0008 Amendment 1). Focusable while enabled. Automation: role Button, name = its
-/// text, enabled and focused state, action "press". UI thread only.
-class Button : public core::Widget {
+/// plus a focus ring) and a centred Label child. A click (see Pressable) calls the onClick callback
+/// (ADR-0008 Amendment 1). Automation: role Button, name = its text, enabled and focused state,
+/// action "press". UI thread only.
+class Button : public Pressable {
     struct ConstructionKey {
         explicit ConstructionKey() = default;
     };
@@ -59,35 +57,21 @@ public:
     /// callback; an empty function clears it.
     void setOnClick(std::function<void()> onClick);
 
-    [[nodiscard]] bool isHovered() const noexcept { return m_hovered; }
-
-    [[nodiscard]] bool isPressed() const noexcept { return m_pressed; }
-
-    [[nodiscard]] bool isFocused() const noexcept { return m_focused; }
-
     /// The label child, e.g. to change the text.
     [[nodiscard]] Label& label() const noexcept { return *m_label; }
 
-    [[nodiscard]] core::Reply onIntent(const core::RoutedIntent& event) override;
-
 protected:
-    /// Disabling ends a press and dims the text.
+    /// Calls onClick, if set.
+    void clicked() override;
+    /// Also dims the text.
     void enabledChanged() override;
     void paint(render::Painter& painter) const override;
     [[nodiscard]] core::AutomationInfo automationInfo() const override;
 
 private:
-    /// Calls onClick, if set.
-    void click() const;
-    /// Sets `flag` to `value`, invalidating if it changed.
-    void update(bool& flag, bool value);
-
     ButtonStyle m_style;
     Label* m_label = nullptr; ///< Owned as a child.
     std::function<void()> m_onClick;
-    bool m_hovered = false;
-    bool m_pressed = false;
-    bool m_focused = false;
 };
 
 } // namespace coil::widgets

@@ -2,12 +2,14 @@
 #include <coil/render/color.hpp>
 #include <coil/widgets/alert_dialog.hpp>
 #include <coil/widgets/button.hpp>
+#include <coil/widgets/checkbox.hpp>
 #include <coil/widgets/context_menu.hpp>
 #include <coil/widgets/dropdown.hpp>
 #include <coil/widgets/label.hpp>
+#include <coil/widgets/line_editor.hpp>
 #include <coil/widgets/panels.hpp>
 #include <coil/widgets/scroll_view.hpp>
-#include <coil/widgets/text_field.hpp>
+#include <coil/widgets/slider.hpp>
 #include <coil/widgets/theme.hpp>
 #include <coil/widgets/tooltip_layer.hpp>
 #include <coil/widgets/tree_view.hpp>
@@ -33,7 +35,7 @@ ButtonStyle Theme::buttonStyle() const {
     style.normal = control;
     style.hovered = hovered;
     style.pressed = pressed;
-    style.disabled = panel;
+    style.disabled = field;
     style.focusRing = focusRing;
     style.focusRingWidth = 1.0F;
     style.cornerRadius = cornerRadius;
@@ -68,6 +70,37 @@ TextFieldStyle Theme::textFieldStyle() const {
     style.invalidBorder = error;
     style.selection = selection;
     style.cornerRadius = cornerRadius;
+    return style;
+}
+
+CheckStyle Theme::checkStyle() const {
+    CheckStyle style;
+    style.text = textStyle();
+    style.disabledText = disabledText;
+    style.background = field;
+    style.border = border;
+    style.hoveredBorder = dimText;
+    style.focusRing = focusRing;
+    style.checked = accent;
+    style.mark = onAccent;
+    style.rowHeight = rowHeight;
+    return style;
+}
+
+SliderStyle Theme::sliderStyle() const {
+    SliderStyle style;
+    style.track = control;
+    style.fill = accent;
+    style.thumb = text;
+    style.disabled = border;
+    style.focusRing = focusRing;
+    return style;
+}
+
+ProgressBarStyle Theme::progressBarStyle() const {
+    ProgressBarStyle style;
+    style.track = control;
+    style.fill = accent;
     return style;
 }
 

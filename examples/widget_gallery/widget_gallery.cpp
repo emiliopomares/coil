@@ -1,0 +1,421 @@
+#include "widget_gallery.hpp"
+
+#include <coil/core/ui_context.hpp>
+#include <coil/core/ui_window.hpp>
+#include <coil/core/widget.hpp>
+#include <coil/foundation/assert.hpp>
+#include <coil/foundation/error.hpp>
+#include <coil/foundation/geometry.hpp>
+#include <coil/layout/linear_layout.hpp>
+#include <coil/layout/modifier.hpp>
+#include <coil/platform/app_runner.hpp>
+#include <coil/platform/frame_scheduler.hpp>
+#include <coil/platform/input_source.hpp>
+#include <coil/platform/window_system.hpp>
+#include <coil/render/color.hpp>
+#include <coil/widgets/button.hpp>
+#include <coil/widgets/checkbox.hpp>
+#include <coil/widgets/label.hpp>
+#include <coil/widgets/number_field.hpp>
+#include <coil/widgets/number_range.hpp>
+#include <coil/widgets/panels.hpp>
+#include <coil/widgets/scroll_view.hpp>
+#include <coil/widgets/slider.hpp>
+#include <coil/widgets/text_field.hpp>
+#include <coil/widgets/theme.hpp>
+#include <coil/widgets/tooltip_layer.hpp>
+
+#include <array>
+#include <cstddef>
+#include <cstdio>
+#include <expected>
+#include <format>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace widget_gallery {
+
+namespace {
+
+using coil::foundation::Expected;
+
+void writeToStderr(std::string_view text) noexcept {
+    // A failed write to stderr cannot be reported anywhere, so its result is deliberately unused.
+    static_cast<void>(std::fwrite(text.data(), 1, text.size(), stderr));
+}
+
+/// Prints "widget_gallery: <Code>[: <message>]" to stderr. Cannot throw.
+void reportError(const coil::Error& error) noexcept {
+    writeToStderr("widget_gallery: ");
+    writeToStderr(coil::foundation::toString(error.code()));
+    if (!error.message().empty()) {
+        writeToStderr(": ");
+        writeToStderr(error.message());
+    }
+    writeToStderr("\n");
+}
+
+/// The loop body: quits on a close request, hands window events and input to the window, renders
+/// when a frame is due and waits as long as the scheduler allows.
+class Loop final : public coil::platform::AppDelegate {
+public:
+    Loop(coil::platform::InputSource& input, coil::platform::FrameScheduler& scheduler,
+         coil::core::UiWindow& ui, coil::widgets::TooltipLayer& tooltips)
+        : m_input{&input}
+        , m_scheduler{&scheduler}
+        , m_ui{&ui}
+        , m_tooltips{&tooltips} {}
+
+    [[nodiscard]] Expected<coil::platform::IterationResult>
+    iterate(std::span<const coil::platform::WindowEvent> events) override {
+        for (const coil::platform::WindowEvent& event : events) {
+            if (const auto* close = std::get_if<coil::platform::CloseRequested>(&event);
+                close != nullptr && close->window == m_ui->window()) {
+                return coil::platform::IterationResult{.wait = std::nullopt, .quit = true};
+            }
+            m_ui->handleWindowEvent(event);
+        }
+        for (const coil::platform::RawInputEvent& raw : m_input->pollInput()) {
+            m_ui->handleInput(raw);
+        }
+        m_tooltips->follow(m_ui->router());
+        if (m_scheduler->frameDue()) {
+            if (Expected<void> rendered = m_ui->renderFrame(); !rendered) {
+                return std::unexpected{rendered.error()};
+            }
+        }
+        return coil::platform::IterationResult{.wait = m_scheduler->waitBudget(), .quit = false};
+    }
+
+private:
+    coil::platform::InputSource* m_input;
+    coil::platform::FrameScheduler* m_scheduler;
+    coil::core::UiWindow* m_ui;
+    coil::widgets::TooltipLayer* m_tooltips;
+};
+
+/// Makes widgets and puts them into their parents. Keeps the first error, so that the gallery
+/// reads as a list of widgets and is checked once.
+class Builder {
+public:
+    Builder(coil::core::UiContext& context, const AppServices& services)
+        : m_context{&context}
+        , m_services{&services}
+        , m_theme{.font = services.font, .fontSize = kUiFontSize} {}
+
+    [[nodiscard]] const coil::widgets::Theme& theme() const { return m_theme; }
+
+    [[nodiscard]] const std::optional<coil::Error>& failure() const { return m_failure; }
+
+    /// Adds what `made` holds to `parent`, then hands it to `setUp`.
+    template <typename W, typename SetUp>
+    void add(coil::core::Widget& parent, Expected<std::unique_ptr<W>> made, SetUp setUp) {
+        if (made) {
+            setUp(parent.addChild(std::move(*made)));
+        } else if (!m_failure) {
+            m_failure = made.error();
+        }
+    }
+
+    template <typename W>
+    void add(coil::core::Widget& parent, Expected<std::unique_ptr<W>> made) {
+        add(parent, std::move(made), [](W&) {});
+    }
+
+    void check(const Expected<void>& done) {
+        if (!done && !m_failure) {
+            m_failure = done.error();
+        }
+    }
+
+    /// Starts a row of the gallery with its name, and returns the panel its widgets go into.
+    coil::widgets::LinearPanel& row(coil::widgets::GridPanel& grid, std::string name) {
+        add(grid, label(std::move(name), m_theme.dimTextStyle()));
+        return grid.addChild(coil::widgets::makeRow(
+            *m_context,
+            {.spacing = m_theme.spacing, .crossAxis = coil::layout::CrossAxisAlignment::Center}));
+    }
+
+    /// Lets `widget` take what its row has left.
+    void fill(coil::core::Widget& widget) {
+        check(widget.setModifiers(coil::layout::ModifierChain{}.then(coil::layout::weight(1.0F))));
+    }
+
+    [[nodiscard]] Expected<std::unique_ptr<coil::widgets::Label>>
+    label(std::string text, coil::widgets::TextStyle style) const {
+        return coil::widgets::Label::create(*m_context, *m_services->shaper, style,
+                                            std::move(text));
+    }
+
+    [[nodiscard]] Expected<std::unique_ptr<coil::widgets::Button>>
+    button(std::string text, const coil::widgets::ButtonStyle& style) const {
+        return coil::widgets::Button::create(*m_context, *m_services->shaper, style,
+                                             std::move(text));
+    }
+
+    [[nodiscard]] Expected<std::unique_ptr<coil::widgets::Checkbox>>
+    checkbox(std::string text) const {
+        return coil::widgets::Checkbox::create(*m_context, *m_services->shaper,
+                                               m_theme.checkStyle(), std::move(text));
+    }
+
+    [[nodiscard]] Expected<std::unique_ptr<coil::widgets::TextField>>
+    textField(std::string_view text) const {
+        return coil::widgets::TextField::create(
+            *m_context, *m_services->shaper, m_services->clipboard, m_theme.textFieldStyle(), text);
+    }
+
+    [[nodiscard]] Expected<std::unique_ptr<coil::widgets::NumberField>>
+    numberField(const coil::widgets::NumberFieldOptions& options) const {
+        return coil::widgets::NumberField::create(*m_context, *m_services->shaper,
+                                                  m_services->clipboard, m_theme.textFieldStyle(),
+                                                  options);
+    }
+
+    [[nodiscard]] Expected<std::unique_ptr<coil::widgets::VectorField>>
+    vectorField(std::span<const coil::widgets::NumberFieldOptions> parts) const {
+        return coil::widgets::VectorField::create(*m_context, *m_services->shaper,
+                                                  m_services->clipboard, m_theme.textFieldStyle(),
+                                                  parts);
+    }
+
+    [[nodiscard]] Expected<std::unique_ptr<coil::widgets::RadioGroup>>
+    radioGroup(std::span<const std::string> options) const {
+        return coil::widgets::RadioGroup::create(*m_context, *m_services->shaper,
+                                                 m_theme.checkStyle(), options);
+    }
+
+    [[nodiscard]] coil::core::UiContext& context() const { return *m_context; }
+
+private:
+    coil::core::UiContext* m_context;
+    const AppServices* m_services;
+    coil::widgets::Theme m_theme;
+    std::optional<coil::Error> m_failure;
+};
+
+/// Takes a line about what the user did.
+using Report = std::function<void(const std::string&)>;
+
+void addButtons(Builder& build, coil::widgets::GridPanel& grid, const Report& report) {
+    using coil::widgets::Button;
+    auto& row = build.row(grid, "Button");
+    build.add(row, build.button("Plain", build.theme().buttonStyle()), [&report](Button& button) {
+        button.setTooltip("A button for anything");
+        button.setOnClick([report] { report("Plain was clicked"); });
+    });
+    build.add(row, build.button("Primary", build.theme().primaryButtonStyle()),
+              [&report](Button& button) {
+                  button.setOnClick([report] { report("Primary was clicked"); });
+              });
+    build.add(row, build.button("Disabled", build.theme().buttonStyle()),
+              [](Button& button) { button.setEnabled(false); });
+}
+
+void addChoices(Builder& build, coil::widgets::GridPanel& grid, const Report& report) {
+    using coil::widgets::Checkbox;
+    using coil::widgets::CheckState;
+    auto& checks = build.row(grid, "Checkbox");
+    build.add(checks, build.checkbox("Snap"), [&report](Checkbox& box) {
+        box.setOnChange([report](bool checked) { report(checked ? "Snap is on" : "Snap is off"); });
+    });
+    build.add(checks, build.checkbox("Several values"),
+              [](Checkbox& box) { box.setState(CheckState::Mixed); });
+    build.add(checks, build.checkbox("Disabled"), [](Checkbox& box) {
+        box.setChecked(true);
+        box.setEnabled(false);
+    });
+    static constexpr std::array kBlends{"Add", "Multiply", "Mix"};
+    const std::vector<std::string> blends{kBlends.begin(), kBlends.end()};
+    build.add(build.row(grid, "Radio group"), build.radioGroup(blends),
+              [&report](coil::widgets::RadioGroup& group) {
+                  group.setOnChange([report](std::size_t index) {
+                      report(std::format("Blend is {}", kBlends.at(index)));
+                  });
+              });
+}
+
+void addText(Builder& build, coil::widgets::GridPanel& grid, const Report& report) {
+    using coil::widgets::TextField;
+    build.add(build.row(grid, "Text field"), build.textField(""),
+              [&build, &report](TextField& field) {
+                  build.check(field.setPlaceholder("Name of the material"));
+                  build.fill(field);
+                  field.setOnCommit([report](const std::string& text) {
+                      report(std::format("Name is \"{}\"", text));
+                  });
+              });
+    build.add(build.row(grid, "With a rule"), build.textField("no_spaces"),
+              [&build](TextField& field) {
+                  build.fill(field);
+                  field.setTooltip("Spaces are not accepted");
+                  field.setOnChange([&field](const std::string& text) {
+                      field.setValid(!text.empty() && !text.contains(' '));
+                  });
+              });
+}
+
+void addNumbers(Builder& build, coil::widgets::GridPanel& grid, const Report& report) {
+    using coil::render::Color;
+    using coil::widgets::NumberField;
+    using coil::widgets::NumberFieldOptions;
+    using coil::widgets::ProgressBar;
+    using coil::widgets::Slider;
+    constexpr coil::widgets::NumberRange kPercent{.min = 0.0, .max = 100.0};
+    constexpr double kStart = 40.0;
+    auto& linked = build.row(grid, "Slider");
+    Slider& slider = linked.addChild(
+        std::make_unique<Slider>(build.context(), kPercent, kStart, build.theme().sliderStyle()));
+    build.fill(slider);
+    ProgressBar& progress = build.row(grid, "Progress bar")
+                                .addChild(std::make_unique<ProgressBar>(
+                                    build.context(), build.theme().progressBarStyle()));
+    build.fill(progress);
+    progress.setFraction(static_cast<float>(kStart / kPercent.max));
+    build.add(linked,
+              build.numberField({.range = kPercent,
+                                 .value = kStart,
+                                 .decimals = 1,
+                                 .dragStep = 0.5,
+                                 .label = "%",
+                                 .labelColor = {}}),
+              [&](NumberField& number) {
+                  const auto show = [&progress](double value) {
+                      progress.setFraction(static_cast<float>(value / kPercent.max));
+                  };
+                  slider.setOnChange([&number, show](double value) {
+                      number.setValue(value);
+                      show(value);
+                  });
+                  number.setOnChange([&slider, show](double value) {
+                      slider.setValue(value);
+                      show(value);
+                  });
+                  const auto done = [report](double value) {
+                      report(std::format("Amount is {:.1f} %", value));
+                  };
+                  slider.setOnCommit(done);
+                  number.setOnCommit(done);
+              });
+    const std::array parts{
+        NumberFieldOptions{.value = 1.0, .label = "X", .labelColor = Color::fromHex(0xC62828FFU)},
+        NumberFieldOptions{.value = -2.5, .label = "Y", .labelColor = Color::fromHex(0x2E7D32FFU)},
+        NumberFieldOptions{.value = 0.0, .label = "Z", .labelColor = Color::fromHex(0x1565C0FFU)}};
+    build.add(build.row(grid, "Vector field"), build.vectorField(parts),
+              [&build, &report](coil::widgets::VectorField& vector) {
+                  build.fill(vector);
+                  vector.setOnCommit([report](const std::vector<double>& values) {
+                      report(std::format("Location is {:.2f}, {:.2f}, {:.2f}", values.at(0),
+                                         values.at(1), values.at(2)));
+                  });
+              });
+}
+
+/// The widget tree, and its tooltips.
+struct Tree {
+    std::unique_ptr<coil::widgets::Panel> root;
+    coil::widgets::TooltipLayer* tooltips = nullptr; ///< Owned by `root`.
+};
+
+/// The rows in a scroll view, over a line for reports.
+Expected<Tree> buildTree(coil::core::UiContext& context, const AppServices& services) {
+    Builder build{context, services};
+    const coil::widgets::Theme& theme = build.theme();
+    Tree tree{.root = std::make_unique<coil::widgets::Panel>(
+                  context, coil::widgets::PanelStyle{.background = theme.panel, .border = {}})};
+    auto& rows = tree.root->addChild(coil::widgets::makeColumn(
+        context, {.crossAxis = coil::layout::CrossAxisAlignment::Stretch}));
+    auto& scroll = rows.addChild(std::make_unique<coil::widgets::ScrollView>(
+        context, coil::widgets::ScrollViewStyle{.bar = theme.scrollBarStyle()}));
+    build.fill(scroll);
+    auto& bar = rows.addChild(std::make_unique<coil::widgets::Panel>(
+        context, coil::widgets::PanelStyle{.background = theme.canvas, .border = {}}));
+    coil::widgets::Label* line = nullptr;
+    build.add(bar, build.label("Nothing has changed yet", theme.dimTextStyle()),
+              [&build, &line](coil::widgets::Label& label) {
+                  line = &label;
+                  build.check(
+                      label.setModifiers(coil::layout::ModifierChain{}.then(coil::layout::padding(
+                          {.left = 16.0F, .top = 6.0F, .right = 16.0F, .bottom = 6.0F}))));
+              });
+    const Report report = [line](const std::string& text) {
+        // Every text is made here, from words and numbers that the font can show.
+        const bool shown = line != nullptr && line->setText(text).has_value();
+        COIL_EXPECTS(shown);
+    };
+
+    auto grid = coil::widgets::GridPanel::create(
+        context,
+        {.columns = {coil::widgets::GridColumn::content(), coil::widgets::GridColumn::share(1.0F)},
+         .columnSpacing = 24.0F,
+         .rowSpacing = 16.0F});
+    if (!grid) {
+        return std::unexpected{grid.error()};
+    }
+    build.check((*grid)->setModifiers(coil::layout::ModifierChain{}.then(coil::layout::padding(
+        coil::foundation::Insets{.left = 20.0F, .top = 20.0F, .right = 20.0F, .bottom = 20.0F}))));
+    addButtons(build, **grid, report);
+    addChoices(build, **grid, report);
+    addText(build, **grid, report);
+    addNumbers(build, **grid, report);
+    scroll.setContent(std::move(*grid));
+    tree.tooltips = &tree.root->addChild(std::make_unique<coil::widgets::TooltipLayer>(
+        context, *services.shaper, *services.clock, theme.tooltipStyle()));
+    if (build.failure()) {
+        return std::unexpected{*build.failure()};
+    }
+    return tree;
+}
+
+/// Runs the gallery in `window` until the user closes it. Returns the error that ended it, if any.
+Expected<void> runInWindow(const AppServices& services, WindowRendering& rendering,
+                           coil::platform::WindowId window) {
+    coil::core::UiContext context;
+    coil::platform::FrameScheduler scheduler{*services.clock, kFrameInterval};
+    context.setFrameScheduler(&scheduler);
+    Expected<Tree> tree = buildTree(context, services);
+    if (!tree) {
+        return std::unexpected{tree.error()};
+    }
+    Expected<std::unique_ptr<coil::core::UiWindow>> ui =
+        coil::core::UiWindow::create(context, *services.windows, rendering.renderer(), window,
+                                     std::move(tree->root), rendering.presentation());
+    if (!ui) {
+        return std::unexpected{ui.error()};
+    }
+    Loop loop{*services.input, scheduler, **ui, *tree->tooltips};
+    coil::platform::OwnLoopRunner runner{*services.windows};
+    return runner.run(loop);
+}
+
+} // namespace
+
+int runWidgetGallery(const AppServices& services, const RenderingFactory& rendering) {
+    const Expected<coil::platform::WindowId> window = services.windows->createWindow(
+        {.title = std::string{kTitle}, .size = kSize, .resizable = true});
+    if (!window) {
+        reportError(window.error());
+        return 1;
+    }
+    Expected<std::unique_ptr<WindowRendering>> made = rendering(*window);
+    Expected<void> ran = made ? Expected<void>{} : std::unexpected{made.error()};
+    if (made) {
+        ran = runInWindow(services, **made, *window);
+        made->reset(); // The renderer (and a GL context) go before the window.
+    }
+    const Expected<void> destroyed = services.windows->destroyWindow(*window);
+    if (!ran || !destroyed) {
+        reportError(ran ? destroyed.error() : ran.error());
+        return 1;
+    }
+    return 0;
+}
+
+} // namespace widget_gallery
