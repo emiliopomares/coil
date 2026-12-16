@@ -9,13 +9,18 @@
 
 #include <coil/core/ui_context.hpp>
 #include <coil/core/ui_window.hpp>
+#include <coil/core/widget.hpp>
+#include <coil/foundation/assert.hpp>
 #include <coil/foundation/error.hpp>
+#include <coil/layout/linear_layout.hpp>
+#include <coil/layout/modifier.hpp>
 #include <coil/platform/app_runner.hpp>
 #include <coil/platform/frame_scheduler.hpp>
 #include <coil/platform/input_source.hpp>
 #include <coil/platform/window_system.hpp>
 #include <coil/render/render_backend.hpp>
 #include <coil/widgets/context_menu.hpp>
+#include <coil/widgets/panels.hpp>
 
 #include <cstdio>
 #include <expected>
@@ -87,18 +92,32 @@ private:
 
 /// The widget tree, and the views in it.
 struct Tree {
-    std::unique_ptr<Stack> root;
+    std::unique_ptr<coil::widgets::Panel> root;
     EditorViews views;
 };
+
+/// Gives `widget` its place in a column: `height`, or a share of what is left if that is 0.
+void place(coil::core::Widget& widget, float height) {
+    coil::layout::ModifierChain chain;
+    chain =
+        std::move(chain).then(height > 0.0F ? coil::layout::size({.width = 0.0F, .height = height})
+                                            : coil::layout::weight(1.0F));
+    // The sizes are constants that the factories accept.
+    const bool placed = widget.setModifiers(std::move(chain)).has_value();
+    COIL_EXPECTS(placed);
+}
 
 /// The canvas over the status bar, under the context menu.
 Tree buildTree(coil::core::UiContext& context, Document& document, const AppServices& services,
                const TextCache& text) {
-    Tree tree{.root = std::make_unique<Stack>(context), .views = {}};
-    auto rows = std::make_unique<Rows>(context);
-    tree.views.canvas = &rows->add(
-        std::make_unique<MaterialCanvas>(context, document, *services.shaper, services.font), 0.0F);
-    tree.views.status = &rows->add(std::make_unique<StatusBar>(context, text), StatusBar::kHeight);
+    Tree tree{.root = std::make_unique<coil::widgets::Panel>(context), .views = {}};
+    auto rows = coil::widgets::makeColumn(context,
+                                          {.crossAxis = coil::layout::CrossAxisAlignment::Stretch});
+    tree.views.canvas = &rows->addChild(
+        std::make_unique<MaterialCanvas>(context, document, *services.shaper, services.font));
+    place(*tree.views.canvas, 0.0F);
+    tree.views.status = &rows->addChild(std::make_unique<StatusBar>(context, text));
+    place(*tree.views.status, StatusBar::kHeight);
     tree.root->addChild(std::move(rows));
     tree.views.menu = &tree.root->addChild(coil::widgets::ContextMenu::create(
         context, *services.shaper,

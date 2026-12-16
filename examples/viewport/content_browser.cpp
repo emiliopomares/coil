@@ -11,6 +11,7 @@
 #include <coil/foundation/error.hpp>
 #include <coil/foundation/geometry.hpp>
 #include <coil/layout/box_constraints.hpp>
+#include <coil/layout/modifier.hpp>
 #include <coil/platform/input_source.hpp>
 #include <coil/render/color.hpp>
 #include <coil/render/draw_list.hpp>
@@ -19,6 +20,8 @@
 #include <coil/render/text.hpp>
 #include <coil/render/text_shaper.hpp>
 #include <coil/widgets/label.hpp>
+#include <coil/widgets/panels.hpp>
+#include <coil/widgets/scroll_view.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -308,62 +311,6 @@ protected:
     }
 };
 
-/// Cards in rows as wide as the grid allows, scrolled by the wheel.
-class CardGrid final : public coil::core::Widget {
-public:
-    explicit CardGrid(coil::core::UiContext& context)
-        : Widget(context) {}
-
-    [[nodiscard]] coil::core::Reply onIntent(const coil::core::RoutedIntent& event) override {
-        if (const auto* scroll = std::get_if<coil::core::Scroll>(&event.intent())) {
-            const float scrolled =
-                std::clamp(m_scroll - (scroll->deltaY * kScrollStep), 0.0F, m_maxScroll);
-            if (scrolled != m_scroll) {
-                m_scroll = scrolled;
-                invalidate();
-            }
-            return coil::core::Reply::handled();
-        }
-        return coil::core::Reply::unhandled();
-    }
-
-    /// Back to the top, e.g. for a new folder.
-    void resetScroll() { m_scroll = 0.0F; }
-
-protected:
-    [[nodiscard]] Size measureContent(const coil::layout::BoxConstraints& constraints) override {
-        return constraints.constrain(constraints.loosen().constrain(Size{}));
-    }
-
-    void arrangeContent(Rect contentBounds) override {
-        const float usable = contentBounds.size.width - kCardGap;
-        const auto columns =
-            static_cast<std::size_t>(std::max(1.0F, std::floor(usable / (kCardWidth + kCardGap))));
-        const std::size_t rows = (childCount() + columns - 1) / columns;
-        const float height = kCardGap + (static_cast<float>(rows) * (kCardHeight + kCardGap));
-        m_maxScroll = std::max(0.0F, height - contentBounds.size.height);
-        m_scroll = std::min(m_scroll, m_maxScroll);
-        for (std::size_t i = 0; i < childCount(); ++i) {
-            const std::size_t rowIndex = i / columns;
-            const auto column = static_cast<float>(i % columns);
-            const auto row = static_cast<float>(rowIndex);
-            place(childAt(i),
-                  makeRect(contentBounds.left() + kCardGap + (column * (kCardWidth + kCardGap)),
-                           contentBounds.top() + kCardGap + (row * (kCardHeight + kCardGap)) -
-                               m_scroll,
-                           kCardWidth, kCardHeight));
-        }
-    }
-
-    void paint(coil::render::Painter& painter) const override {
-        painter.fillRect(bounds(), kGridFill);
-    }
-
-private:
-    float m_scroll = 0.0F;
-    float m_maxScroll = 0.0F;
-};
-
 Expected<std::unique_ptr<DragGhost>>
 DragGhost::create(coil::core::UiContext& context, const coil::render::TextShaper& shaper,
                   coil::render::FontId font, const ContentIcons& icons,
@@ -483,9 +430,19 @@ ContentBrowser::ContentBrowser(coil::core::UiContext& context,
     , m_reportError{std::move(reportError)}
     , m_onDrop{std::move(onDrop)} {
     auto pane = std::make_unique<FolderPane>(context);
-    auto grid = std::make_unique<CardGrid>(context);
+    // Cards in rows as wide as the view allows, on the grid colour, scrolled by the wheel or a bar.
+    auto grid = std::make_unique<coil::widgets::Panel>(
+        context, coil::widgets::PanelStyle{.background = kGridFill, .border = {}});
+    m_cardScroll = &grid->addChild(std::make_unique<coil::widgets::ScrollView>(
+        context, coil::widgets::ScrollViewStyle{.bar = {}, .step = kScrollStep}));
+    m_cardGrid = &m_cardScroll->setContent(
+        std::make_unique<coil::widgets::WrapPanel>(context, kCardGap, kCardGap));
+    const bool inset =
+        m_cardGrid
+            ->setModifiers(coil::layout::ModifierChain{}.then(coil::layout::padding(kCardGap)))
+            .has_value();
+    COIL_EXPECTS(inset); // A constant the factory accepts.
     m_folderPane = pane.get();
-    m_cardGrid = grid.get();
     m_folderPaneOwned = std::move(pane);
     m_cardGridOwned = std::move(grid);
 }
@@ -515,7 +472,7 @@ void ContentBrowser::up() {
 void ContentBrowser::showOrReport(Expected<void> moved) {
     const std::string problem =
         moved ? std::string{} : std::format("cannot open: {}", moved.error().message());
-    m_cardGrid->resetScroll();
+    m_cardScroll->scrollTo({});
     if (Expected<void> shown = show(moved ? nullptr : &problem); !shown && m_reportError) {
         m_reportError(shown.error());
     }
@@ -591,6 +548,11 @@ Expected<void> ContentBrowser::show(const std::string* problem) {
                       coil::widgets::TextAlignment::Center);
         if (!name) {
             return std::unexpected{name.error()};
+        }
+        if (Expected<void> sized = card->setModifiers(coil::layout::ModifierChain{}.then(
+                coil::layout::size({.width = kCardWidth, .height = kCardHeight})));
+            !sized) {
+            return sized;
         }
         card->addChild(std::move(*kind));
         card->addChild(std::move(*name));

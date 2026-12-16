@@ -81,7 +81,10 @@
 | D | Let `tools/check.sh` run clang-tidy on several files at once, and cover `.mm` files | Allow | Nothing; lint takes most of the gate time |
 
 ## Progress
+A step is listed here once its commit is on `main`, so the list and the gates agree.
+
 | Step | State |
 |------|-------|
-| 0.1 | Built; gates running |
-| 0.2 | Built; gates next |
+| 0.1, 0.2 | Done |
+| 1.1 | Done |
+| 1.2, 1.3 | Done; used by `material_editor` and the content browser in `viewport` |

@@ -15,6 +15,8 @@
 #include <coil/render/text.hpp>
 #include <coil/render/text_shaper.hpp>
 #include <coil/widgets/label.hpp>
+#include <coil/widgets/panels.hpp>
+#include <coil/widgets/scroll_view.hpp>
 
 #include <cstddef>
 #include <filesystem>
@@ -33,7 +35,6 @@ using Defer = std::function<void(std::function<void()>)>;
 using ReportError = std::function<void(const coil::Error&)>;
 
 class FolderPane;
-class CardGrid;
 
 /// A context-menu request on a content card.
 struct CardMenuRequest {
@@ -166,8 +167,9 @@ private:
     std::function<void(const CardMenuRequest&)> m_onCardMenu;
     std::unique_ptr<coil::core::Widget> m_folderPaneOwned;
     std::unique_ptr<coil::core::Widget> m_cardGridOwned;
-    FolderPane* m_folderPane = nullptr; ///< Owned by the tree once taken.
-    CardGrid* m_cardGrid = nullptr;     ///< Owned by the tree once taken.
+    FolderPane* m_folderPane = nullptr;                ///< Owned by the tree once taken.
+    coil::widgets::WrapPanel* m_cardGrid = nullptr;    ///< Owned by the tree once taken.
+    coil::widgets::ScrollView* m_cardScroll = nullptr; ///< Around m_cardGrid.
 };
 
 } // namespace viewport_demo

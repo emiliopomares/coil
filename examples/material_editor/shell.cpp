@@ -6,13 +6,9 @@
 #include <coil/core/ui_context.hpp>
 #include <coil/core/widget.hpp>
 #include <coil/foundation/geometry.hpp>
-#include <coil/layout/box_constraints.hpp>
 #include <coil/render/painter.hpp>
 #include <coil/render/text_measure.hpp>
 
-#include <algorithm>
-#include <cstddef>
-#include <numeric>
 #include <string>
 #include <utility>
 
@@ -20,29 +16,6 @@ namespace material_editor {
 
 using coil::foundation::Point;
 using coil::foundation::Rect;
-using coil::foundation::Size;
-
-Size Rows::measureContent(const coil::layout::BoxConstraints& constraints) {
-    return constraints.constrain(
-        Size{.width = constraints.hasBoundedWidth() ? constraints.maxWidth() : 800.0F,
-             .height = constraints.hasBoundedHeight() ? constraints.maxHeight() : 600.0F});
-}
-
-void Rows::arrangeContent(Rect content) {
-    const float fixed = std::accumulate(m_heights.begin(), m_heights.end(), 0.0F);
-    const float rest = std::max(content.size.height - fixed, 0.0F);
-    float top = content.top();
-    for (std::size_t index = 0; index < childCount(); ++index) {
-        const float height = m_heights.at(index) > 0.0F ? m_heights.at(index) : rest;
-        const Rect slot{.origin = {.x = content.left(), .y = top},
-                        .size = {.width = content.size.width, .height = height}};
-        coil::core::Widget& child = childAt(index);
-        static_cast<void>(child.measure(coil::layout::BoxConstraints::tight(slot.size).value_or(
-            coil::layout::BoxConstraints{})));
-        child.arrange(slot);
-        top += height;
-    }
-}
 
 StatusBar::StatusBar(coil::core::UiContext& context, const TextCache& text)
     : Widget(context)
