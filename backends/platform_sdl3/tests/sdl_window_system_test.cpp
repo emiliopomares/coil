@@ -21,6 +21,7 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <cstdlib>
 #include <expected>
@@ -598,5 +599,52 @@ TEST(SdlInputSource, SK2_TextInputIsStarted) {
 }
 
 } // namespace
+
+TEST(SdlWindowSystem, QuittingTheApplicationAsksEveryWindowToClose) {
+    const auto system = createSdlWindowSystem(headless());
+    ASSERT_TRUE(system.has_value());
+    const auto first =
+        (*system)->createWindow({.title = "A", .size = {.width = 100, .height = 80}});
+    const auto second =
+        (*system)->createWindow({.title = "A", .size = {.width = 100, .height = 80}});
+    ASSERT_TRUE(first.has_value() && second.has_value());
+    static_cast<void>((*system)->pollEvents());
+    SDL_Event quit{};
+    quit.type = SDL_EVENT_QUIT;
+    ASSERT_TRUE(SDL_PushEvent(&quit));
+    EXPECT_EQ((*system)->pollEvents(), (std::vector<coil::platform::WindowEvent>{
+                                           coil::platform::CloseRequested{.window = *first},
+                                           coil::platform::CloseRequested{.window = *second}}));
+}
+
+TEST(SdlWindowSystem, AnAnsweredFileDialogEndsTheWait) {
+    const auto system = createSdlWindowSystem(headless());
+    ASSERT_TRUE(system.has_value());
+    const auto window =
+        (*system)->createWindow({.title = "A", .size = {.width = 100, .height = 80}});
+    const auto dialogs = coil::platform_sdl3::fileDialogsOf(**system);
+    ASSERT_TRUE(window.has_value() && dialogs.has_value());
+    static_cast<void>((*system)->pollEvents());
+    // SDL refuses this type, so it answers at once, without a desktop.
+    EXPECT_TRUE(dialogs->get()
+                    .show(*window, {.types = {{.name = "Bad", .extensions = {"a/b"}}}})
+                    .has_value());
+    static_cast<void>((*system)->pollEvents()); // Takes the wake-up out of SDL's queue.
+    // Would outlast the test's time limit if the answer did not end it.
+    EXPECT_TRUE((*system)->waitEvents(std::chrono::hours{1}).empty());
+    const auto results = dialogs->get().pollResults();
+    ASSERT_EQ(results.size(), 1U);
+    EXPECT_FALSE(results.front().paths.has_value());
+}
+
+TEST(SdlWindowSystem, DesktopPartsComeOnlyFromAnSdlWindowSystem) {
+    coil::platform::testing::FakeWindowSystem fake;
+    EXPECT_EQ(coil::platform_sdl3::menuBarOf(fake).error().code(), ErrorCode::InvalidArgument);
+    EXPECT_EQ(coil::platform_sdl3::fileDialogsOf(fake).error().code(), ErrorCode::InvalidArgument);
+    const auto system = createSdlWindowSystem(headless());
+    ASSERT_TRUE(system.has_value());
+    EXPECT_EQ(coil::platform_sdl3::menuBarOf(**system).error().code(), ErrorCode::Unavailable)
+        << "the dummy driver has no desktop";
+}
 
 } // namespace coil::platform

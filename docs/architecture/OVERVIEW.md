@@ -64,7 +64,7 @@ strict TDD practical for a UI library.
 |--------|----------------|---------------|
 | `foundation` | `Error`, `std::expected` helpers, geometry in DIPs (`Size`, `Point`, `Rect`, `Insets`), `Handle<T>`, `Value`, logging port, assertions | — |
 | `layout` | `BoxConstraints`, layout elements (measure/arrange), modifier chains, `Row`/`Column`/`Grid` (ADR-0019) | foundation |
-| `platform` | Ports: `WindowSystem`, `Window`, `InputSource`, `Clipboard`, `Clock`, `CursorService` | foundation |
+| `platform` | Ports: `WindowSystem`, `Window`, `InputSource`, `Clipboard`, `Clock`, `CursorService`, `MenuBar`, `FileDialogs` (ADR-0021) | foundation |
 | `render` | `Color`, `DrawList`, `Painter` primitives, `RenderBackend` port, `GpuSurface` port, font/image resource ids | foundation |
 | `tasks` | `TaskScheduler` port, `UiDispatcher`, `AsyncResult<T>`/`AsyncPromise<T>`, `Task<T>` coroutine type | foundation |
 | `core` | Widget base, tree, `WidgetHandle`, widget layout (through `layout`), input mapping → intents, focus, hit testing, `CommandRouter`, `PropertyStore`, styling, type registry | foundation, layout, platform, render, tasks |

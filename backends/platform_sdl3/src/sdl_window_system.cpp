@@ -1,8 +1,12 @@
+#include "sdl_file_dialogs.hpp"
+
 #include <coil/foundation/error.hpp>
 #include <coil/foundation/geometry.hpp>
 #include <coil/foundation/image.hpp>
 #include <coil/platform/clock.hpp>
+#include <coil/platform/file_dialogs.hpp>
 #include <coil/platform/input_source.hpp>
+#include <coil/platform/menu_bar.hpp>
 #include <coil/platform/window_system.hpp>
 #include <coil/platform_sdl3/sdl_gl_context.hpp>
 #include <coil/platform_sdl3/sdl_window_system.hpp>
@@ -15,6 +19,7 @@
 #include <SDL3/SDL_keycode.h>
 #include <SDL3/SDL_mouse.h>
 #include <SDL3/SDL_pixels.h>
+#include <SDL3/SDL_platform_defines.h>
 #include <SDL3/SDL_properties.h>
 #include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_surface.h>
@@ -36,6 +41,10 @@
 #include <utility>
 #include <variant>
 #include <vector>
+
+#ifdef SDL_PLATFORM_MACOS
+#include "cocoa_menu_bar.hpp"
+#endif
 
 namespace coil::platform_sdl3 {
 
@@ -336,6 +345,25 @@ Sint32 toSdlTimeout(platform::Clock::Duration timeout) {
         std::min<std::int64_t>(milliseconds, std::numeric_limits<Sint32>::max()));
 }
 
+/// Ends a wait for events. May be called on any thread.
+void wakeWait() {
+    SDL_Event event{};
+    event.type = SDL_EVENT_USER;
+    // Fails only if SDL is shutting down or its queue is full; then nothing waits.
+    static_cast<void>(SDL_PushEvent(&event));
+}
+
+/// This process's menu bar, or nullptr where the platform (or SDL's video driver) has none.
+std::unique_ptr<platform::MenuBar> makeMenuBar() {
+#ifdef SDL_PLATFORM_MACOS
+    const char* const driver = SDL_GetCurrentVideoDriver();
+    if (driver != nullptr && std::string_view{driver} == "cocoa") {
+        return createCocoaMenuBar(&wakeWait);
+    }
+#endif
+    return nullptr;
+}
+
 /// WindowSystem backed by SDL3. Owns SDL's video subsystem for its lifetime (SPEC-0005). Also the
 /// InputSource for its windows, sharing SDL's event queue (SPEC-0026 Q1).
 class SdlWindowSystem final : public platform::WindowSystem, public platform::InputSource {
@@ -370,6 +398,17 @@ private:
             if (const Window* entered = findByHandle(SDL_GetWindowFromEvent(&event))) {
                 showCursor(entered->cursor);
             }
+            return;
+        }
+        if (event.type == SDL_EVENT_QUIT) {
+            // Quitting the application (macOS: Command+Q) asks each of its windows to close.
+            for (const Window& window : m_windows) {
+                events.emplace_back(platform::CloseRequested{.window = window.id});
+            }
+            return;
+        }
+        if (event.type == SDL_EVENT_USER) {
+            m_woken = true;
             return;
         }
         if (event.type != SDL_EVENT_WINDOW_CLOSE_REQUESTED &&
@@ -567,7 +606,11 @@ private:
     std::vector<platform::RawInputEvent> m_pendingInput; ///< Translated, not yet polled.
     /// Drops under way (begun, not yet complete), one per window.
     std::vector<platform::FilesDropped> m_drops;
-    std::uint64_t m_nextId = 1; ///< Next id to issue; ids are never reused.
+    bool m_woken = false;                         ///< wakeWait() was called since the last wait.
+    std::uint64_t m_nextId = 1;                   ///< Next id to issue; ids are never reused.
+    std::unique_ptr<platform::MenuBar> m_menuBar; ///< Made when first asked for.
+    SdlFileDialogs m_fileDialogs{[this](platform::WindowId id) { return sdlWindow(id); },
+                                 &wakeWait};
     SdlWindowSystemOptions m_options;
 
 public:
@@ -575,6 +618,7 @@ public:
         : m_options{std::move(options)} {}
 
     ~SdlWindowSystem() override {
+        m_menuBar.reset();
         m_windows.clear(); // Windows and cursors must go before the video subsystem shuts down.
         m_cursors = {};
         SDL_QuitSubSystem(SDL_INIT_VIDEO);
@@ -857,7 +901,8 @@ public:
     waitEvents(platform::Clock::Duration timeout) override {
         std::vector<platform::WindowEvent> events = pollEvents();
         // Pending input also ends the wait: the caller polls it next (SPEC-0026 rule 7).
-        if (!events.empty() || !m_pendingInput.empty() ||
+        // So does a menu entry chosen or a file dialog answered meanwhile (ADR-0021).
+        if (std::exchange(m_woken, false) || !events.empty() || !m_pendingInput.empty() ||
             timeout <= platform::Clock::Duration::zero()) {
             return events;
         }
@@ -872,6 +917,16 @@ public:
         pump();
         return takeLive(m_pendingInput);
     }
+
+    /// The menu bar, or nullptr where there is none.
+    [[nodiscard]] platform::MenuBar* menuBar() {
+        if (!m_menuBar) {
+            m_menuBar = makeMenuBar();
+        }
+        return m_menuBar.get();
+    }
+
+    [[nodiscard]] platform::FileDialogs& fileDialogs() noexcept { return m_fileDialogs; }
 
     /// Whether windows get a GL back buffer.
     [[nodiscard]] bool openGl() const noexcept { return m_options.openGl; }
@@ -908,6 +963,8 @@ createSdlWindowSystem(const SdlWindowSystemOptions& options) {
     } else {
         SDL_SetHint(SDL_HINT_VIDEO_DRIVER, options.videoDriver.c_str());
     }
+    // Closing the last window is the application's decision, not a request to quit it.
+    SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0");
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
         return sdlFailure(ErrorCode::Unavailable, "cannot initialize SDL video");
     }
@@ -945,6 +1002,29 @@ inputSourceOf(platform::WindowSystem& system) {
                               "window system was not created by createSdlWindowSystem");
     }
     return std::ref<platform::InputSource>(*sdlSystem);
+}
+
+Expected<std::reference_wrapper<platform::MenuBar>> menuBarOf(platform::WindowSystem& system) {
+    auto* sdlSystem = dynamic_cast<SdlWindowSystem*>(&system);
+    if (sdlSystem == nullptr) {
+        return makeUnexpected(ErrorCode::InvalidArgument,
+                              "window system was not created by createSdlWindowSystem");
+    }
+    platform::MenuBar* const bar = sdlSystem->menuBar();
+    if (bar == nullptr) {
+        return makeUnexpected(ErrorCode::Unavailable, "this platform has no menu bar");
+    }
+    return std::ref(*bar);
+}
+
+Expected<std::reference_wrapper<platform::FileDialogs>>
+fileDialogsOf(platform::WindowSystem& system) {
+    auto* sdlSystem = dynamic_cast<SdlWindowSystem*>(&system);
+    if (sdlSystem == nullptr) {
+        return makeUnexpected(ErrorCode::InvalidArgument,
+                              "window system was not created by createSdlWindowSystem");
+    }
+    return std::ref(sdlSystem->fileDialogs());
 }
 
 struct SdlGlContext::Impl {

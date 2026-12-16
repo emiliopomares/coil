@@ -1,7 +1,9 @@
 #pragma once
 
 #include <coil/foundation/error.hpp>
+#include <coil/platform/file_dialogs.hpp>
 #include <coil/platform/input_source.hpp>
+#include <coil/platform/menu_bar.hpp>
 #include <coil/platform/window_system.hpp>
 
 #include <cstdint>
@@ -39,5 +41,17 @@ createSdlWindowSystem(const SdlWindowSystemOptions& options = {});
 /// InvalidArgument if `system` was not created by createSdlWindowSystem.
 [[nodiscard]] Expected<std::reference_wrapper<platform::InputSource>>
 inputSourceOf(platform::WindowSystem& system);
+
+/// The operating system's menu bar for an SDL window system (ADR-0021); valid as long as `system`,
+/// which takes the menus away with it. Fails with InvalidArgument if `system` was not created by
+/// createSdlWindowSystem, and with Unavailable where there is none: anywhere but macOS, and there
+/// with a video driver other than "cocoa".
+[[nodiscard]] Expected<std::reference_wrapper<platform::MenuBar>>
+menuBarOf(platform::WindowSystem& system);
+
+/// The operating system's file dialogs for an SDL window system (ADR-0021); valid as long as
+/// `system`. Fails with InvalidArgument if `system` was not created by createSdlWindowSystem.
+[[nodiscard]] Expected<std::reference_wrapper<platform::FileDialogs>>
+fileDialogsOf(platform::WindowSystem& system);
 
 } // namespace coil::platform_sdl3
