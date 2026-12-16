@@ -144,6 +144,14 @@ public:
     [[nodiscard]] virtual std::optional<platform::CursorShape>
     cursor(foundation::Point position) const;
 
+    /// Sets the text of this widget's tooltip; empty (the default) for none.
+    void setTooltip(std::string text) { m_tooltip = std::move(text); }
+
+    /// The tooltip for a pointer at `position` (root coordinates, DIPs) over this widget, or empty
+    /// for none of its own. Default: the text set by setTooltip. Override it to explain parts of a
+    /// widget that draws them itself.
+    [[nodiscard]] virtual std::string tooltip(foundation::Point position) const;
+
 protected:
     /// Registers this widget in `context`. Precondition: called on `context`'s UI thread.
     explicit Widget(UiContext& context);
@@ -198,6 +206,7 @@ private:
     std::vector<std::unique_ptr<Widget>> m_children;
     /// The explicit automation id segment, if one was set.
     std::optional<std::string> m_automationSegment;
+    std::string m_tooltip;
     bool m_focusable = false;
     bool m_enabled = true;
     Visibility m_visibility = Visibility::Visible;

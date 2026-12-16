@@ -198,6 +198,24 @@ TEST(FrameScheduler, AC6_DrivesTheOwnLoop) {
     EXPECT_EQ(clock.now(), start + ms(48));
 }
 
+TEST(FrameScheduler, ADelayedRequestIsDueWhenItsTimeComes) {
+    FakeClock clock;
+    FrameScheduler scheduler{clock, kInterval};
+    scheduler.requestFrameAfter(ms(500));
+    scheduler.requestFrameAfter(ms(200));
+    EXPECT_EQ(scheduler.waitBudget(), ms(200)) << "the earliest one counts";
+    scheduler.requestFrame();
+    EXPECT_TRUE(scheduler.frameDue());
+    scheduler.frameRendered();
+    EXPECT_EQ(scheduler.waitBudget(), ms(200)) << "an earlier frame does not use it up";
+    advance(clock, ms(200));
+    EXPECT_TRUE(scheduler.frameDue());
+    scheduler.frameRendered();
+    EXPECT_EQ(scheduler.waitBudget(), std::nullopt);
+    scheduler.requestFrameAfter(ms(1));
+    EXPECT_EQ(scheduler.waitBudget(), ms(16)) << "frames keep their distance";
+}
+
 TEST(FrameSchedulerDeathTest, AC7_Preconditions) {
     GTEST_FLAG_SET(death_test_style, "threadsafe");
     EXPECT_DEATH(

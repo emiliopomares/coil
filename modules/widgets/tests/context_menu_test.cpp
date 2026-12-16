@@ -348,6 +348,100 @@ TEST(ContextMenu, DrawsTheHighlightedRowAndTheSeparator) {
                          {.rect = rect(62, 88, 116, 1), .paint = Paint{h.style.separator}}}));
 }
 
+void navigate(Harness& h, NavigationDirection direction) {
+    static_cast<void>(h.router.route(Navigate{.window = kWindow, .direction = direction}));
+}
+
+/// Align (Left, Right > (Far, Near)), then Snap, which is checked and has a shortcut.
+std::vector<MenuItem> nested(std::vector<std::string>& chosen) {
+    const auto leaf = [&chosen](const char* label) {
+        return MenuItem{.label = label, .onChoose = [&chosen, text = std::string{label}] {
+                            chosen.push_back(text);
+                        }};
+    };
+    MenuItem right{.label = "Right", .onChoose = [&chosen] { chosen.emplace_back("Right"); }};
+    right.submenu = {leaf("Far"), leaf("Near")};
+    MenuItem alignment{.label = "Align", .onChoose = {}};
+    alignment.submenu = {leaf("Left"), std::move(right)};
+    MenuItem snap = leaf("Snap");
+    snap.checked = true;
+    snap.shortcut = "Ctrl+G";
+    return {std::move(alignment), std::move(snap)};
+}
+
+/// The rectangle of the menu at `level`; empty if it is not open.
+Rect menuRect(const ContextMenu& menu, std::size_t level) {
+    return menu.menuBounds(level).value_or(Rect{});
+}
+
+/// The middle of an item that must be on show.
+Point middleOf(const ContextMenu& menu, std::size_t index, std::size_t level) {
+    return centre(menu.itemBounds(index, level).value_or(Rect{}));
+}
+
+TEST(ContextMenu, SubmenusOpenUnderThePointerAndTheirItemsCanBeChosen) {
+    Harness h;
+    ASSERT_TRUE(h.menu->open({.x = 10.0F, .y = 10.0F}, nested(h.chosen)).has_value());
+    h.move(middleOf(*h.menu, 0, 0));
+    ASSERT_EQ(h.menu->openLevels(), 2U);
+    // Beside its item, with the first rows level.
+    EXPECT_EQ(menuRect(*h.menu, 1).left(), menuRect(*h.menu, 0).right());
+    EXPECT_EQ(middleOf(*h.menu, 0, 1).y, middleOf(*h.menu, 0, 0).y);
+    h.click(middleOf(*h.menu, 0, 0));
+    EXPECT_TRUE(h.menu->isOpen()) << "an item with a submenu is not chosen itself";
+    h.move(middleOf(*h.menu, 1, 1));
+    ASSERT_EQ(h.menu->openLevels(), 3U);
+    h.click(middleOf(*h.menu, 1, 2));
+    EXPECT_EQ(h.chosen, (std::vector<std::string>{"Near"}));
+    EXPECT_FALSE(h.menu->isOpen());
+}
+
+TEST(ContextMenu, MovingToAnotherItemClosesTheSubmenuComingBackToItsItemDoesNot) {
+    Harness h;
+    ASSERT_TRUE(h.menu->open({.x = 10.0F, .y = 10.0F}, nested(h.chosen)).has_value());
+    h.move(middleOf(*h.menu, 0, 0));
+    h.move(middleOf(*h.menu, 0, 1));
+    h.move(middleOf(*h.menu, 0, 0));
+    EXPECT_EQ(h.menu->openLevels(), 2U);
+    EXPECT_EQ(h.menu->highlighted(1), std::nullopt);
+    h.move(middleOf(*h.menu, 1, 0));
+    EXPECT_EQ(h.menu->openLevels(), 1U);
+}
+
+TEST(ContextMenu, ASubmenuWithoutRoomOnTheRightOpensOnTheLeft) {
+    Harness h;
+    ASSERT_TRUE(h.menu->open({.x = 399.0F, .y = 10.0F}, nested(h.chosen)).has_value());
+    h.move(middleOf(*h.menu, 0, 0));
+    EXPECT_EQ(menuRect(*h.menu, 1).right(), menuRect(*h.menu, 0).left());
+}
+
+TEST(ContextMenu, TheKeyboardGoesInAndOutOfSubmenus) {
+    Harness h;
+    ASSERT_TRUE(h.menu->open({.x = 10.0F, .y = 10.0F}, nested(h.chosen)).has_value());
+    ASSERT_TRUE(h.router.setFocus(h.menu->handle()).has_value());
+    navigate(h, NavigationDirection::Down);
+    EXPECT_EQ(h.menu->openLevels(), 1U) << "the arrow keys pass over submenus";
+    navigate(h, NavigationDirection::Right);
+    EXPECT_EQ(h.menu->highlighted(1), 0U);
+    navigate(h, NavigationDirection::Left);
+    EXPECT_EQ(h.menu->openLevels(), 1U);
+    EXPECT_EQ(h.menu->highlighted(0), 0U);
+    static_cast<void>(h.router.route(Activate{.window = kWindow}));
+    EXPECT_EQ(h.menu->openLevels(), 2U);
+    static_cast<void>(h.router.route(Cancel{.window = kWindow}));
+    EXPECT_EQ(h.menu->openLevels(), 1U);
+    static_cast<void>(h.router.route(Cancel{.window = kWindow}));
+    EXPECT_FALSE(h.menu->isOpen());
+    EXPECT_TRUE(h.chosen.empty());
+}
+
+TEST(ContextMenu, TicksAndShortcutsMakeRoomForThemselves) {
+    Harness h;
+    ASSERT_TRUE(h.menu->open({}, nested(h.chosen)).has_value());
+    // 12 + 18 for the tick, "Align" 25, 24 + "Ctrl+G" 30, 18 for the arrow, 24.
+    EXPECT_EQ(menuRect(*h.menu, 0).size.width, 151.0F);
+}
+
 TEST(ContextMenu, ReopeningReplacesTheItemsAndClearsTheHighlight) {
     Harness h;
     h.openAt({.x = 50, .y = 40});

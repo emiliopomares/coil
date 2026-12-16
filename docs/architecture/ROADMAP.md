@@ -70,7 +70,8 @@
 | 5.5 | Font fallback and emoji; input methods; multi-line and rich text editing |
 | 5.6 | Right-to-left text and localisation — needs decision C |
 | 5.7 | Vulkan backend (ADR-0009 order), then Metal |
-| 5.8 | Plugin host (ADR-0011), touch, pen and gamepad, screen-reader bridges |
+| 5.8 | Menus and tooltips that may leave the window (borderless popup windows) |
+| 5.9 | Plugin host (ADR-0011), touch, pen and gamepad, screen-reader bridges |
 
 ## Needs the user
 | | Decision | Recommended | Blocks |
@@ -88,3 +89,4 @@ A step is listed here once its commit is on `main`, so the list and the gates ag
 | 0.1, 0.2 | Done |
 | 1.1 | Done |
 | 1.2, 1.3 | Done; used by `material_editor` and the content browser in `viewport` |
+| 1.4 | Done: tooltips, nested menus, dialogs with any buttons. Menus still stay inside their window; popup windows move to stage 5 |

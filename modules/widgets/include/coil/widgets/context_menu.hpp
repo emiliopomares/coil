@@ -1,6 +1,7 @@
 #pragma once
 
 #include <coil/core/automation.hpp>
+#include <coil/core/intent.hpp>
 #include <coil/core/routing.hpp>
 #include <coil/core/ui_context.hpp>
 #include <coil/core/widget.hpp>
@@ -32,6 +33,14 @@ struct MenuItem {
     bool enabled = true;
     /// Draws a thin line above the item, to group the items.
     bool separatorAbove = false;
+    /// Draws a tick before the label. Any item of a menu that sets it, true or false, makes room
+    /// for ticks in front of all its labels.
+    std::optional<bool> checked = std::nullopt;
+    /// Shown dimmed at the right edge, e.g. "Ctrl+D". Only text: it binds no key.
+    std::string shortcut;
+    /// Opens beside the item when the pointer or the Right key gets there. Such an item is not
+    /// chosen itself: its onChoose is not called.
+    std::vector<MenuItem> submenu;
 };
 
 /// How a context menu looks.
@@ -50,6 +59,10 @@ struct ContextMenuStyle {
     float separatorHeight = 9.0F;
     /// Between a row's edges and its text.
     foundation::Insets rowPadding{.left = 12.0F, .top = 5.0F, .right = 24.0F, .bottom = 5.0F};
+    /// The room for ticks and for submenu arrows, where a menu has them.
+    float markRoom = 18.0F;
+    /// The least room between a label and its shortcut.
+    float shortcutGap = 24.0F;
     /// Between the menu's top and bottom edges and its rows.
     float menuPadding = 4.0F;
     /// The narrowest the menu gets.
@@ -64,9 +77,11 @@ struct ContextMenuStyle {
 /// under it, a release on an enabled item closes the menu and calls the item's onChoose, and a
 /// press outside the menu closes it (and goes no further). While open it is focusable; when
 /// focused, Navigate Up/Down moves the highlight over the enabled items, Activate chooses the
-/// highlighted one and Cancel closes the menu. Automation: role Menu, name = the highlighted
-/// item's label, enabled while open. UI thread only. Borrows `shaper`, which must outlive the
-/// menu.
+/// highlighted one, Right opens its submenu, Left closes the last submenu and Cancel closes the
+/// last submenu or the menu. Submenus open to the right of their item, or to the left of their
+/// menu where there is no room. Automation: role Menu, name = the highlighted
+/// item's label (in the last open submenu that has one), enabled while open. UI thread only.
+/// Borrows `shaper`, which must outlive the menu.
 class ContextMenu : public core::Widget {
     struct ConstructionKey {
         explicit ConstructionKey() = default;
@@ -91,18 +106,25 @@ public:
 
     [[nodiscard]] bool isOpen() const noexcept { return m_open; }
 
-    /// The items of the open (or last opened) menu.
-    [[nodiscard]] std::size_t itemCount() const noexcept { return m_items.size(); }
+    /// How many menus show: 0 while closed, 1 for the menu alone, one more for each open submenu.
+    /// Below, `level` 0 is the menu, 1 the submenu open in it, and so on.
+    [[nodiscard]] std::size_t openLevels() const noexcept { return m_open ? m_levels.size() : 0; }
 
-    [[nodiscard]] const MenuItem& item(std::size_t index) const;
+    /// The items of the open (or last opened) menu. Precondition (also below): `level` is 0 and the
+    /// menu was opened, or `level` < openLevels().
+    [[nodiscard]] std::size_t itemCount(std::size_t level = 0) const;
 
-    [[nodiscard]] std::optional<std::size_t> highlighted() const noexcept { return m_highlighted; }
+    /// Precondition: `index` < itemCount(level).
+    [[nodiscard]] const MenuItem& item(std::size_t index, std::size_t level = 0) const;
 
-    /// The menu's rectangle (from the last layout), or nullopt while closed.
-    [[nodiscard]] std::optional<foundation::Rect> menuBounds() const;
+    [[nodiscard]] std::optional<std::size_t> highlighted(std::size_t level = 0) const;
 
-    /// Item `index`'s row while open. Precondition: `index` < itemCount().
-    [[nodiscard]] std::optional<foundation::Rect> itemBounds(std::size_t index) const;
+    /// The menu's rectangle (from the last layout), or nullopt while closed or not that deep.
+    [[nodiscard]] std::optional<foundation::Rect> menuBounds(std::size_t level = 0) const;
+
+    /// Item `index`'s row while open. Precondition: `index` < itemCount(level).
+    [[nodiscard]] std::optional<foundation::Rect> itemBounds(std::size_t index,
+                                                             std::size_t level = 0) const;
 
     [[nodiscard]] core::Reply onIntent(const core::RoutedIntent& event) override;
 
@@ -114,24 +136,49 @@ protected:
     [[nodiscard]] core::AutomationInfo automationInfo() const override;
 
 private:
-    [[nodiscard]] float rowHeight() const noexcept;
-    /// The height of item `index`'s separator, or 0.
-    [[nodiscard]] float separatorRoom(std::size_t index) const;
-    [[nodiscard]] std::optional<std::size_t> itemAt(foundation::Point position) const;
+    /// One open menu: the first, or a submenu of the one before it.
+    struct Level {
+        std::vector<MenuItem> items;
+        std::vector<render::MeasuredText> labels;
+        std::vector<render::MeasuredText> shortcuts; ///< Empty where an item has none.
+        std::optional<std::size_t> highlighted;
+    };
+
+    /// An item by its menu and its place there.
+    struct ItemRef {
+        std::size_t level = 0;
+        std::size_t index = 0;
+    };
+
+    /// `items` with their texts measured. Fails if one cannot be, in a submenu too.
+    [[nodiscard]] Expected<Level> measured(std::vector<MenuItem> items) const;
+    [[nodiscard]] float rowHeight(const Level& level) const noexcept;
+    /// The height of the separator above `item`, the `index`th, or 0.
+    [[nodiscard]] float separatorRoom(const MenuItem& item, std::size_t index) const;
+    [[nodiscard]] foundation::Size menuSize(const Level& level) const;
+    [[nodiscard]] float tickRoom(const Level& level) const;
+    [[nodiscard]] std::optional<ItemRef> itemAt(foundation::Point position) const;
+    /// Closes the submenus deeper than `level`, then highlights `index` there.
+    void highlight(std::size_t level, std::optional<std::size_t> index);
+    /// Opens the submenu of the item highlighted in the last menu, if it has one.
+    bool openSubmenu();
+    /// What the pointer at `position` does to highlights and submenus.
+    void pointAt(foundation::Point position);
+    void paintLevel(render::Painter& painter, std::size_t level) const;
+    void paintItem(render::Painter& painter, const Level& level, std::size_t index,
+                   foundation::Rect row) const;
     [[nodiscard]] core::Reply onPointer(const core::Intent& intent);
     [[nodiscard]] core::Reply onKey(const core::Intent& intent);
-    /// Moves the highlight to the next (or previous) enabled item.
+    [[nodiscard]] core::Reply onNavigate(core::NavigationDirection direction);
+    /// Moves the highlight of the last menu to the next (or previous) enabled item.
     void step(bool forward);
-    void setHighlighted(std::optional<std::size_t> index);
-    /// Closes the menu and calls item `index`'s onChoose.
-    void choose(std::size_t index);
+    /// Closes the menu and calls the item's onChoose, or opens its submenu.
+    void choose(ItemRef chosen);
 
     const render::TextShaper* m_shaper;
     ContextMenuStyle m_style;
-    std::vector<MenuItem> m_items;
-    std::vector<render::MeasuredText> m_measured;
+    std::vector<Level> m_levels; ///< Empty until the menu is first opened.
     foundation::Point m_at;
-    std::optional<std::size_t> m_highlighted;
     bool m_open = false;
     /// A press outside the menu closed it: its release is swallowed too.
     bool m_swallowRelease = false;

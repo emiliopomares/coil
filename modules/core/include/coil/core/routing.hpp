@@ -7,6 +7,8 @@
 #include <coil/platform/window_system.hpp>
 
 #include <cstdint>
+#include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -31,27 +33,42 @@ public:
     /// This reply, also asking the router to capture the intent's pointer for the widget that
     /// returns it (SPEC-0042 rule 2). Replaces any earlier request on the reply.
     [[nodiscard]] constexpr Reply capturePointer() const noexcept {
-        return Reply{m_handled, CaptureRequest::Capture};
+        Reply reply = *this;
+        reply.m_capture = CaptureRequest::Capture;
+        return reply;
     }
 
     /// This reply, also asking the router to end the capture of the intent's pointer (SPEC-0042
     /// rule 4). Replaces any earlier request on the reply.
     [[nodiscard]] constexpr Reply releasePointer() const noexcept {
-        return Reply{m_handled, CaptureRequest::Release};
+        Reply reply = *this;
+        reply.m_capture = CaptureRequest::Release;
+        return reply;
+    }
+
+    /// This reply, also asking the router to focus `widget`, e.g. the next button of a dialog.
+    /// Ignored if the widget cannot take focus then. Replaces any earlier focus request.
+    [[nodiscard]] constexpr Reply focus(WidgetHandle widget) const noexcept {
+        Reply reply = *this;
+        reply.m_focus = widget;
+        return reply;
     }
 
     /// The capture request this reply carries.
     [[nodiscard]] constexpr CaptureRequest captureRequest() const noexcept { return m_capture; }
 
+    /// The widget this reply asks to focus, or the null handle.
+    [[nodiscard]] constexpr WidgetHandle focusRequest() const noexcept { return m_focus; }
+
     friend constexpr bool operator==(Reply, Reply) noexcept = default;
 
 private:
-    explicit constexpr Reply(bool handled, CaptureRequest capture = CaptureRequest::None) noexcept
-        : m_handled{handled}
-        , m_capture{capture} {}
+    explicit constexpr Reply(bool handled) noexcept
+        : m_handled{handled} {}
 
     bool m_handled;
-    CaptureRequest m_capture;
+    CaptureRequest m_capture = CaptureRequest::None;
+    WidgetHandle m_focus;
 };
 
 /// An intent on its way through the tree (SPEC-0041).
@@ -71,6 +88,13 @@ public:
 private:
     const Intent* m_intent;
     WidgetHandle m_target;
+};
+
+/// The tooltip of whatever is under the pointer.
+struct HoveredTooltip {
+    WidgetHandle widget; ///< The widget it belongs to.
+    std::string text;    ///< Never empty.
+    Point position;      ///< Where the pointer is (root coordinates, DIPs).
 };
 
 /// Delivers intents into one widget tree (ADR-0007, SPEC-0041). Not copyable or movable.
@@ -116,7 +140,15 @@ public:
     /// Precondition: on the UI thread.
     [[nodiscard]] platform::CursorShape cursor() const;
 
+    /// The tooltip for the pointer that moved last: that of the deepest widget under it that has
+    /// one. None while that pointer is captured, or after a press until it is over another widget.
+    /// Precondition: on the UI thread.
+    [[nodiscard]] std::optional<HoveredTooltip> tooltip() const;
+
 private:
+    /// Grants the focus request of `reply`, if it has one that can be granted.
+    void applyFocus(Reply reply, platform::WindowId window);
+
     /// Routes a keyboard intent along the focus route, then moves focus on an unhandled
     /// Navigate Next/Previous (SPEC-0044 rules 3-5).
     [[nodiscard]] Reply routeKeyboard(const Intent& intent, const Widget& root);
@@ -162,6 +194,10 @@ private:
     std::vector<std::pair<platform::PointerId, WidgetHandle>> m_captures;
     /// Each pointer over the tree and its hover path, deepest first (SPEC-0043).
     std::vector<std::pair<platform::PointerId, std::vector<WidgetHandle>>> m_hover;
+    /// The pointer that moved or pressed last, and where it was.
+    std::optional<std::pair<platform::PointerId, Point>> m_lastPointer;
+    /// The deepest widget under the last press, while the pointer stays on it (see tooltip()).
+    WidgetHandle m_pressedOn;
     /// The focused widget, possibly stale (SPEC-0044).
     WidgetHandle m_focused;
     /// See cursor() (SPEC-0051).

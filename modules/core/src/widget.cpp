@@ -319,6 +319,10 @@ Reply Widget::onIntent(const RoutedIntent& /*event*/) {
     return Reply::unhandled();
 }
 
+std::string Widget::tooltip(foundation::Point /*position*/) const {
+    return m_tooltip;
+}
+
 std::optional<platform::CursorShape> Widget::cursor(foundation::Point /*position*/) const {
     return std::nullopt;
 }

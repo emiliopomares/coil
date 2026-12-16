@@ -16,12 +16,16 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <expected>
 #include <functional>
+#include <iterator>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <variant>
+#include <vector>
 
 namespace coil::widgets {
 
@@ -50,10 +54,11 @@ void placeAt(core::Widget& widget, foundation::Point origin, foundation::Size si
 
 } // namespace
 
-Expected<std::unique_ptr<AlertDialog>> AlertDialog::create(core::UiContext& context,
-                                                           const render::TextShaper& shaper,
-                                                           AlertDialogStyle style,
-                                                           std::string title, std::string message) {
+Expected<std::unique_ptr<AlertDialog>>
+AlertDialog::create(core::UiContext& context, const render::TextShaper& shaper,
+                    AlertDialogStyle style, std::string title, std::string message,
+                    const std::vector<std::string>& buttons) {
+    COIL_EXPECTS(!buttons.empty());
     COIL_EXPECTS(validLength(style.borderWidth) && validLength(style.cornerRadius) &&
                  validLength(style.padding) && validLength(style.spacing) &&
                  validLength(style.minPanelWidth) && validLength(style.margin));
@@ -67,15 +72,19 @@ Expected<std::unique_ptr<AlertDialog>> AlertDialog::create(core::UiContext& cont
     if (!messageLabel) {
         return std::unexpected{messageLabel.error()};
     }
-    Expected<std::unique_ptr<Button>> ok = Button::create(context, shaper, style.button, "OK");
-    if (!ok) {
-        return std::unexpected{ok.error()};
-    }
     auto dialog = std::make_unique<AlertDialog>(ConstructionKey{}, context, style);
     dialog->m_title = &dialog->addChild(std::move(*titleLabel));
     dialog->m_message = &dialog->addChild(std::move(*messageLabel));
-    dialog->m_ok = &dialog->addChild(std::move(*ok));
-    dialog->m_ok->setOnClick([raw = dialog.get()] { raw->dismiss(); });
+    for (std::size_t index = 0; index < buttons.size(); ++index) {
+        Expected<std::unique_ptr<Button>> button =
+            Button::create(context, shaper, style.button, buttons.at(index));
+        if (!button) {
+            return std::unexpected{button.error()};
+        }
+        Button& added = dialog->addChild(std::move(*button));
+        added.setOnClick([raw = dialog.get(), index] { raw->dismiss(index); });
+        dialog->m_buttons.push_back(&added);
+    }
     return dialog;
 }
 
@@ -90,14 +99,42 @@ void AlertDialog::setOnDismiss(std::function<void()> onDismiss) {
 core::Reply AlertDialog::onIntent(const core::RoutedIntent& event) {
     const core::Intent& intent = event.intent();
     if (std::holds_alternative<core::Cancel>(intent)) {
-        dismiss();
+        dismiss(std::nullopt);
         return core::Reply::handled();
     }
-    // Pointer input stops here, and so does navigation: unhandled, it would move focus out.
-    if (isPointerIntent(intent) || std::holds_alternative<core::Navigate>(intent)) {
+    if (const auto* navigate = std::get_if<core::Navigate>(&intent)) {
+        return moveFocus(*navigate);
+    }
+    // Pointer input stops here.
+    if (isPointerIntent(intent)) {
         return core::Reply::handled();
     }
     return core::Reply::unhandled();
+}
+
+core::Reply AlertDialog::moveFocus(const core::Navigate& navigate) const {
+    const bool back = navigate.direction == core::NavigationDirection::Previous ||
+                      navigate.direction == core::NavigationDirection::Left ||
+                      navigate.direction == core::NavigationDirection::Up;
+    const std::size_t count = m_buttons.size();
+    const auto focused =
+        std::ranges::find_if(m_buttons, [](const Button* button) { return button->isFocused(); });
+    // Nothing focused: the default button, whichever way.
+    std::size_t index = count - 1;
+    if (focused != m_buttons.end()) {
+        const auto at = static_cast<std::size_t>(std::distance(m_buttons.begin(), focused));
+        index = (at + (back ? count - 1 : 1)) % count;
+    }
+    return core::Reply::handled().focus(m_buttons.at(index)->handle());
+}
+
+foundation::Size AlertDialog::buttonRow() const {
+    foundation::Size row{.width = m_style.spacing * static_cast<float>(m_buttons.size() - 1)};
+    for (const Button* const button : m_buttons) {
+        row.width += button->measuredSize().width;
+        row.height = std::max(row.height, button->measuredSize().height);
+    }
+    return row;
 }
 
 foundation::Size AlertDialog::measureContent(const layout::BoxConstraints& constraints) {
@@ -111,7 +148,10 @@ foundation::Size AlertDialog::panelSize() {
     const layout::BoxConstraints loose = layout::BoxConstraints::unbounded();
     const foundation::Size title = m_title->measure(loose);
     const foundation::Size message = m_message->measure(loose);
-    const foundation::Size button = m_ok->measure(loose);
+    for (Button* const each : m_buttons) {
+        static_cast<void>(each->measure(loose));
+    }
+    const foundation::Size button = buttonRow();
     const float inner = std::max({title.width, message.width, button.width});
     return foundation::Size{.width =
                                 std::max(inner + (2.0F * m_style.padding), m_style.minPanelWidth),
@@ -143,8 +183,12 @@ void AlertDialog::arrangeContent(foundation::Rect contentBounds) {
     const foundation::Size message = fit(m_message->measuredSize());
     placeAt(*m_message, {.x = left, .y = top}, message);
     top += message.height + m_style.spacing;
-    const foundation::Size button = fit(m_ok->measuredSize());
-    placeAt(*m_ok, {.x = left + innerWidth - button.width, .y = top}, button);
+    float x = left + std::max(innerWidth - buttonRow().width, 0.0F);
+    for (Button* const each : m_buttons) {
+        const foundation::Size button = fit(each->measuredSize());
+        placeAt(*each, {.x = x, .y = top}, button);
+        x += button.width + m_style.spacing;
+    }
 }
 
 void AlertDialog::paint(render::Painter& painter) const {
@@ -161,12 +205,15 @@ core::AutomationInfo AlertDialog::automationInfo() const {
                                 .actions = {}};
 }
 
-void AlertDialog::dismiss() {
+void AlertDialog::dismiss(std::optional<std::size_t> choice) {
     if (m_dismissed) {
         return;
     }
     m_dismissed = true;
-    m_ok->setEnabled(false);
+    m_choice = choice;
+    for (Button* const button : m_buttons) {
+        button->setEnabled(false);
+    }
     if (m_onDismiss) {
         m_onDismiss();
     }

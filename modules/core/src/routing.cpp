@@ -14,6 +14,7 @@
 #include <iterator>
 #include <optional>
 #include <ranges>
+#include <string>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -149,6 +150,8 @@ Reply IntentRouter::route(const Intent& intent) {
     if (start == nullptr) {
         if (context.has_value()) {
             updateHover(context->window, context->pointer, context->position, {});
+            m_lastPointer = std::pair{context->pointer, context->position};
+            m_pressedOn = {};
         }
         m_cursor = platform::CursorShape::Arrow; // SPEC-0051 rule 5.
         return Reply::unhandled();               // SPEC-0041 rule 2.
@@ -164,7 +167,16 @@ Reply IntentRouter::route(const Intent& intent) {
     if (const auto* const pressed = std::get_if<PointerDown>(&intent); pressed != nullptr) {
         focusOnRoute(route, pressed->window); // SPEC-0044 rule 6.
     }
+    if (context.has_value()) {
+        m_lastPointer = std::pair{context->pointer, context->position};
+        if (std::holds_alternative<PointerDown>(intent)) {
+            m_pressedOn = route.front();
+        } else if (m_pressedOn != route.front()) {
+            m_pressedOn = {};
+        }
+    }
     const auto [reply, receiver] = deliverAlong(event, route, captor);
+    applyFocus(reply, std::visit([](const auto& value) { return value.window; }, intent));
     if (reply.isHandled()) {
         if (context.has_value()) {
             updateCapture(context->pointer, receiver, reply.captureRequest(),
@@ -270,6 +282,38 @@ Expected<void> IntentRouter::setFocus(WidgetHandle widget) {
     return {};
 }
 
+void IntentRouter::applyFocus(Reply reply, platform::WindowId window) {
+    if (reply.focusRequest().isNull()) {
+        return;
+    }
+    const Widget* const target = m_context->resolve(reply.focusRequest());
+    const Widget* const root = m_context->resolve(m_root);
+    if (target != nullptr && root != nullptr && target->isFocusable() &&
+        holds(pathFrom(*target, *root), m_root)) {
+        changeFocus(reply.focusRequest(), window);
+    }
+}
+
+std::optional<HoveredTooltip> IntentRouter::tooltip() const {
+    COIL_EXPECTS(m_context->isUiThread());
+    if (!m_lastPointer || !captor(m_lastPointer->first).isNull()) {
+        return std::nullopt;
+    }
+    const auto hovered = findCapture(m_hover, m_lastPointer->first);
+    if (hovered == m_hover.end() || hovered->second.front() == m_pressedOn) {
+        return std::nullopt;
+    }
+    for (const WidgetHandle handle : hovered->second) {
+        if (const Widget* const widget = m_context->resolve(handle); widget != nullptr) {
+            if (std::string text = widget->tooltip(m_lastPointer->second); !text.empty()) {
+                return HoveredTooltip{
+                    .widget = handle, .text = std::move(text), .position = m_lastPointer->second};
+            }
+        }
+    }
+    return std::nullopt;
+}
+
 void IntentRouter::clearFocus() {
     COIL_EXPECTS(m_context->isUiThread());
     changeFocus({}, {});
@@ -287,6 +331,7 @@ Reply IntentRouter::routeKeyboard(const Intent& intent, const Widget& root) {
         const RoutedIntent event{intent, m_focused};
         if (const auto [reply, receiver] = deliverAlong(event, pathFrom(*focus, root), {});
             reply.isHandled()) {
+            applyFocus(reply, std::visit([](const auto& value) { return value.window; }, intent));
             return reply;
         }
     }

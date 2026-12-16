@@ -22,7 +22,9 @@
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <variant>
 
@@ -33,6 +35,7 @@ using coil::core::AutomationRole;
 using coil::core::Cancel;
 using coil::core::IntentRouter;
 using coil::core::Navigate;
+using coil::core::NavigationDirection;
 using coil::core::PointerDown;
 using coil::core::PointerUp;
 using coil::core::Scroll;
@@ -213,6 +216,44 @@ TEST(AlertDialog, KeyboardNavigationStaysInside) {
     ASSERT_TRUE(h.router.setFocus(h.dialog->okButton().handle()));
     static_cast<void>(h.router.route(Navigate{.window = kWindow}));
     EXPECT_EQ(h.router.focused(), h.dialog->okButton().handle());
+}
+
+TEST(AlertDialog, SeveralButtonsSitInARowAndReportWhichWasChosen) {
+    Harness h;
+    for (const std::size_t chosen : {0U, 1U, 2U}) {
+        auto made = AlertDialog::create(h.context, h.engine, h.style, "Save?", "a.png",
+                                        {"Save", "Discard", "Cancel"});
+        ASSERT_TRUE(made.has_value());
+        AlertDialog& dialog = h.root.addChild(std::move(*made));
+        h.relayout(Size{.width = 600.0F, .height = 400.0F});
+        EXPECT_EQ(dialog.button(1).bounds().left(),
+                  dialog.button(0).bounds().right() + h.style.spacing);
+        EXPECT_EQ(dialog.okButton().bounds().right(),
+                  dialog.panelBounds().right() - h.style.padding);
+        h.click(centre(dialog.button(chosen).bounds()));
+        EXPECT_EQ(dialog.choice(), chosen);
+        h.root.removeChild(dialog);
+    }
+}
+
+TEST(AlertDialog, KeysMoveFocusAmongItsButtonsOnly) {
+    Harness h;
+    auto made =
+        AlertDialog::create(h.context, h.engine, h.style, "Save?", "a.png", {"Save", "Cancel"});
+    ASSERT_TRUE(made.has_value());
+    AlertDialog& dialog = h.root.addChild(std::move(*made));
+    h.relayout(Size{.width = 600.0F, .height = 400.0F});
+    ASSERT_TRUE(h.router.setFocus(dialog.okButton().handle()).has_value());
+    const auto press = [&h](NavigationDirection direction) {
+        static_cast<void>(h.router.route(Navigate{.window = kWindow, .direction = direction}));
+        return h.router.focused();
+    };
+    EXPECT_EQ(press(NavigationDirection::Next), dialog.button(0).handle()) << "it goes around";
+    EXPECT_EQ(press(NavigationDirection::Right), dialog.button(1).handle());
+    EXPECT_EQ(press(NavigationDirection::Left), dialog.button(0).handle());
+    static_cast<void>(h.router.route(coil::core::Cancel{.window = kWindow}));
+    EXPECT_TRUE(dialog.isDismissed());
+    EXPECT_EQ(dialog.choice(), std::nullopt);
 }
 
 TEST(AlertDialog, OnceRemovedTheWidgetsBehindWorkAgain) {

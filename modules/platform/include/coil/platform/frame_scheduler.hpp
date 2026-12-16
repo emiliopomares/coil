@@ -48,6 +48,11 @@ public:
     /// Asks for one frame (rule 2). Requests before the frame is rendered coalesce.
     void requestFrame();
 
+    /// Asks for one frame once `delay` has passed, e.g. to blink a caret or show a tooltip. Of
+    /// several such requests the earliest counts; a frame rendered before then leaves it pending.
+    /// Precondition: `delay` >= 0.
+    void requestFrameAfter(Clock::Duration delay);
+
     /// Continuous mode until the returned token is destroyed (rule 4).
     [[nodiscard]] ContinuousFrames requestContinuous();
 
@@ -70,6 +75,7 @@ private:
     const Clock* m_clock;
     Clock::Duration m_interval;
     bool m_requested = false;
+    std::optional<Clock::TimePoint> m_wakeAt; ///< See requestFrameAfter.
     std::optional<Clock::TimePoint> m_lastFrame;
     std::size_t m_tokens = 0;
 };

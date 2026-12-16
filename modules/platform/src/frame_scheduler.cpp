@@ -51,6 +51,12 @@ void FrameScheduler::requestFrame() {
     m_requested = true; // Rule 2.
 }
 
+void FrameScheduler::requestFrameAfter(Clock::Duration delay) {
+    COIL_EXPECTS(delay >= Clock::Duration::zero());
+    const Clock::TimePoint at = m_clock->now() + delay;
+    m_wakeAt = m_wakeAt ? std::min(*m_wakeAt, at) : at;
+}
+
 ContinuousFrames FrameScheduler::requestContinuous() {
     return ContinuousFrames{*this}; // Rule 4.
 }
@@ -66,16 +72,22 @@ bool FrameScheduler::frameDue() const {
 void FrameScheduler::frameRendered() {
     m_lastFrame = m_clock->now(); // Rule 5.
     m_requested = false;
+    if (m_wakeAt && *m_wakeAt <= *m_lastFrame) {
+        m_wakeAt.reset();
+    }
 }
 
 std::optional<Clock::Duration> FrameScheduler::waitBudget() const {
-    if (!m_requested && m_tokens == 0) {
+    const bool wanted = m_requested || m_tokens > 0;
+    if (!wanted && !m_wakeAt) {
         return std::nullopt; // Rule 6: no frame wanted.
     }
-    if (!m_lastFrame.has_value()) {
-        return Clock::Duration::zero(); // Rule 1: nothing rendered yet.
+    const Clock::TimePoint now = m_clock->now();
+    Clock::TimePoint at = wanted ? now : *m_wakeAt;
+    if (m_lastFrame) { // Rule 1: the first frame waits for nothing.
+        at = std::max(at, *m_lastFrame + m_interval);
     }
-    return std::max(Clock::Duration::zero(), *m_lastFrame + m_interval - m_clock->now());
+    return std::max(Clock::Duration::zero(), at - now);
 }
 
 } // namespace coil::platform
