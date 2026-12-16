@@ -787,6 +787,18 @@ TEST(ContentBrowserDemo, AFolderClickShowsItsYellowFbxCardsAndTheParentGoesBack)
     EXPECT_TRUE(run.seen.shows("content"));
 }
 
+/// Whether the frame shows all of `text`, in one line or in several that follow each other. Spaces
+/// do not count, since a line may end in place of one.
+bool showsWrapped(const Seen& seen, std::string text) {
+    std::string shown;
+    for (const std::string& line : seen.texts) {
+        shown += line;
+    }
+    std::erase(shown, ' ');
+    std::erase(text, ' ');
+    return shown.contains(text);
+}
+
 TEST(ContentBrowserDemo, DroppingACardOnTheViewportAlertsItsAbsolutePathUntilOk) {
     const std::string path = samplePath("logo.png");
     bool alerted = false;
@@ -796,7 +808,7 @@ TEST(ContentBrowserDemo, DroppingACardOnTheViewportAlertsItsAbsolutePathUntilOk)
                 drag(windows, window, PointerButton::Primary, seen.at("logo.png"),
                      seen.viewCentre());
             } else if (seen.shows(std::string{viewport_demo::kDropTitle})) {
-                alerted = seen.shows(path);
+                alerted = showsWrapped(seen, path);
                 click(windows, window, seen.at("OK"));
             }
         },
@@ -816,7 +828,7 @@ TEST(ContentBrowserDemo, AnFbxCardDropsTooAndEscapeClosesTheAlert) {
     const AppRun run{[&alerted, &path](int /*wait*/, FakeWindowSystem& windows, WindowId window,
                                        const Seen& seen) {
                          if (seen.shows(std::string{viewport_demo::kDropTitle})) {
-                             alerted = seen.shows(path);
+                             alerted = showsWrapped(seen, path);
                              inject(windows, KeyPressed{.window = window, .key = Key::Escape});
                          } else if (seen.shows("crate.fbx") && !alerted) {
                              drag(windows, window, PointerButton::Primary, seen.at("crate.fbx"),

@@ -41,9 +41,11 @@ struct AlertDialogStyle {
     /// The narrowest the panel gets, and the least room kept between it and the dialog's edges.
     float minPanelWidth = 280.0F;
     float margin = 24.0F;
+    /// The message wraps at this width, or sooner where there is less room.
+    float maxMessageWidth = 420.0F;
 };
 
-/// A modal dialog: fills its bounds with a scrim and shows a centred panel with a title, a one-line
+/// A modal dialog: fills its bounds with a scrim and shows a centred panel with a title, a
 /// message and a row of buttons, by default one that says OK. While it is in the tree, on top of
 /// the other widgets (e.g. the last child of a stacking root), nothing behind it gets pointer
 /// input; keyboard navigation does not leave it. A button (click or Activate) and Cancel (Escape)
@@ -102,8 +104,9 @@ protected:
     [[nodiscard]] core::AutomationInfo automationInfo() const override;
 
 private:
-    /// The panel's natural size around its children's natural sizes.
-    [[nodiscard]] foundation::Size panelSize();
+    /// Measures the children, and returns the panel's size around them. The message wraps to keep
+    /// the panel within `maxWidth`.
+    [[nodiscard]] foundation::Size panelSize(float maxWidth);
     void dismiss(std::optional<std::size_t> choice);
     /// The size of the button row at the buttons' measured sizes.
     [[nodiscard]] foundation::Size buttonRow() const;

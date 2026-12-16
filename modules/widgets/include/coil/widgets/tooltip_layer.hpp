@@ -8,7 +8,7 @@
 #include <coil/platform/clock.hpp>
 #include <coil/render/color.hpp>
 #include <coil/render/painter.hpp>
-#include <coil/render/text_measure.hpp>
+#include <coil/render/text_layout.hpp>
 #include <coil/render/text_shaper.hpp>
 #include <coil/widgets/label.hpp>
 
@@ -24,6 +24,8 @@ struct TooltipStyle {
     render::Color border = render::Color::fromRgba8(0x55, 0x55, 0x64);
     float cornerRadius = 4.0F;
     foundation::Insets padding{.left = 8.0F, .top = 4.0F, .right = 8.0F, .bottom = 4.0F};
+    /// Longer text goes on in more lines.
+    float maxTextWidth = 320.0F;
     /// From the pointer to the box's top-left corner.
     foundation::Point distance{.x = 12.0F, .y = 18.0F};
     /// How long the pointer rests on a widget before its tooltip shows.
@@ -62,7 +64,7 @@ private:
     const platform::Clock* m_clock;
     TooltipStyle m_style;
     std::optional<core::HoveredTooltip> m_target;
-    render::MeasuredText m_measured; ///< m_target's text.
+    render::TextLayout m_lines; ///< m_target's text.
     platform::Clock::TimePoint m_showAt;
     bool m_shown = false;
 };

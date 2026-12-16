@@ -93,3 +93,4 @@ A step is listed here once its commit is on `main`, so the list and the gates ag
 | 1.5, 1.6 | Done: `Theme`; `ImageView`; tinted, smooth, partial and nine-slice images in both renderers |
 | 2.1, 2.2 | Done: `Clipboard` port, `Edit` intents, `TextField`. The caret does not blink yet (5.2) |
 | 2.3 | Done: `Checkbox`, `RadioGroup`, `Slider`, `ProgressBar`, `NumberField`, `VectorField`; shown in the new `widget_gallery` example |
+| 2.4 | Done: `render::layoutText`; labels wrap, end in an ellipsis and take several lines; dialogs and tooltips wrap |

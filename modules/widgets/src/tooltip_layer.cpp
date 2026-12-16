@@ -7,7 +7,7 @@
 #include <coil/platform/frame_scheduler.hpp>
 #include <coil/render/draw_list.hpp>
 #include <coil/render/painter.hpp>
-#include <coil/render/text_measure.hpp>
+#include <coil/render/text_layout.hpp>
 #include <coil/render/text_shaper.hpp>
 #include <coil/widgets/tooltip_layer.hpp>
 
@@ -41,10 +41,11 @@ void TooltipLayer::follow(const core::IntentRouter& router) {
         return;
     }
     if (next) {
-        auto measured =
-            render::measureText(*m_shaper, m_style.text.font, m_style.text.size, next->text);
-        if (measured) {
-            m_measured = std::move(*measured);
+        auto lines =
+            render::layoutText(*m_shaper, m_style.text.font, m_style.text.size, next->text,
+                               {.flow = render::TextFlow::Wrap, .maxWidth = m_style.maxTextWidth});
+        if (lines) {
+            m_lines = std::move(*lines);
         } else {
             next.reset(); // Text that cannot be drawn gets no tooltip.
         }
@@ -74,9 +75,8 @@ std::optional<Rect> TooltipLayer::boxBounds() const {
         return std::nullopt;
     }
     const Rect area = bounds();
-    const Size size{.width = m_measured.size.width + m_style.padding.left + m_style.padding.right,
-                    .height =
-                        m_measured.size.height + m_style.padding.top + m_style.padding.bottom};
+    const Size size{.width = m_lines.size.width + m_style.padding.left + m_style.padding.right,
+                    .height = m_lines.size.height + m_style.padding.top + m_style.padding.bottom};
     const Point at = m_target->position;
     // Below the pointer, or above it where there is no room; never past the left edge.
     const float left =
@@ -100,9 +100,11 @@ void TooltipLayer::paint(render::Painter& painter) const {
     const render::CornerRadii radii = render::CornerRadii::all(m_style.cornerRadius);
     painter.fillRoundedRect(*box, radii, m_style.background);
     painter.strokeBorder(*box, radii, 1.0F, m_style.border);
-    painter.drawGlyphRun(Point{.x = box->left() + m_style.padding.left,
-                               .y = box->top() + m_style.padding.top + m_measured.baseline},
-                         m_measured.run, m_style.text.color);
+    render::drawText(painter,
+                     Rect{.origin = {.x = box->left() + m_style.padding.left,
+                                     .y = box->top() + m_style.padding.top},
+                          .size = m_lines.size},
+                     m_lines, m_style.text.color);
 }
 
 bool TooltipLayer::hitTest(Point /*position*/) const {

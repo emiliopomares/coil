@@ -9,6 +9,7 @@
 #include <coil/layout/box_constraints.hpp>
 #include <coil/render/draw_list.hpp>
 #include <coil/render/painter.hpp>
+#include <coil/render/text_layout.hpp>
 #include <coil/render/text_shaper.hpp>
 #include <coil/widgets/alert_dialog.hpp>
 #include <coil/widgets/button.hpp>
@@ -61,7 +62,8 @@ AlertDialog::create(core::UiContext& context, const render::TextShaper& shaper,
     COIL_EXPECTS(!buttons.empty());
     COIL_EXPECTS(validLength(style.borderWidth) && validLength(style.cornerRadius) &&
                  validLength(style.padding) && validLength(style.spacing) &&
-                 validLength(style.minPanelWidth) && validLength(style.margin));
+                 validLength(style.minPanelWidth) && validLength(style.maxMessageWidth) &&
+                 validLength(style.margin));
     Expected<std::unique_ptr<Label>> titleLabel =
         Label::create(context, shaper, style.title, std::move(title));
     if (!titleLabel) {
@@ -75,6 +77,7 @@ AlertDialog::create(core::UiContext& context, const render::TextShaper& shaper,
     auto dialog = std::make_unique<AlertDialog>(ConstructionKey{}, context, style);
     dialog->m_title = &dialog->addChild(std::move(*titleLabel));
     dialog->m_message = &dialog->addChild(std::move(*messageLabel));
+    dialog->m_message->setFlow(render::TextFlow::Wrap);
     for (std::size_t index = 0; index < buttons.size(); ++index) {
         Expected<std::unique_ptr<Button>> button =
             Button::create(context, shaper, style.button, buttons.at(index));
@@ -138,16 +141,20 @@ foundation::Size AlertDialog::buttonRow() const {
 }
 
 foundation::Size AlertDialog::measureContent(const layout::BoxConstraints& constraints) {
-    const foundation::Size natural = panelSize();
+    const foundation::Size natural = panelSize(constraints.maxWidth() - (2.0F * m_style.margin));
     return constraints.constrain(foundation::Size{
         .width = constraints.hasBoundedWidth() ? constraints.maxWidth() : natural.width,
         .height = constraints.hasBoundedHeight() ? constraints.maxHeight() : natural.height});
 }
 
-foundation::Size AlertDialog::panelSize() {
+foundation::Size AlertDialog::panelSize(float maxWidth) {
     const layout::BoxConstraints loose = layout::BoxConstraints::unbounded();
     const foundation::Size title = m_title->measure(loose);
-    const foundation::Size message = m_message->measure(loose);
+    const float messageRoom =
+        std::clamp(maxWidth - (2.0F * m_style.padding), 0.0F, m_style.maxMessageWidth);
+    const foundation::Size message = m_message->measure(
+        layout::BoxConstraints::create(0.0F, messageRoom, 0.0F, layout::kUnbounded)
+            .value_or(loose));
     for (Button* const each : m_buttons) {
         static_cast<void>(each->measure(loose));
     }
@@ -160,8 +167,8 @@ foundation::Size AlertDialog::panelSize() {
 }
 
 void AlertDialog::arrangeContent(foundation::Rect contentBounds) {
-    const foundation::Size natural = panelSize();
     const float roomWidth = std::max(contentBounds.size.width - (2.0F * m_style.margin), 0.0F);
+    const foundation::Size natural = panelSize(roomWidth);
     const float roomHeight = std::max(contentBounds.size.height - (2.0F * m_style.margin), 0.0F);
     const foundation::Size panel{.width = std::min(natural.width, roomWidth),
                                  .height = std::min(natural.height, roomHeight)};

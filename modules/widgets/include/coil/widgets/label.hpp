@@ -9,9 +9,10 @@
 #include <coil/render/color.hpp>
 #include <coil/render/painter.hpp>
 #include <coil/render/text.hpp>
-#include <coil/render/text_measure.hpp>
+#include <coil/render/text_layout.hpp>
 #include <coil/render/text_shaper.hpp>
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -27,13 +28,14 @@ struct TextStyle {
     friend bool operator==(const TextStyle&, const TextStyle&) = default;
 };
 
-/// Where a label's line sits horizontally when its content is wider than the text. Vertically
-/// the line is always centred.
+/// Where a label's lines sit horizontally when its content is wider than they are. Vertically
+/// they are always centred.
 enum class TextAlignment : std::uint8_t { Start, Center, End };
 
-/// One line of text (EPIC-010). Measures as its shaped line; draws it aligned in its content
-/// rectangle, clipped to its bounds (by paintTree). Automation: role Label, name = its text.
-/// UI thread only. Borrows `shaper`, which must outlive the label.
+/// Text to read (EPIC-010), in a line for each line break in it, and as setFlow() says where it is
+/// wider than its room. Measures as its lines; draws them aligned in its content rectangle, clipped
+/// to its bounds (by paintTree). Automation: role Label, name = its text. UI thread only. Borrows
+/// `shaper`, which must outlive the label.
 class Label : public core::Widget {
     struct ConstructionKey {
         explicit ConstructionKey() = default;
@@ -49,7 +51,7 @@ public:
 
     /// For create() only (passkey).
     Label(ConstructionKey key, core::UiContext& context, const render::TextShaper& shaper,
-          TextStyle style, std::string text, render::MeasuredText measured);
+          TextStyle style, std::string text, render::TextLayout lines);
 
     /// Replaces the text and invalidates. Fails as create() does, keeping the current text.
     [[nodiscard]] Expected<void> setText(std::string text);
@@ -66,19 +68,32 @@ public:
 
     [[nodiscard]] TextAlignment alignment() const noexcept { return m_alignment; }
 
+    /// What happens to lines wider than the label's room (default Overflow: they are clipped), and
+    /// how many lines there may be, 0 for any number; the last one then ends in "…".
+    void setFlow(render::TextFlow flow, std::size_t maxLines = 0);
+
+    /// The lines as they are drawn (from the last layout).
+    [[nodiscard]] const render::TextLayout& lines() const noexcept { return m_lines; }
+
 protected:
-    /// The shaped line's size (advance x line height), constrained.
+    /// The size of its lines in the room that `constraints` give, constrained.
     [[nodiscard]] foundation::Size
     measureContent(const layout::BoxConstraints& constraints) override;
-    /// The line, aligned in contentBounds(), baseline placed so the line is vertically centred.
+    /// Breaks the lines again if they were measured for more room than this.
+    void arrangeContent(foundation::Rect contentBounds) override;
+    /// The lines, aligned in contentBounds() and vertically centred.
     void paint(render::Painter& painter) const override;
     [[nodiscard]] core::AutomationInfo automationInfo() const override;
 
 private:
+    /// Sets m_lines for `maxWidth`.
+    void breakLines(float maxWidth);
+
     const render::TextShaper* m_shaper;
     TextStyle m_style;
     std::string m_text;
-    render::MeasuredText m_measured;
+    render::TextLayout m_lines;
+    render::TextLayoutOptions m_options;
     TextAlignment m_alignment = TextAlignment::Start;
 };
 

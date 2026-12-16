@@ -13,6 +13,7 @@
 #include <coil/platform/input_source.hpp>
 #include <coil/platform/window_system.hpp>
 #include <coil/render/color.hpp>
+#include <coil/render/text_layout.hpp>
 #include <coil/widgets/button.hpp>
 #include <coil/widgets/checkbox.hpp>
 #include <coil/widgets/label.hpp>
@@ -242,6 +243,20 @@ void addChoices(Builder& build, coil::widgets::GridPanel& grid, const Report& re
               });
 }
 
+void addLabels(Builder& build, coil::widgets::GridPanel& grid) {
+    using coil::render::TextFlow;
+    const std::string text = "A label goes on in the next line where its text is wider than its "
+                             "room, or ends in an ellipsis. Make the window narrower to see both.";
+    for (const TextFlow flow : {TextFlow::Wrap, TextFlow::Ellipsis}) {
+        build.add(build.row(grid, flow == TextFlow::Wrap ? "Wrapped" : "Cut"),
+                  build.label(text, build.theme().textStyle()),
+                  [&build, flow](coil::widgets::Label& label) {
+                      label.setFlow(flow);
+                      build.fill(label);
+                  });
+    }
+}
+
 void addText(Builder& build, coil::widgets::GridPanel& grid, const Report& report) {
     using coil::widgets::TextField;
     build.add(build.row(grid, "Text field"), build.textField(""),
@@ -363,6 +378,7 @@ Expected<Tree> buildTree(coil::core::UiContext& context, const AppServices& serv
         coil::foundation::Insets{.left = 20.0F, .top = 20.0F, .right = 20.0F, .bottom = 20.0F}))));
     addButtons(build, **grid, report);
     addChoices(build, **grid, report);
+    addLabels(build, **grid);
     addText(build, **grid, report);
     addNumbers(build, **grid, report);
     scroll.setContent(std::move(*grid));

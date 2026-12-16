@@ -12,6 +12,7 @@
 #include <coil/render/draw_list.hpp>
 #include <coil/render/testing/fake_text_engine.hpp>
 #include <coil/render/text.hpp>
+#include <coil/render/text_layout.hpp>
 #include <coil/widgets/label.hpp>
 
 #include <gtest/gtest.h>
@@ -169,6 +170,34 @@ TEST(Label, AutomationNameIsItsText) {
     ASSERT_NE(label, nullptr);
     EXPECT_EQ(label->automationSnapshot().info.role, AutomationRole::Label);
     EXPECT_EQ(label->automationSnapshot().info.name, "Hi");
+}
+
+/// Puts `label` in a root of `width` x 100, at the height it measures.
+void layOut(Label& label, float width) {
+    ASSERT_TRUE(coil::layout::layoutRoot(label, {.width = width, .height = 100.0F}).has_value());
+}
+
+TEST(Label, WrapsToTheRoomItGets) {
+    UiContext context;
+    FakeTextEngine engine;
+    auto label =
+        Label::create(context, engine, {.font = engine.addFont({}), .size = 20.0F}, "aaa bbb ccc");
+    ASSERT_TRUE(label.has_value());
+    layOut(**label, 70.0F);
+    EXPECT_EQ((*label)->lines().lines.size(), 1U) << "by default a line is clipped";
+    (*label)->setFlow(coil::render::TextFlow::Wrap);
+    layOut(**label, 70.0F);
+    EXPECT_EQ((*label)->lines().lines.size(), 2U);
+    EXPECT_EQ((*label)->measuredSize().height, 100.0F) << "the root is tight";
+    layOut(**label, 30.0F);
+    EXPECT_EQ((*label)->lines().lines.size(), 3U);
+    layOut(**label, 200.0F);
+    EXPECT_EQ((*label)->lines().lines.size(), 1U);
+    ASSERT_TRUE((*label)->setText("a\nb").has_value());
+    layOut(**label, 200.0F);
+    EXPECT_EQ((*label)->lines().lines.size(), 2U);
+    (*label)->setFlow(coil::render::TextFlow::Wrap, 1);
+    EXPECT_EQ((*label)->lines().size.width, 20.0F) << "a and an ellipsis";
 }
 
 } // namespace
