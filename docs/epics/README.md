@@ -22,7 +22,10 @@ implemented one at a time. An epic has no code of its own; it is done when all i
 | [EPIC-015](EPIC-015-editor-scale.md) | Editor scale: load-bearing decisions, proven under load | Proposed |
 | [EPIC-016](EPIC-016-widget-input-routing.md) | Widget input routing: hit testing, bubbling, capture, hover and focus | In Progress |
 
-Epic numbers are identifiers in order of creation, not a work order. **Current work order** (roadmap
+**Since 2026-12-16 the order of work is [../architecture/ROADMAP.md](../architecture/ROADMAP.md).** The
+orders below are kept as history.
+
+Epic numbers are identifiers in order of creation, not a work order. **Earlier work order** (roadmap
 to a button, 2026-11-01; EPIC-005 done 2026-11-02):
 
 1. EPIC-004 (layout engine): specs 1–4 done; `Grid` and the dump paused until after Milestone 1.

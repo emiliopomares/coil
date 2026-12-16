@@ -1,0 +1,87 @@
+# Roadmap: from today's widgets to a Slate-class editor toolkit
+
+> Status: **Active** (2026-12-16). Requested by the user after the comparison with Unreal's Slate.
+> It sets the order of work. It does not replace ADRs, and [PRODUCT-SCOPE.md](PRODUCT-SCOPE.md) §2
+> still says what Coil leaves out.
+
+## How the work runs
+- Each step is one working slice: code, tests, an example that uses it, then one commit after
+  `tools/check.sh` passes.
+- Steps run in order without asking. Only the decisions in "Needs the user" wait for an answer, and
+  steps that depend on them are placed late so nothing else stops.
+- A widget goes into `modules/widgets` only when an example uses it. Examples then drop their own
+  versions.
+- Widgets take callbacks and plain setters first (CLAUDE.md §2). Binding to commands and properties
+  comes in stage 5.
+
+## Stages
+
+### 0. Finish what is open
+| Step | Result |
+|------|--------|
+| 0.1 | `material_editor`: canvas with a live preview in every node |
+| 0.2 | Native macOS menu bar and file dialogs (ADR-0021) |
+
+### 1. Foundation
+| Step | Result |
+|------|--------|
+| 1.1 | Core: visibility and enabled state for every widget, inherited by children |
+| 1.2 | Layout panels as widgets: row, column, grid, wrap, and a switcher that shows one child |
+| 1.3 | `ScrollView` with scroll bars |
+| 1.4 | Popup layer: tooltips, nested menus, dialogs with any buttons |
+| 1.5 | `Theme`: one set of colours and sizes that every widget style can be made from |
+| 1.6 | `Image` widget and image brushes: scaled, tinted, nine-slice |
+
+### 2. Text and values
+| Step | Result |
+|------|--------|
+| 2.1 | Clipboard port; editing intents (move by word, select, delete, copy, paste) |
+| 2.2 | `TextField`: caret, selection, undo, placeholder, validation |
+| 2.3 | `Checkbox`, radio group, `Slider`, `ProgressBar`, draggable `NumberField`, vector fields |
+| 2.4 | `Label` wrapping, ellipsis and several lines |
+| 2.5 | `Toolbar` and shared commands (name, icon, shortcut, enabled, checked), used by menus too |
+| 2.6 | `material_editor` finished with these: files, menus, toolbar, unsaved-changes dialog |
+
+### 3. Data and layout
+| Step | Result |
+|------|--------|
+| 3.1 | Virtualised `ListView`: only visible rows exist; single and multiple selection |
+| 3.2 | `TableView` (sorting, column widths), `TileView`, multiple selection and rename in `TreeView` |
+| 3.3 | Drag and drop between widgets in `core`: payload, preview, accept or reject |
+| 3.4 | Saved and restored dock layouts (ADR-0012) — needs decision B |
+
+### 4. Editor widgets
+| Step | Result |
+|------|--------|
+| 4.1 | Collapsible section; details panel built from a description of the data |
+| 4.2 | Colour picker, search box, breadcrumbs, notifications |
+| 4.3 | Node graph and timeline moved from the examples into the library |
+| 4.4 | Curve editor |
+| 4.5 | Widget inspector on the automation tree |
+| 4.6 | Menu bar drawn by Coil, for Windows and Linux |
+
+### 5. Depth
+| Step | Result |
+|------|--------|
+| 5.1 | Performance budgets and a stress example (EPIC-015), then partial layout and paint caching |
+| 5.2 | Animation: eased values driven by the frame clock |
+| 5.3 | Subtree transforms and opacity, shadows |
+| 5.4 | Commands and properties with binding (EPIC-009) |
+| 5.5 | Font fallback and emoji; input methods; multi-line and rich text editing |
+| 5.6 | Right-to-left text and localisation — needs decision C |
+| 5.7 | Vulkan backend (ADR-0009 order), then Metal |
+| 5.8 | Plugin host (ADR-0011), touch, pen and gamepad, screen-reader bridges |
+
+## Needs the user
+| | Decision | Recommended | Blocks |
+|-|----------|-------------|--------|
+| A | Accept [ADR-0021](../adr/0021-native-menu-bar-and-file-dialogs.md) | Accept | Nothing; the menu kind was already chosen |
+| B | Let `docking` depend on `json` in `tools/layering.json`. OVERVIEW §3 already lists it, the checker does not | Allow | 3.4 |
+| C | A library for right-to-left text (ADR-0018) | Choose when 5.5 is done | 5.6 |
+| D | Let `tools/check.sh` run clang-tidy on several files at once, and cover `.mm` files | Allow | Nothing; lint takes most of the gate time |
+
+## Progress
+| Step | State |
+|------|-------|
+| 0.1 | Built; gates running |
+| 0.2 | Built; gates next |
