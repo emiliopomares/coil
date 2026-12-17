@@ -181,7 +181,7 @@ void expectRuns(const std::vector<Use>& steps) {
 }
 
 TEST(WidgetGallery, ClicksReachTheirWidgetsAndAreReported) {
-    expectRuns({{.report = "Nothing has changed yet", .text = "Snap", .typed = {}, .key = {}},
+    expectRuns({{.report = "F12 shows how it is made", .text = "Snap", .typed = {}, .key = {}},
                 {.report = "Snap is on", .text = "Mix", .typed = {}, .key = {}},
                 {.report = "Blend is Mix", .text = "Disabled", .typed = {}, .key = {}},
                 {.report = "Blend is Mix", .text = "Plain", .typed = {}, .key = {}},
@@ -225,6 +225,20 @@ TEST(WidgetGallery, TheShapeOfACurveChangesAtItsSelectedKey) {
                       Use{.report = "Key 3 is Stepped", .text = {}, .typed = {}, .key = {}}}};
     EXPECT_EQ(run.result, 0);
     EXPECT_EQ(run.next, 4U);
+}
+
+TEST(WidgetGallery, TheInspectorShowsAWidgetThatIsPickedWithoutPressingIt) {
+    const auto close = [](AppRun& app) {
+        EXPECT_TRUE(app.shows("button \"Plain\"")) << "in the tree and the details";
+        EXPECT_TRUE(app.shows("F12 shows how it is made")) << "no click was reported";
+        app.press(Key::F12);
+    };
+    const AppRun run{{Use{.report = {}, .text = {}, .typed = {}, .key = Key::F12},
+                      Use{.report = {}, .text = "Pick", .typed = {}, .key = {}},
+                      Use{.report = {}, .text = "Plain", .typed = {}, .key = {}}, close}};
+    EXPECT_EQ(run.result, 0);
+    EXPECT_EQ(run.next, 4U);
+    EXPECT_FALSE(run.shows("Pick"));
 }
 
 TEST(WidgetGallery, ANotificationComesUpAndItsActionClosesIt) {

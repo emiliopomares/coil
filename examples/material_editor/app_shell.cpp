@@ -18,6 +18,7 @@
 #include <coil/widgets/actions.hpp>
 #include <coil/widgets/alert_dialog.hpp>
 #include <coil/widgets/toolbar.hpp>
+#include <coil/widgets/widget_inspector.hpp>
 
 #include <array>
 #include <cmath>
@@ -77,7 +78,8 @@ Shortcut command(Key key, bool shift = false) {
 } // namespace
 
 void addActions(coil::widgets::ActionSet& actions, Editor& editor, FileCommands& files,
-                std::function<bool()> isBlocked, std::function<void()> addNode) {
+                coil::widgets::WidgetInspector& inspector, std::function<bool()> isBlocked,
+                std::function<void()> addNode) {
     const auto add = [&actions, &isBlocked](ShellAction action, std::string label,
                                             std::optional<Shortcut> shortcut,
                                             std::function<void()> run) {
@@ -96,6 +98,14 @@ void addActions(coil::widgets::ActionSet& actions, Editor& editor, FileCommands&
     add(ShellAction::Close, "Close", command(Key::W), [&files] { files.close(); });
     add(ShellAction::AddNode, "Add Node...", Shortcut{.key = Key::A, .modifiers = {.shift = true}},
         std::move(addNode));
+    // Also while a dialog is open, which can then be inspected.
+    actions.add({.id = idOf(ShellAction::Inspector),
+                 .label = "Widget Inspector",
+                 .shortcut = Shortcut{.key = Key::F12, .modifiers = {}},
+                 .alternates = {},
+                 .run = [&inspector] { inspector.setOpen(!inspector.isOpen()); },
+                 .isEnabled = {},
+                 .isChecked = [&inspector] { return inspector.isOpen(); }});
 
     const auto addCommand = [&actions, &editor, &isBlocked](Command what, std::string label,
                                                             std::optional<Shortcut> shortcut,
@@ -140,7 +150,8 @@ std::vector<coil::widgets::ActionMenu> appMenus() {
         {.title = "Window",
          .groups = {{idOf(Command::FrameAll), idOf(Command::ActualSize), idOf(Command::ZoomIn),
                      idOf(Command::ZoomOut)},
-                    {idOf(Command::Previews), idOf(Command::Minimap)}}}};
+                    {idOf(Command::Previews), idOf(Command::Minimap)},
+                    {idOf(ShellAction::Inspector)}}}};
 }
 
 void fillToolbar(coil::widgets::Toolbar& bar) {

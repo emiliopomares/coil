@@ -26,6 +26,7 @@
 #include <coil/widgets/toolbar.hpp>
 #include <coil/widgets/tooltip_layer.hpp>
 #include <coil/widgets/tree_view.hpp>
+#include <coil/widgets/widget_inspector.hpp>
 
 namespace coil::widgets {
 
@@ -350,6 +351,18 @@ CurveEditorStyle Theme::curveEditorStyle() const {
     style.disabled = disabledText;
     style.focusRing = focusRing;
     style.cornerRadius = cornerRadius;
+    return style;
+}
+
+WidgetInspectorStyle Theme::inspectorStyle() const {
+    WidgetInspectorStyle style;
+    style.panel = panelStyle();
+    style.panel.border = border;
+    style.button = buttonStyle();
+    style.tree = treeStyle();
+    style.details = dimTextStyle();
+    style.mark = accent;
+    style.spacing = spacing;
     return style;
 }
 

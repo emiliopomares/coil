@@ -16,6 +16,12 @@ public:
     /// True for the null handle (a default-constructed one). A non-null handle may still be stale.
     [[nodiscard]] constexpr bool isNull() const noexcept { return m_generation == 0; }
 
+    /// A number that no other handle of the same UiContext has: for maps, and ids of items that
+    /// stand for widgets.
+    [[nodiscard]] constexpr std::uint64_t key() const noexcept {
+        return (std::uint64_t{m_generation} << 32U) | m_slot;
+    }
+
     friend constexpr bool operator==(WidgetHandle, WidgetHandle) noexcept = default;
 
 private:

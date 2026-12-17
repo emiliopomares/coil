@@ -15,6 +15,7 @@
 #include <coil/widgets/actions.hpp>
 #include <coil/widgets/alert_dialog.hpp>
 #include <coil/widgets/toolbar.hpp>
+#include <coil/widgets/widget_inspector.hpp>
 
 #include <cstdint>
 #include <functional>
@@ -25,7 +26,7 @@
 namespace material_editor {
 
 /// The actions that are not a Command of the Editor.
-enum class ShellAction : std::uint8_t { New, Open, Save, SaveAs, Close, AddNode };
+enum class ShellAction : std::uint8_t { New, Open, Save, SaveAs, Close, AddNode, Inspector };
 
 [[nodiscard]] constexpr coil::platform::MenuCommand idOf(Command command) noexcept {
     return {.value = 1U + static_cast<std::uint32_t>(command)};
@@ -36,9 +37,10 @@ enum class ShellAction : std::uint8_t { New, Open, Save, SaveAs, Close, AddNode 
 }
 
 /// Everything the user can do, as actions with their labels and shortcuts. They are disabled while
-/// `isBlocked`. `addNode` opens the menu of nodes. The set borrows `editor` and `files`.
+/// `isBlocked`. `addNode` opens the menu of nodes. The set borrows the rest.
 void addActions(coil::widgets::ActionSet& actions, Editor& editor, FileCommands& files,
-                std::function<bool()> isBlocked, std::function<void()> addNode);
+                coil::widgets::WidgetInspector& inspector, std::function<bool()> isBlocked,
+                std::function<void()> addNode);
 
 /// File, Edit and Window.
 [[nodiscard]] std::vector<coil::widgets::ActionMenu> appMenus();

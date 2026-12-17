@@ -389,6 +389,21 @@ TEST(MaterialEditorApp, TheMenusFollowTheEditorsState) {
     EXPECT_EQ(run.result, 0);
 }
 
+/// Expects the widget inspector to be there, and checked in the menu, or neither.
+AppRun::Step expectInspector(bool isOpen) {
+    return [isOpen](AppRun& app, const Seen& seen) {
+        EXPECT_EQ(seen.shows("Pick"), isOpen);
+        const auto* const entry = app.menuBar.find("Window", "Widget Inspector");
+        EXPECT_EQ(entry != nullptr && entry->checked, isOpen);
+    };
+}
+
+TEST(MaterialEditorApp, TheWindowMenuOpensTheWidgetInspector) {
+    const AppRun run{{expectInspector(false), choose("Window", "Widget Inspector"), look,
+                      expectInspector(true), press(Key::F12), look, expectInspector(false)}};
+    EXPECT_EQ(run.result, 0);
+}
+
 TEST(MaterialEditorApp, AnImageNodesButtonChoosesItsPicture) {
     const AppRun run{{[](AppRun& app, const Seen& seen) { app.click(seen.at("bricks.png")); },
                       [](AppRun& app, const Seen&) {

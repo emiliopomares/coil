@@ -32,6 +32,7 @@
 #include <coil/widgets/text_field.hpp>
 #include <coil/widgets/theme.hpp>
 #include <coil/widgets/tooltip_layer.hpp>
+#include <coil/widgets/widget_inspector.hpp>
 
 #include <algorithm>
 #include <array>
@@ -77,11 +78,13 @@ void reportError(const coil::Error& error) noexcept {
 class Loop final : public coil::platform::AppDelegate {
 public:
     Loop(coil::platform::InputSource& input, coil::platform::FrameScheduler& scheduler,
-         coil::core::UiWindow& ui, coil::widgets::TooltipLayer& tooltips)
+         coil::core::UiWindow& ui, coil::widgets::TooltipLayer& tooltips,
+         coil::widgets::WidgetInspector& inspector)
         : m_input{&input}
         , m_scheduler{&scheduler}
         , m_ui{&ui}
-        , m_tooltips{&tooltips} {}
+        , m_tooltips{&tooltips}
+        , m_inspector{&inspector} {}
 
     [[nodiscard]] Expected<coil::platform::IterationResult>
     iterate(std::span<const coil::platform::WindowEvent> events) override {
@@ -93,7 +96,15 @@ public:
             m_ui->handleWindowEvent(event);
         }
         for (const coil::platform::RawInputEvent& raw : m_input->pollInput()) {
-            m_ui->handleInput(raw);
+            const auto* const press = std::get_if<coil::platform::KeyPressed>(&raw);
+            if (press != nullptr && press->key == coil::platform::Key::F12) {
+                m_inspector->setOpen(!m_inspector->isOpen());
+            } else {
+                m_ui->handleInput(raw);
+            }
+        }
+        if (const Expected<void> shown = m_inspector->follow(); !shown) {
+            return std::unexpected{shown.error()};
         }
         m_tooltips->follow(m_ui->router());
         if (m_scheduler->frameDue()) {
@@ -109,6 +120,7 @@ private:
     coil::platform::FrameScheduler* m_scheduler;
     coil::core::UiWindow* m_ui;
     coil::widgets::TooltipLayer* m_tooltips;
+    coil::widgets::WidgetInspector* m_inspector;
 };
 
 /// Makes widgets and puts them into their parents. Keeps the first error, so that the gallery
@@ -553,6 +565,7 @@ void addTable(Builder& build, coil::widgets::GridPanel& grid, const Report& repo
 struct Tree {
     std::unique_ptr<coil::widgets::Panel> root;
     coil::widgets::TooltipLayer* tooltips = nullptr; ///< Owned by `root`.
+    coil::widgets::WidgetInspector* inspector = nullptr;
 };
 
 /// The rows in a scroll view, over a line for reports.
@@ -569,7 +582,7 @@ Expected<Tree> buildTree(coil::core::UiContext& context, const AppServices& serv
     auto& bar = rows.addChild(std::make_unique<coil::widgets::Panel>(
         context, coil::widgets::PanelStyle{.background = theme.canvas, .border = {}}));
     coil::widgets::Label* line = nullptr;
-    build.add(bar, build.label("Nothing has changed yet", theme.dimTextStyle()),
+    build.add(bar, build.label("F12 shows how it is made", theme.dimTextStyle()),
               [&build, &line](coil::widgets::Label& label) {
                   line = &label;
                   build.check(
@@ -605,6 +618,10 @@ Expected<Tree> buildTree(coil::core::UiContext& context, const AppServices& serv
     addTable(build, **grid, report);
     tree.root->addChild(std::move(notifications));
     scroll.setContent(std::move(*grid));
+    build.add(
+        *tree.root,
+        coil::widgets::WidgetInspector::create(context, *services.shaper, theme.inspectorStyle()),
+        [&tree](coil::widgets::WidgetInspector& made) { tree.inspector = &made; });
     tree.tooltips = &tree.root->addChild(std::make_unique<coil::widgets::TooltipLayer>(
         context, *services.shaper, *services.clock, theme.tooltipStyle()));
     if (build.failure()) {
@@ -629,7 +646,7 @@ Expected<void> runInWindow(const AppServices& services, WindowRendering& renderi
     if (!ui) {
         return std::unexpected{ui.error()};
     }
-    Loop loop{*services.input, scheduler, **ui, *tree->tooltips};
+    Loop loop{*services.input, scheduler, **ui, *tree->tooltips, *tree->inspector};
     coil::platform::OwnLoopRunner runner{*services.windows};
     return runner.run(loop);
 }

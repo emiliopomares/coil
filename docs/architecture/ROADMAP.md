@@ -103,3 +103,4 @@ A step is listed here once its commit is on `main`, so the list and the gates ag
 | 4.2 | Done: `ColorPicker`, and `ColorField` that opens it in the new `Popup`; `SearchBox` and a filter for `TreeView`; `Breadcrumbs`; `NotificationLayer` |
 | 4.3 | Done: `GraphCanvas`, which both node editors now use, and `TimelineView`, used by `video_editor`; an application derives from them and keeps its own data |
 | 4.4 | Done: `Curve` and `CurveEditor`; a tone curve over the histogram in `video_editor`, and a row in `widget_gallery`. One key is selected at a time |
+| 4.5 | Done: `WidgetInspector`, in `widget_gallery` and `material_editor` (F12): the tree of widgets, a picker, and what each widget says about itself |

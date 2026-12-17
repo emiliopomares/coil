@@ -21,7 +21,7 @@ TEST(Theme, EveryStyleUsesItsFontSizeAndTextColour) {
          std::array{theme.textStyle(), theme.buttonStyle().text, theme.dropdownStyle().text,
                     theme.menuStyle().text, theme.tooltipStyle().text, theme.treeStyle().text,
                     theme.dialogStyle().button.text, theme.textFieldStyle().text,
-                    theme.timelineStyle().text}) {
+                    theme.timelineStyle().text, theme.inspectorStyle().tree.text}) {
         EXPECT_EQ(style, expected);
     }
 }

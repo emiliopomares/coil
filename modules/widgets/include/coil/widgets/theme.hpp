@@ -27,6 +27,7 @@
 #include <coil/widgets/toolbar.hpp>
 #include <coil/widgets/tooltip_layer.hpp>
 #include <coil/widgets/tree_view.hpp>
+#include <coil/widgets/widget_inspector.hpp>
 
 namespace coil::widgets {
 
@@ -100,6 +101,7 @@ struct Theme {
     [[nodiscard]] GraphCanvasStyle graphCanvasStyle() const;
     [[nodiscard]] TimelineStyle timelineStyle() const;
     [[nodiscard]] CurveEditorStyle curveEditorStyle() const;
+    [[nodiscard]] WidgetInspectorStyle inspectorStyle() const;
 };
 
 } // namespace coil::widgets

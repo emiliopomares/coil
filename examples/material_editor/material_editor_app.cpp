@@ -32,6 +32,7 @@
 #include <coil/widgets/theme.hpp>
 #include <coil/widgets/toolbar.hpp>
 #include <coil/widgets/tooltip_layer.hpp>
+#include <coil/widgets/widget_inspector.hpp>
 
 #include <cstdio>
 #include <expected>
@@ -141,6 +142,7 @@ struct Tree {
     std::unique_ptr<coil::widgets::Panel> root;
     EditorViews views;
     coil::widgets::Toolbar* toolbar = nullptr;
+    coil::widgets::WidgetInspector* inspector = nullptr;
     coil::widgets::TooltipLayer* tooltips = nullptr;
 };
 
@@ -160,8 +162,9 @@ void place(coil::core::Widget& widget, float height) {
 }
 
 /// The tool bar, the canvas and the status bar, under the context menu, notifications and tooltips.
-Tree buildTree(coil::core::UiContext& context, Document& document, const AppServices& services,
-               const TextCache& text, const coil::widgets::ActionSet& actions) {
+Expected<Tree> buildTree(coil::core::UiContext& context, Document& document,
+                         const AppServices& services, const TextCache& text,
+                         const coil::widgets::ActionSet& actions) {
     const coil::widgets::Theme theme = themeOf(services);
     Tree tree{.root = std::make_unique<coil::widgets::Panel>(context), .views = {}};
     auto rows = coil::widgets::makeColumn(context,
@@ -179,6 +182,12 @@ Tree buildTree(coil::core::UiContext& context, Document& document, const AppServ
     tree.views.notifications =
         &tree.root->addChild(std::make_unique<coil::widgets::NotificationLayer>(
             context, *services.shaper, *services.clock, theme.notificationStyle()));
+    Expected<std::unique_ptr<coil::widgets::WidgetInspector>> inspector =
+        coil::widgets::WidgetInspector::create(context, *services.shaper, theme.inspectorStyle());
+    if (!inspector) {
+        return std::unexpected{inspector.error()};
+    }
+    tree.inspector = &tree.root->addChild(std::move(*inspector));
     tree.tooltips = &tree.root->addChild(std::make_unique<coil::widgets::TooltipLayer>(
         context, *services.shaper, *services.clock, theme.tooltipStyle()));
     return tree;
@@ -212,6 +221,7 @@ public:
         , m_canvas{tree.views.canvas}
         , m_menu{tree.views.menu}
         , m_toolbar{tree.toolbar}
+        , m_inspector{tree.inspector}
         , m_tooltips{tree.tooltips}
         , m_actions{&actions}
         , m_prompt{context, *services.shaper, themeOf(services).dialogStyle(), *tree.root}
@@ -226,7 +236,8 @@ public:
                        },
                    .quit = [this] { m_quit = true; }}} {
         addActions(
-            actions, editor, m_files, [this] { return m_prompt.isOpen() || m_files.isWaiting(); },
+            actions, editor, m_files, *m_inspector,
+            [this] { return m_prompt.isOpen() || m_files.isWaiting(); },
             [this, &editor] {
                 const coil::foundation::Rect view = m_canvas->bounds();
                 editor.openAddMenu({.x = view.left() + (view.size.width / 2.0F),
@@ -260,6 +271,9 @@ public:
             return std::unexpected{focused.error()};
         }
         m_toolbar->refresh();
+        if (const Expected<void> shown = m_inspector->follow(); !shown) {
+            return std::unexpected{shown.error()};
+        }
         m_tooltips->follow(*m_router);
         if (m_services->menuBar != nullptr) {
             m_services->menuBar->setMenus(m_actions->menus(m_menus));
@@ -296,6 +310,7 @@ private:
     MaterialCanvas* m_canvas;
     coil::widgets::ContextMenu* m_menu;
     coil::widgets::Toolbar* m_toolbar;
+    coil::widgets::WidgetInspector* m_inspector;
     coil::widgets::TooltipLayer* m_tooltips;
     coil::widgets::ActionSet* m_actions;
     coil::core::IntentRouter* m_router = nullptr;
@@ -316,7 +331,11 @@ Expected<void> runInWindow(const AppServices& services, WindowRendering& renderi
     const TextCache text{*services.shaper, services.font, kUiFontSize};
     Document document;
     coil::widgets::ActionSet actions;
-    Tree tree = buildTree(context, document, services, text, actions);
+    Expected<Tree> built = buildTree(context, document, services, text, actions);
+    if (!built) {
+        return std::unexpected{built.error()};
+    }
+    Tree& tree = *built;
     coil::render::RenderBackend& renderer = rendering.renderer();
     Editor editor{document, tree.views, renderer, services.loadImage, *services.log};
     MaterialDesk desk{context, services, document, editor, window, tree, actions};
