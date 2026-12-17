@@ -12,6 +12,7 @@
 #include <coil/widgets/panels.hpp>
 #include <coil/widgets/scroll_view.hpp>
 #include <coil/widgets/slider.hpp>
+#include <coil/widgets/toolbar.hpp>
 #include <coil/widgets/tooltip_layer.hpp>
 #include <coil/widgets/tree_view.hpp>
 
@@ -70,6 +71,7 @@ struct Theme {
     [[nodiscard]] CheckStyle checkStyle() const;
     [[nodiscard]] SliderStyle sliderStyle() const;
     [[nodiscard]] ProgressBarStyle progressBarStyle() const;
+    [[nodiscard]] ToolbarStyle toolbarStyle() const;
 };
 
 } // namespace coil::widgets

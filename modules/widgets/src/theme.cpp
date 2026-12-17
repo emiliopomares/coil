@@ -11,6 +11,7 @@
 #include <coil/widgets/scroll_view.hpp>
 #include <coil/widgets/slider.hpp>
 #include <coil/widgets/theme.hpp>
+#include <coil/widgets/toolbar.hpp>
 #include <coil/widgets/tooltip_layer.hpp>
 #include <coil/widgets/tree_view.hpp>
 
@@ -101,6 +102,18 @@ ProgressBarStyle Theme::progressBarStyle() const {
     ProgressBarStyle style;
     style.track = control;
     style.fill = accent;
+    return style;
+}
+
+ToolbarStyle Theme::toolbarStyle() const {
+    ToolbarStyle style;
+    style.panel = panelStyle();
+    style.button.hovered = hovered;
+    style.button.pressed = pressed;
+    style.button.checked = selection;
+    style.button.focusRing = focusRing;
+    style.button.cornerRadius = cornerRadius;
+    style.separator = border;
     return style;
 }
 
