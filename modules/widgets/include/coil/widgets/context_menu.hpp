@@ -83,6 +83,7 @@ struct ContextMenuStyle {
 /// item's label (in the last open submenu that has one), enabled while open. UI thread only.
 /// Borrows `shaper`, which must outlive the menu.
 class ContextMenu : public core::Widget {
+protected:
     struct ConstructionKey {
         explicit ConstructionKey() = default;
     };
@@ -92,7 +93,7 @@ public:
     [[nodiscard]] static std::unique_ptr<ContextMenu>
     create(core::UiContext& context, const render::TextShaper& shaper, ContextMenuStyle style);
 
-    /// For create() only (passkey).
+    /// For create() and derived classes (passkey).
     ContextMenu(ConstructionKey key, core::UiContext& context, const render::TextShaper& shaper,
                 ContextMenuStyle style);
 

@@ -15,6 +15,7 @@
 #include <coil/widgets/item_view.hpp>
 #include <coil/widgets/label.hpp>
 #include <coil/widgets/line_editor.hpp>
+#include <coil/widgets/menu_strip.hpp>
 #include <coil/widgets/notification_layer.hpp>
 #include <coil/widgets/panels.hpp>
 #include <coil/widgets/popup.hpp>
@@ -163,6 +164,17 @@ DragLayerStyle Theme::dragLayerStyle() const {
     DragLayerStyle style;
     style.text = textStyle();
     style.border = border;
+    style.cornerRadius = cornerRadius;
+    return style;
+}
+
+MenuStripStyle Theme::menuStripStyle() const {
+    MenuStripStyle style;
+    style.text = textStyle();
+    style.background = panel;
+    style.hovered = control;
+    style.open = hovered;
+    style.menu = menuStyle();
     style.cornerRadius = cornerRadius;
     return style;
 }

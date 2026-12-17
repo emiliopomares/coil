@@ -17,6 +17,7 @@
 #include <coil/widgets/item_view.hpp>
 #include <coil/widgets/label.hpp>
 #include <coil/widgets/line_editor.hpp>
+#include <coil/widgets/menu_strip.hpp>
 #include <coil/widgets/notification_layer.hpp>
 #include <coil/widgets/panels.hpp>
 #include <coil/widgets/popup.hpp>
@@ -76,6 +77,8 @@ struct Theme {
     [[nodiscard]] ButtonStyle primaryButtonStyle() const;
     [[nodiscard]] DropdownStyle dropdownStyle() const;
     [[nodiscard]] ContextMenuStyle menuStyle() const;
+    /// For a menu bar inside the window.
+    [[nodiscard]] MenuStripStyle menuStripStyle() const;
     [[nodiscard]] TooltipStyle tooltipStyle() const;
     [[nodiscard]] DragLayerStyle dragLayerStyle() const;
     [[nodiscard]] AlertDialogStyle dialogStyle() const;

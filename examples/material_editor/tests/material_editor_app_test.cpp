@@ -104,8 +104,10 @@ Expected<coil::Image> fakeLoad(const std::string& path) {
 struct AppRun {
     using Step = std::function<void(AppRun&, const Seen&)>;
 
-    explicit AppRun(std::vector<Step> script)
+    /// `menusInWindow`: as on a platform without a menu bar.
+    explicit AppRun(std::vector<Step> script, bool menusInWindow = false)
         : steps(std::move(script))
+        , hasMenuBar(!menusInWindow)
         , result(run()) {}
 
     int run() {
@@ -133,7 +135,7 @@ struct AppRun {
                           }},
                 .assets = "/assets",
                 .dialogs = &dialogs,
-                .menuBar = &menuBar},
+                .menuBar = hasMenuBar ? &menuBar : nullptr},
             renderer);
     }
 
@@ -194,6 +196,7 @@ struct AppRun {
     }
 
     std::vector<Step> steps;
+    bool hasMenuBar;
     coil::platform::testing::FakeClock clock;
     coil::platform::testing::FakeWindowSystem windows{clock};
     coil::render::testing::RecordingRenderBackend renderer;
@@ -387,6 +390,27 @@ TEST(MaterialEditorApp, TheMenusFollowTheEditorsState) {
     EXPECT_TRUE(run.logged("added: Image #9")) << run.log.str();
     EXPECT_TRUE(run.logged("undone: Add node")) << run.log.str();
     EXPECT_EQ(run.result, 0);
+}
+
+/// What the status bar says of the nodes, e.g. "8 nodes, 2 selected".
+std::string nodeCount(const Seen& seen) {
+    const auto found = std::ranges::find_if(
+        seen.texts, [](const std::string& text) { return text.contains(" nodes, "); });
+    return found != seen.texts.end() ? found->substr(0, found->find("    ")) : std::string{};
+}
+
+TEST(MaterialEditorApp, WithoutAMenuBarTheMenusAreInTheWindow) {
+    const auto isLeftAlone = [](AppRun&, const Seen& seen) {
+        EXPECT_FALSE(seen.shows("Duplicate")) << "the menu is closed";
+        EXPECT_EQ(nodeCount(seen), "8 nodes, 8 selected");
+    };
+    const AppRun run{{clickOn("Edit"), clickOn("Select All"), look, isLeftAlone,
+                      // From the first menu to the next with the keyboard, and to its last entry.
+                      press(Key::F10), press(Key::Right), press(Key::Up), press(Key::Enter), look,
+                      clickOn("Edit"), clickOn("Duplicate"), look},
+                     true};
+    EXPECT_EQ(run.result, 0);
+    EXPECT_EQ(nodeCount(run.last), "16 nodes, 8 selected");
 }
 
 /// Expects the widget inspector to be there, and checked in the menu, or neither.

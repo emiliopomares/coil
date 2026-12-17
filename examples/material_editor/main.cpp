@@ -94,10 +94,10 @@ private:
     coil::render_software::SoftwareRenderBackend m_renderer;
 };
 
-/// Whether the command line asks for the software renderer.
-bool wantsSoftware(std::span<char* const> args) {
+/// Whether the command line has `option`.
+bool asksFor(std::span<char* const> args, std::string_view option) {
     return std::ranges::any_of(
-        args.subspan(1), [](const char* arg) { return std::string_view{arg} == "--software"; });
+        args.subspan(1), [option](const char* arg) { return std::string_view{arg} == option; });
 }
 
 Expected<std::string> readText(const std::string& path) {
@@ -130,10 +130,11 @@ Expected<void> writeText(const std::string& path, const std::string& text) {
 } // namespace
 
 /// Composition root (ADR-0004): the only place that chooses SDL3, FreeType and the renderer:
-/// OpenGL by default, the software renderer with `--software`.
+/// OpenGL by default, the software renderer with `--software`. `--window-menus` puts the menus in
+/// the window on platforms that have a menu bar too.
 int main(int argc, char** argv) {
-    const bool software =
-        wantsSoftware(std::span<char* const>{argv, static_cast<std::size_t>(argc)});
+    const std::span<char* const> args{argv, static_cast<std::size_t>(argc)};
+    const bool software = asksFor(args, "--software");
     auto windows = coil::platform_sdl3::createSdlWindowSystem({.openGl = !software});
     if (!windows) {
         reportError(windows.error());
@@ -175,7 +176,7 @@ int main(int argc, char** argv) {
         }
         return std::make_unique<GlRendering>(std::move(*context), std::move(*renderer));
     };
-    // Both are there on a desktop that has them; without, the editor does with less.
+    // Both are there on a desktop that has them; without, the editor does with less or its own.
     auto dialogs = coil::platform_sdl3::fileDialogsOf(system);
     auto menuBar = coil::platform_sdl3::menuBarOf(system);
     const coil::platform::SystemClock clock;
@@ -192,6 +193,6 @@ int main(int argc, char** argv) {
         .files = {.read = readText, .write = writeText},
         .assets = COIL_MATERIAL_EDITOR_ASSETS_DIR,
         .dialogs = dialogs ? &dialogs->get() : nullptr,
-        .menuBar = menuBar ? &menuBar->get() : nullptr};
+        .menuBar = menuBar && !asksFor(args, "--window-menus") ? &menuBar->get() : nullptr};
     return material_editor::runMaterialEditor(services, rendering);
 }

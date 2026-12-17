@@ -27,6 +27,7 @@
 #include <coil/render/render_backend.hpp>
 #include <coil/widgets/actions.hpp>
 #include <coil/widgets/context_menu.hpp>
+#include <coil/widgets/menu_strip.hpp>
 #include <coil/widgets/notification_layer.hpp>
 #include <coil/widgets/panels.hpp>
 #include <coil/widgets/theme.hpp>
@@ -141,6 +142,7 @@ private:
 struct Tree {
     std::unique_ptr<coil::widgets::Panel> root;
     EditorViews views;
+    coil::widgets::MenuStrip* menuStrip = nullptr; ///< None where the platform has a menu bar.
     coil::widgets::Toolbar* toolbar = nullptr;
     coil::widgets::WidgetInspector* inspector = nullptr;
     coil::widgets::TooltipLayer* tooltips = nullptr;
@@ -161,7 +163,8 @@ void place(coil::core::Widget& widget, float height) {
     COIL_EXPECTS(placed);
 }
 
-/// The tool bar, the canvas and the status bar, under the context menu, notifications and tooltips.
+/// The menus unless the platform has a bar for them, the tool bar, the canvas and the status bar,
+/// under the context menu, notifications and tooltips.
 Expected<Tree> buildTree(coil::core::UiContext& context, Document& document,
                          const AppServices& services, const TextCache& text,
                          const coil::widgets::ActionSet& actions) {
@@ -169,6 +172,10 @@ Expected<Tree> buildTree(coil::core::UiContext& context, Document& document,
     Tree tree{.root = std::make_unique<coil::widgets::Panel>(context), .views = {}};
     auto rows = coil::widgets::makeColumn(context,
                                           {.crossAxis = coil::layout::CrossAxisAlignment::Stretch});
+    if (services.menuBar == nullptr) {
+        tree.menuStrip = &rows->addChild(std::make_unique<coil::widgets::MenuStrip>(
+            context, *services.shaper, theme.menuStripStyle()));
+    }
     tree.toolbar = &rows->addChild(
         std::make_unique<coil::widgets::Toolbar>(context, actions, theme.toolbarStyle()));
     tree.views.canvas = &rows->addChild(
@@ -179,6 +186,9 @@ Expected<Tree> buildTree(coil::core::UiContext& context, Document& document,
     tree.root->addChild(std::move(rows));
     tree.views.menu = &tree.root->addChild(
         coil::widgets::ContextMenu::create(context, *services.shaper, theme.menuStyle()));
+    if (tree.menuStrip != nullptr) {
+        tree.root->addChild(tree.menuStrip->takePopup());
+    }
     tree.views.notifications =
         &tree.root->addChild(std::make_unique<coil::widgets::NotificationLayer>(
             context, *services.shaper, *services.clock, theme.notificationStyle()));
@@ -220,6 +230,8 @@ public:
         , m_window{window}
         , m_canvas{tree.views.canvas}
         , m_menu{tree.views.menu}
+        , m_menuStrip{tree.menuStrip}
+        , m_menuBar{services.menuBar != nullptr ? services.menuBar : tree.menuStrip}
         , m_toolbar{tree.toolbar}
         , m_inspector{tree.inspector}
         , m_tooltips{tree.tooltips}
@@ -254,14 +266,21 @@ public:
     void closeRequested() override { m_files.close(); }
 
     void keyPressed(const coil::platform::KeyPressed& press) override {
+        if (m_menuStrip != nullptr && press.key == coil::platform::Key::F10) {
+            m_menuStrip->openMenu(0);
+            return;
+        }
         static_cast<void>(m_actions->run(press));
     }
 
     [[nodiscard]] Expected<bool> update() override {
-        if (m_services->menuBar != nullptr) {
-            for (const coil::platform::MenuCommand chosen : m_services->menuBar->pollChosen()) {
-                static_cast<void>(m_actions->run(chosen));
+        if (m_menuStrip != nullptr) {
+            if (const Expected<void> focused = m_menuStrip->follow(*m_router); !focused) {
+                return std::unexpected{focused.error()};
             }
+        }
+        for (const coil::platform::MenuCommand chosen : m_menuBar->pollChosen()) {
+            static_cast<void>(m_actions->run(chosen));
         }
         m_files.poll();
         if (const Expected<void> asked = m_prompt.update(*m_router, m_canvas->handle()); !asked) {
@@ -275,9 +294,7 @@ public:
             return std::unexpected{shown.error()};
         }
         m_tooltips->follow(*m_router);
-        if (m_services->menuBar != nullptr) {
-            m_services->menuBar->setMenus(m_actions->menus(m_menus));
-        }
+        m_menuBar->setMenus(m_actions->menus(m_menus));
         if (const Expected<void> titled = updateTitle(); !titled) {
             return std::unexpected{titled.error()};
         }
@@ -309,6 +326,8 @@ private:
     coil::platform::WindowId m_window;
     MaterialCanvas* m_canvas;
     coil::widgets::ContextMenu* m_menu;
+    coil::widgets::MenuStrip* m_menuStrip;
+    coil::platform::MenuBar* m_menuBar; ///< The platform's, or the strip.
     coil::widgets::Toolbar* m_toolbar;
     coil::widgets::WidgetInspector* m_inspector;
     coil::widgets::TooltipLayer* m_tooltips;

@@ -47,8 +47,8 @@ struct Menu {
     friend bool operator==(const Menu&, const Menu&) = default;
 };
 
-/// Port: the operating system's own menu bar, outside Coil's windows (ADR-0021). Platforms without
-/// one have no implementation. Used from the UI thread.
+/// Port: the operating system's own menu bar, outside Coil's windows (ADR-0021). For platforms
+/// without one there is a bar inside the window, widgets::MenuStrip. Used from the UI thread.
 ///
 /// Choosing an entry ends a wait for events and shows up in pollChosen(). Pressing an entry's
 /// shortcut does neither: it arrives as a KeyPressed, as on platforms without a menu bar, and the

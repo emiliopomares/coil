@@ -64,14 +64,14 @@ struct AppServices {
     FileAccess files;
     std::string_view assets;                        ///< The folder of the example's own PNG files.
     coil::platform::FileDialogs* dialogs = nullptr; ///< None: files cannot be chosen.
-    /// None: the menus' actions are in the tool bar and on their shortcuts only.
+    /// None: the menus are in a bar inside the window.
     coil::platform::MenuBar* menuBar = nullptr;
 };
 
 /// Opens the material editor in one resizable window (kTitle, kSize) with the sample material:
-/// a tool bar, the canvas and a status bar, with the platform's menus and file dialogs where there
-/// are any. Runs until the user closes the window, which asks first if there are changes to save;
-/// returns 0, or 1 on an error (on stderr). Precondition: every pointer in `services` is set,
+/// a tool bar, the canvas and a status bar, with the platform's menu bar and file dialogs where
+/// there are any. Runs until the user closes the window, which asks first if there are changes to
+/// save; returns 0, or 1 on an error (on stderr). Precondition: every pointer in `services` is set,
 /// except those that say otherwise.
 [[nodiscard]] int runMaterialEditor(const AppServices& services, const RenderingFactory& rendering);
 

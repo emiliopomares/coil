@@ -32,7 +32,7 @@ Most of what an editor needs is in `modules/widgets` already. Look there before 
 | The properties of something | `DetailsPanel`: describe them, and it makes the rows |
 | Finding and going back | `SearchBox` with `matchesSearch` (and `TreeView::setFilter`), `Breadcrumbs` |
 | Something over the rest | `Popup` for any content, `NotificationLayer` for messages |
-| Commands in menus, tool bars and shortcuts | `ActionSet` + `Toolbar`, `ContextMenu`, `platform::MenuBar`: describe each action once |
+| Commands in menus, tool bars and shortcuts | `ActionSet` + `Toolbar`, `ContextMenu`, `platform::MenuBar` (the platform's, or else a `MenuStrip`): describe each action once |
 | Many items | `ListView`, `TileView`, `TableView` (only items in view have a widget), `TreeView` |
 | Choosing items | `ItemSelection`, with `SelectionMode::Multiple` for Shift and the command modifier |
 | Nodes and wires | `GraphCanvas`: derive from it, give it the graph with `setGraph`, and take its hooks (connect, move, menu, a node's body); see `node_canvas.cpp` (small) and `material_editor/canvas.cpp` (sliders and previews in nodes) |

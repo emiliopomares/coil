@@ -17,11 +17,11 @@ TEST(Theme, EveryStyleUsesItsFontSizeAndTextColour) {
     const Color ink = Color::fromHex(0x123456FFU);
     const Theme theme{.font = {.value = 9}, .fontSize = 21.0F, .text = ink};
     const TextStyle expected{.font = {.value = 9}, .size = 21.0F, .color = ink};
-    for (const TextStyle& style :
-         std::array{theme.textStyle(), theme.buttonStyle().text, theme.dropdownStyle().text,
-                    theme.menuStyle().text, theme.tooltipStyle().text, theme.treeStyle().text,
-                    theme.dialogStyle().button.text, theme.textFieldStyle().text,
-                    theme.timelineStyle().text, theme.inspectorStyle().tree.text}) {
+    for (const TextStyle& style : std::array{
+             theme.textStyle(), theme.buttonStyle().text, theme.dropdownStyle().text,
+             theme.menuStyle().text, theme.menuStripStyle().text, theme.tooltipStyle().text,
+             theme.treeStyle().text, theme.dialogStyle().button.text, theme.textFieldStyle().text,
+             theme.timelineStyle().text, theme.inspectorStyle().tree.text}) {
         EXPECT_EQ(style, expected);
     }
 }
