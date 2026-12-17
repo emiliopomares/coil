@@ -128,6 +128,13 @@ public:
     /// Whether this widget and all its ancestors are Visible.
     [[nodiscard]] bool isVisible() const noexcept;
 
+    /// How opaque this widget is with everything in it: 1 (the default) as it is, 0 not drawn, yet
+    /// still hit. What overlaps in it shows through (DrawList::fade). Preconditions: on the UI
+    /// thread; `opacity` is in [0, 1].
+    void setOpacity(float opacity);
+
+    [[nodiscard]] float opacity() const noexcept { return m_opacity; }
+
     /// This widget and its subtree as plain data, with ids relative to this widget as the root
     /// (SPEC-0039 rules 3-5). Precondition: on the UI thread.
     [[nodiscard]] AutomationNode automationSnapshot() const;
@@ -250,6 +257,7 @@ private:
     /// The explicit automation id segment, if one was set.
     std::optional<std::string> m_automationSegment;
     std::string m_tooltip;
+    float m_opacity = 1.0F;
     bool m_focusable = false;
     bool m_enabled = true;
     Visibility m_visibility = Visibility::Visible;

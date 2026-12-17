@@ -5,8 +5,10 @@
 #include <coil/core/widget.hpp>
 #include <coil/foundation/geometry.hpp>
 #include <coil/layout/box_constraints.hpp>
+#include <coil/platform/clock.hpp>
 #include <coil/render/color.hpp>
 #include <coil/render/painter.hpp>
+#include <coil/widgets/transition.hpp>
 
 #include <concepts>
 #include <functional>
@@ -23,6 +25,10 @@ struct PopupStyle {
     float padding = 10.0F;
     /// Between what it opens from and its box.
     float gap = 4.0F;
+    /// Under it; none by default.
+    render::Shadow shadow;
+    /// How long it takes to appear.
+    platform::Clock::Duration fade{};
 };
 
 /// A box over the other widgets with any content, next to what it was opened from, until a press
@@ -73,6 +79,7 @@ private:
     PopupStyle m_style;
     std::optional<foundation::Rect> m_anchor; ///< While open.
     foundation::Rect m_box;
+    Transition m_shown{1.0F}; ///< How opaque it is.
     std::function<void()> m_onClose;
 };
 

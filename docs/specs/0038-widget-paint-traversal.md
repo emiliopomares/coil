@@ -244,3 +244,4 @@ Resolved 2026-12-06: all as recommended.
 | 2026-12-06 | Green (`75acb57`): 336 of 336 tests pass on `dev`, `asan` and `tsan`; `tools/check.sh` passes; tests unchanged since Red (`26cc508`). No refactor needed | |
 | 2026-12-06 | Done | |
 | 2026-12-17 | Rule 7: what is clipped away is left out (10,000 rows in a scroll view: 160,014 commands before). Pixels are the same | |
+| 2026-12-17 | Opacity is in scope after all (ROADMAP 5.3): a widget's `opacity()` multiplies the alpha of what it and its subtree recorded; at 0 nothing is recorded | |

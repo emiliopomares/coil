@@ -6,7 +6,9 @@
 #include <coil/core/widget.hpp>
 #include <coil/foundation/geometry.hpp>
 #include <coil/layout/layout_element.hpp>
+#include <coil/platform/frame_scheduler.hpp>
 #include <coil/platform/input_source.hpp>
+#include <coil/platform/testing/fake_clock.hpp>
 #include <coil/render/color.hpp>
 #include <coil/render/testing/fake_text_engine.hpp>
 #include <coil/widgets/color_model.hpp>
@@ -17,6 +19,7 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <memory>
 #include <optional>
 #include <string>
@@ -269,6 +272,32 @@ TEST(ColorField, TheBoxGoesWhereThereIsRoom) {
     EXPECT_LE(box.right(), kWindow.right());
     EXPECT_LE(box.bottom(), 460.0F) << "above what it opened from";
     EXPECT_GE(box.top(), 0.0F);
+}
+
+TEST(ColorField, TheBoxAppearsOverSomeTime) {
+    const auto motion = std::chrono::milliseconds{120};
+    coil::platform::testing::FakeClock clock;
+    coil::platform::FrameScheduler frames{clock, std::chrono::milliseconds{10}};
+    PickingInAPopup t;
+    t.input.context.setFrameScheduler(&frames);
+    t.popup->openAt(t.field->bounds());
+    t.input.layOut();
+    EXPECT_EQ(t.popup->opacity(), 0.0F);
+    EXPECT_TRUE(clock.advance(motion / 2).has_value());
+    t.input.layOut();
+    EXPECT_GT(t.popup->opacity(), 0.0F);
+    EXPECT_LT(t.popup->opacity(), 1.0F);
+    frames.frameRendered();
+    EXPECT_NE(frames.waitBudget(), std::nullopt);
+    EXPECT_TRUE(clock.advance(motion / 2).has_value());
+    t.input.layOut();
+    EXPECT_EQ(t.popup->opacity(), 1.0F);
+    frames.frameRendered();
+    EXPECT_EQ(frames.waitBudget(), std::nullopt);
+    t.popup->openAt(t.field->bounds());
+    t.input.layOut();
+    EXPECT_EQ(t.popup->opacity(), 1.0F) << "it only moves";
+    t.input.context.setFrameScheduler(nullptr);
 }
 
 TEST(ColorField, ThePickerCanOutliveItsField) {

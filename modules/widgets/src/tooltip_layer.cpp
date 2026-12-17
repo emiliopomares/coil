@@ -98,6 +98,7 @@ void TooltipLayer::paint(render::Painter& painter) const {
         return;
     }
     const render::CornerRadii radii = render::CornerRadii::all(m_style.cornerRadius);
+    painter.drawShadow(*box, radii, m_style.shadow);
     painter.fillRoundedRect(*box, radii, m_style.background);
     painter.strokeBorder(*box, radii, 1.0F, m_style.border);
     render::drawText(painter,

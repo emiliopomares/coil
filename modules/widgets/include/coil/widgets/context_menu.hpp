@@ -67,6 +67,8 @@ struct ContextMenuStyle {
     float menuPadding = 4.0F;
     /// The narrowest the menu gets.
     float minWidth = 140.0F;
+    /// Under it; none by default.
+    render::Shadow shadow;
 };
 
 /// A popup list of actions opened at a point, e.g. where an OpenContextMenu intent landed. Place

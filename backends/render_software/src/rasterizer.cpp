@@ -105,8 +105,9 @@ float roundedBoxDistance(Box box, CornerRadii radii, float px, float py) {
 }
 
 /// A box inside which every pixel of a rounded box is fully covered: the band between the corners'
-/// columns, inset one more pixel on each side so that rounding never leaves a coverage below 1.
-Box solidBand(Box box, CornerRadii radii) {
+/// columns, inset half the `ramp` across the outline and half a pixel more on each side so that
+/// rounding never leaves a coverage below 1.
+Box solidBand(Box box, CornerRadii radii, float ramp) {
     if (box.isEmpty()) {
         return Box{};
     }
@@ -116,10 +117,11 @@ Box solidBand(Box box, CornerRadii radii) {
     };
     const float radius = std::max({clamped(radii.topLeft), clamped(radii.topRight),
                                    clamped(radii.bottomRight), clamped(radii.bottomLeft)});
-    return Box{.x0 = box.x0 + radius + 1.0F,
-               .y0 = box.y0 + 1.0F,
-               .x1 = box.x1 - radius - 1.0F,
-               .y1 = box.y1 - 1.0F};
+    const float inset = (ramp + 1.0F) / 2.0F;
+    return Box{.x0 = box.x0 + radius + inset,
+               .y0 = box.y0 + inset,
+               .x1 = box.x1 - radius - inset,
+               .y1 = box.y1 - inset};
 }
 
 /// `value` as an index in [low, high]; `value` is finite.
@@ -134,6 +136,16 @@ float roundedCoverage(Box box, CornerRadii radii, float x, float y) {
         return 0.0F;
     }
     return std::clamp(0.5F - roundedBoxDistance(box, radii, x + 0.5F, y + 0.5F), 0.0F, 1.0F);
+}
+
+/// The same with the outline blurred over `softness` pixels: a longer ramp, level at both ends.
+float softCoverage(Box box, CornerRadii radii, float softness, float x, float y) {
+    if (box.isEmpty()) {
+        return 0.0F;
+    }
+    const float distance = roundedBoxDistance(box, radii, x + 0.5F, y + 0.5F);
+    const float share = std::clamp(0.5F - (distance / (softness + 1.0F)), 0.0F, 1.0F);
+    return share * share * (3.0F - (2.0F * share));
 }
 
 float clampComponent(float value) {
@@ -218,7 +230,14 @@ private:
     void drawCommand(const render::FillRoundedRect& command) {
         const Box box = toPixels(command.rect, m_scale);
         const CornerRadii radii = scaled(command.radii, m_scale);
-        fill(command.paint, grown(box), solidBand(box, radii),
+        const float softness = command.softness * m_scale;
+        if (softness > 0.0F) {
+            fill(command.paint, grown(box, 1.0F + (softness / 2.0F)),
+                 solidBand(box, radii, softness + 1.0F),
+                 [=](float x, float y) { return softCoverage(box, radii, softness, x, y); });
+            return;
+        }
+        fill(command.paint, grown(box), solidBand(box, radii, 1.0F),
              [box, radii](float x, float y) { return roundedCoverage(box, radii, x, y); });
     }
 
@@ -515,10 +534,9 @@ private:
                              .a = alpha};
     }
 
-    /// The box grown by one pixel on each side, for distance-based coverage ramps.
-    static Box grown(Box box) {
-        return Box{
-            .x0 = box.x0 - 1.0F, .y0 = box.y0 - 1.0F, .x1 = box.x1 + 1.0F, .y1 = box.y1 + 1.0F};
+    /// The box grown by `by` pixels on each side, for distance-based coverage ramps.
+    static Box grown(Box box, float by = 1.0F) {
+        return Box{.x0 = box.x0 - by, .y0 = box.y0 - by, .x1 = box.x1 + by, .y1 = box.y1 + by};
     }
 
     /// Blends `paint` into every pixel of `bounds` (within the clip) with the given coverage. The

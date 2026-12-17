@@ -21,6 +21,7 @@
 #include <coil/widgets/notification_layer.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <expected>
 #include <functional>
@@ -78,6 +79,7 @@ Expected<void> NotificationLayer::notify(Notification notification) {
     m_shown.push_back({.what = std::move(notification),
                        .lines = std::move(*lines),
                        .action = std::move(*action),
+                       .since = m_clock->now(),
                        .until = m_clock->now() + m_style.duration,
                        .box = {}});
     waitForNext();
@@ -134,16 +136,34 @@ void NotificationLayer::waitForNext() const {
     if (frames == nullptr || m_hovered) {
         return;
     }
+    const auto now = m_clock->now();
     std::optional<platform::Clock::TimePoint> next;
     for (const Shown& shown : m_shown) {
-        if (!shown.what.stays && (!next || shown.until < *next)) {
-            next = shown.until;
+        if (shown.what.stays) {
+            continue;
         }
+        const auto fades = shown.until - m_style.fade;
+        const auto at = fades > now ? fades : shown.until;
+        next = next ? std::min(*next, at) : at;
     }
     if (next) {
         frames->requestFrameAfter(
             std::max(*next - m_clock->now(), platform::Clock::Duration::zero()));
     }
+}
+
+float NotificationLayer::opacityOf(const Shown& shown) const {
+    if (!frameTime() || m_style.fade <= platform::Clock::Duration::zero()) {
+        return 1.0F; // Without frames it would stay half there.
+    }
+    const auto now = m_clock->now();
+    auto left = now - shown.since;
+    if (!shown.what.stays && !m_hovered) {
+        left = std::min(left, shown.until - now);
+    }
+    return std::clamp(std::chrono::duration<float>(left) /
+                          std::chrono::duration<float>(m_style.fade),
+                      0.0F, 1.0F);
 }
 
 void NotificationLayer::setHovered(bool hovered) {
@@ -205,6 +225,10 @@ void NotificationLayer::arrangeContent(Rect contentBounds) {
             m_shown, [now](const Shown& shown) { return !shown.what.stays && shown.until <= now; });
         waitForNext();
     }
+    if (std::ranges::any_of(m_shown,
+                            [this](const Shown& shown) { return opacityOf(shown) < 1.0F; })) {
+        requestNextFrame();
+    }
     const float width = std::min(
         m_style.width, std::max(contentBounds.size.width - (2.0F * m_style.spacing), 0.0F));
     float bottom = contentBounds.bottom() - m_style.spacing;
@@ -236,6 +260,8 @@ void NotificationLayer::paint(render::Painter& painter) const {
     for (std::size_t index = 0; index < m_shown.size(); ++index) {
         const Shown& shown = m_shown.at(index);
         const Rect box = shown.box;
+        painter.pushOpacity(opacityOf(shown));
+        painter.drawShadow(box, radii, m_style.shadow);
         painter.fillRoundedRect(box, radii, m_style.background);
         painter.fillRoundedRect(
             Rect{.origin = box.origin, .size = {.width = kStrip, .height = box.size.height}},
@@ -261,6 +287,7 @@ void NotificationLayer::paint(render::Painter& painter) const {
             .moveTo({.x = at.x + kHalf, .y = at.y - kHalf})
             .lineTo({.x = at.x - kHalf, .y = at.y + kHalf});
         painter.strokePath(cross, {.width = 1.5F}, m_style.close);
+        painter.popOpacity();
     }
 }
 

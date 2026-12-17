@@ -59,6 +59,8 @@ struct DropdownStyle {
     float listPadding = 4.0F;
     /// Between the dropdown and the list.
     float listGap = 2.0F;
+    /// Under it; none by default.
+    render::Shadow shadow;
 };
 
 class DropdownPopup;

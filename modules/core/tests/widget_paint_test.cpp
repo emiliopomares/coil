@@ -288,6 +288,25 @@ TEST(WidgetPaint, WhatLiesOutsideTheClipsAroundItIsLeftOut) {
                                     }));
 }
 
+TEST(WidgetPaint, OpacityFadesAWidgetWithEverythingInIt) {
+    UiContext ui;
+    Swatch root{ui, kRed};
+    Swatch& outer = root.addChild(std::make_unique<Swatch>(ui, kGreen));
+    Swatch& inner = outer.addChild(std::make_unique<Swatch>(ui, kBlue));
+    outer.setOpacity(0.5F);
+    inner.setOpacity(0.5F);
+    const auto all = [](Color color, float alpha) {
+        color.a = alpha;
+        return fill(0.0F, 0.0F, 200.0F, 100.0F, color);
+    };
+    const DrawCommand clip = push(0.0F, 0.0F, 200.0F, 100.0F);
+    EXPECT_EQ(paintAt200x100(root), listOf({clip, all(kRed, 1.0F), clip, all(kGreen, 0.5F), clip,
+                                            all(kBlue, 0.25F), pop(), pop(), pop()}));
+    outer.setOpacity(0.0F);
+    EXPECT_EQ(paintAt200x100(root), listOf({clip, all(kRed, 1.0F), pop()}));
+    EXPECT_EQ(root.findWidgetAt({.x = 5.0F, .y = 5.0F}), &inner);
+}
+
 TEST(WidgetPaintDeathTest, AC6_OffThreadPaintDies) {
     GTEST_FLAG_SET(death_test_style, "threadsafe");
     EXPECT_DEATH(

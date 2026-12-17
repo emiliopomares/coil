@@ -10,8 +10,18 @@
 #include <coil/render/text.hpp>
 
 #include <cstddef>
+#include <vector>
 
 namespace coil::render {
+
+/// What a box that floats over others throws on them.
+struct Shadow {
+    Color color{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 0.0F}; ///< Without alpha there is no shadow.
+    float softness = 0.0F; ///< DIPs from where it is full to where it ends.
+    Point offset;          ///< From the box.
+
+    friend constexpr bool operator==(const Shadow&, const Shadow&) = default;
+};
 
 /// Records drawing into a DrawList (ADR-0009). Never fails: degenerate input is normalized or
 /// skipped, and clips are always balanced. Must not outlive its DrawList. Not copyable or movable.
@@ -20,7 +30,7 @@ public:
     explicit Painter(DrawList& target) noexcept
         : m_target(&target) {}
 
-    /// Records a PopClip for every clip still open.
+    /// Records a PopClip for every clip still open, and ends every opacity.
     ~Painter();
     Painter(const Painter&) = delete;
     Painter& operator=(const Painter&) = delete;
@@ -39,6 +49,14 @@ public:
     void pushClip(Rect rect);
     /// Ends the most recent clip; ignored when no clip is open.
     void popClip();
+    /// Makes what is drawn until popOpacity() `opacity` times as opaque (DrawList::fade). Limited
+    /// to [0, 1]; NaN counts as 0.
+    void pushOpacity(float opacity);
+    /// Ends the most recent opacity; ignored when there is none.
+    void popOpacity();
+    /// The shadow of a box with rounded corners, to draw before the box. Skipped like fillRect, or
+    /// if the shadow has no alpha.
+    void drawShadow(Rect box, CornerRadii radii, const Shadow& shadow);
     /// Records a DrawGlyphRun (a copy of `run`). Skipped if `run` has no glyphs, its size is not
     /// finite and > 0, or `origin` is not finite.
     void drawGlyphRun(Point origin, const ShapedRun& run, Color color);
@@ -65,8 +83,15 @@ public:
     [[nodiscard]] std::size_t clipDepth() const noexcept { return m_clipDepth; }
 
 private:
+    /// An opacity still open: from which command on, and how much.
+    struct Faded {
+        std::size_t first = 0;
+        float opacity = 1.0F;
+    };
+
     DrawList* m_target;
     std::size_t m_clipDepth = 0;
+    std::vector<Faded> m_faded;
 };
 
 } // namespace coil::render

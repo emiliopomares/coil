@@ -163,6 +163,15 @@ float roundedCoverage(vec4 b, vec4 r, vec2 p) {
     return clamp(0.5 - roundedBoxDistance(b, r, p + 0.5), 0.0, 1.0);
 }
 
+// The same with the outline blurred over `softness` pixels.
+float softCoverage(vec4 b, vec4 r, float softness, vec2 p) {
+    if (isEmpty(b)) {
+        return 0.0;
+    }
+    float share = clamp(0.5 - roundedBoxDistance(b, r, p + 0.5) / (softness + 1.0), 0.0, 1.0);
+    return share * share * (3.0 - 2.0 * share);
+}
+
 // The surface's texel (x, y) counted from its top, premultiplied; GL rows go up, so the top row is
 // the last one. Texels outside the part shown are replaced by the nearest inside it.
 vec4 surfaceTexel(vec2 texel) {
@@ -178,7 +187,8 @@ void main() {
     if (vKind < 0.5) {
         coverage = areaCoverage(vBox, p);
     } else if (vKind < 1.5) {
-        coverage = roundedCoverage(vBox, vRadii, p);
+        coverage = vInner.x > 0.0 ? softCoverage(vBox, vRadii, vInner.x, p)
+                                  : roundedCoverage(vBox, vRadii, p);
     } else if (vKind < 2.5) {
         coverage = max(0.0, roundedCoverage(vBox, vRadii, p) - roundedCoverage(vInner, vInnerRadii, p));
     } else if (vKind < 3.5) {

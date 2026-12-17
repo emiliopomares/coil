@@ -418,6 +418,7 @@ void ContextMenu::paintLevel(render::Painter& painter, std::size_t level) const 
         return;
     }
     const render::CornerRadii radii = render::CornerRadii::all(m_style.cornerRadius);
+    painter.drawShadow(*menu, radii, m_style.shadow);
     painter.fillRoundedRect(*menu, radii, m_style.background);
     painter.pushClip(*menu);
     for (std::size_t index = 0; index < itemCount(level); ++index) {

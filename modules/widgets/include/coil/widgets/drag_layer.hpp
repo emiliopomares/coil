@@ -27,6 +27,8 @@ struct DragLayerStyle {
     float maxTextWidth = 240.0F;
     /// From the pointer to the box's top-left corner.
     foundation::Point distance{.x = 10.0F, .y = 10.0F};
+    /// Under it; none by default.
+    render::Shadow shadow;
 };
 
 /// Shows the label of what is dragged beside the pointer. Make it a child of a stacking root that

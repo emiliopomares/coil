@@ -286,6 +286,22 @@ TEST(SoftwareRenderBackend, AC6_RoundsCorners) {
     EXPECT_FALSE(allClear(plain));
 }
 
+TEST(SoftwareRenderBackend, SoftShapesFadeAcrossTheirOutline) {
+    const Image image = render(80.0F, 80.0F,
+                               {FillRoundedRect{.rect = rect(20.0F, 20.0F, 40.0F, 40.0F),
+                                                .radii = CornerRadii::all(4.0F),
+                                                .paint = kRed,
+                                                .softness = 15.0F}});
+    const auto alpha = [&image](std::uint32_t x) { return at(image, x, 40).a; };
+    EXPECT_EQ(alpha(11), 0) << "half of the ramp is outside";
+    EXPECT_EQ(alpha(29), 255) << "and half inside";
+    EXPECT_NEAR(alpha(19) + alpha(20), 255, 1) << "even around the outline";
+    for (std::uint32_t x = 12; x < 28; ++x) {
+        EXPECT_LT(alpha(x), alpha(x + 1)) << x;
+    }
+    EXPECT_LT(at(image, 20, 20).a, alpha(20)) << "less in the corners";
+}
+
 TEST(SoftwareRenderBackend, AC7_StrokesBordersInside) {
     const Image image = render(10.0F, 10.0F,
                                {StrokeBorder{.rect = rect(0.0F, 0.0F, 10.0F, 10.0F),

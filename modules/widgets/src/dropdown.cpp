@@ -454,6 +454,7 @@ void DropdownPopup::paint(render::Painter& painter) const {
     }
     const DropdownStyle& style = m_state->style;
     const render::CornerRadii radii = render::CornerRadii::all(style.cornerRadius);
+    painter.drawShadow(*list, radii, style.shadow);
     painter.fillRoundedRect(*list, radii, style.listBackground);
     painter.pushClip(*list);
     for (std::size_t index = 0; index < m_state->options.size(); ++index) {

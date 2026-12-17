@@ -59,6 +59,10 @@ struct NotificationStyle {
     platform::Clock::Duration duration = std::chrono::seconds{5};
     /// With more than these, the oldest goes.
     std::size_t most = 5;
+    /// Under it; none by default.
+    render::Shadow shadow;
+    /// How long one takes to appear, and to go when its time is over.
+    platform::Clock::Duration fade{};
 };
 
 /// Short messages in the bottom right corner, the newest at the bottom, which go by themselves
@@ -108,6 +112,7 @@ private:
         Notification what;
         render::TextLayout lines;
         render::MeasuredText action;
+        platform::Clock::TimePoint since;
         platform::Clock::TimePoint until;
         foundation::Rect box;
     };
@@ -115,6 +120,8 @@ private:
     [[nodiscard]] std::optional<std::size_t> indexAt(foundation::Point position) const;
     [[nodiscard]] float heightOf(const Shown& shown) const;
     [[nodiscard]] render::Color colorOf(NotificationKind kind) const;
+    /// Less than 1 while it appears or goes.
+    [[nodiscard]] float opacityOf(const Shown& shown) const;
     void setHovered(bool hovered);
     /// Asks for a frame when the next one's time is over.
     void waitForNext() const;

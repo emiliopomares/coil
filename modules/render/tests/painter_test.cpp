@@ -5,6 +5,7 @@
 #include <coil/render/paint.hpp>
 #include <coil/render/painter.hpp>
 #include <coil/render/render_backend.hpp>
+#include <coil/render/surface.hpp>
 #include <coil/render/testing/recording_render_backend.hpp>
 #include <coil/render/text.hpp>
 
@@ -94,6 +95,7 @@ using coil::render::CornerRadii;
 using coil::render::DrawCommand;
 using coil::render::DrawGlyphRun;
 using coil::render::DrawList;
+using coil::render::DrawSurface;
 using coil::render::FillRect;
 using coil::render::FillRoundedRect;
 using coil::render::FontId;
@@ -107,9 +109,11 @@ using coil::render::PushClip;
 using coil::render::RadialGradient;
 using coil::render::RenderTargetDesc;
 using coil::render::RenderTargetId;
+using coil::render::Shadow;
 using coil::render::ShapedGlyph;
 using coil::render::ShapedRun;
 using coil::render::StrokeBorder;
+using coil::render::SurfaceId;
 using coil::render::SweepGradient;
 
 constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
@@ -351,6 +355,67 @@ TEST(Painter, AC7_ClipsStayBalanced) {
     EXPECT_EQ(
         commandsOf(degenerate),
         (std::vector<DrawCommand>{PushClip{.rect = rect(5.0F, 5.0F, 0.0F, 0.0F)}, PopClip{}}));
+}
+
+TEST(Painter, AnOpacityFadesWhatIsDrawnUntilItEnds) {
+    const Rect a = rect(0.0F, 0.0F, 10.0F, 10.0F);
+    const auto faded = [](Color color, float alpha) {
+        color.a = alpha;
+        return color;
+    };
+    DrawList list;
+    {
+        Painter painter{list};
+        painter.fillRect(a, kRed);
+        painter.pushOpacity(0.5F);
+        painter.fillRect(a, LinearGradient{.start = {}, .end = {}, .stops = redToBlue()});
+        painter.drawGlyphRun(point(2.0F, 20.0F), oneGlyphRun(10.0F), kBlue);
+        painter.drawSurface(a, SurfaceId{1});
+        painter.pushOpacity(std::numeric_limits<float>::quiet_NaN());
+        painter.fillRect(a, kRed);
+        painter.popOpacity();
+        painter.pushOpacity(2.0F);
+        painter.fillRect(a, kBlue);
+        painter.popOpacity();
+        painter.popOpacity();
+        painter.popOpacity();
+        painter.fillRect(a, kBlue);
+        painter.pushOpacity(0.25F);
+        painter.strokeBorder(a, {}, 1.0F, kRed);
+    }
+    EXPECT_EQ(
+        commandsOf(list),
+        (std::vector<DrawCommand>{
+            FillRect{.rect = a, .paint = kRed},
+            FillRect{.rect = a,
+                     .paint =
+                         LinearGradient{.start = {},
+                                        .end = {},
+                                        .stops = {{.offset = 0.0F, .color = faded(kRed, 0.5F)},
+                                                  {.offset = 1.0F, .color = faded(kBlue, 0.5F)}}}},
+            DrawGlyphRun{.origin = point(2.0F, 20.0F),
+                         .run = oneGlyphRun(10.0F),
+                         .color = faded(kBlue, 0.5F)},
+            DrawSurface{.rect = a,
+                        .surface = SurfaceId{1},
+                        .view = {.tint = {.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 0.5F}}},
+            FillRect{.rect = a, .paint = faded(kRed, 0.0F)},
+            FillRect{.rect = a, .paint = faded(kBlue, 0.5F)}, FillRect{.rect = a, .paint = kBlue},
+            StrokeBorder{.rect = a, .radii = {}, .width = 1.0F, .paint = faded(kRed, 0.25F)}}));
+}
+
+TEST(Painter, AShadowIsASoftBoxBesideItsOwn) {
+    const Shadow shadow{.color = kBlue, .softness = 12.0F, .offset = {.x = 1.0F, .y = 4.0F}};
+    DrawList list;
+    Painter painter{list};
+    painter.drawShadow(rect(10.0F, 10.0F, 20.0F, 8.0F), CornerRadii::all(6.0F), shadow);
+    painter.drawShadow(rect(10.0F, 10.0F, 20.0F, 8.0F), {}, {});
+    painter.drawShadow(rect(10.0F, 10.0F, 0.0F, 8.0F), {}, shadow);
+    EXPECT_EQ(commandsOf(list),
+              (std::vector<DrawCommand>{FillRoundedRect{.rect = rect(11.0F, 14.0F, 20.0F, 8.0F),
+                                                        .radii = CornerRadii::all(4.0F),
+                                                        .paint = kBlue,
+                                                        .softness = 12.0F}}));
 }
 
 } // namespace

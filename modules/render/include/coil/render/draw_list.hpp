@@ -7,6 +7,7 @@
 #include <coil/render/surface.hpp>
 #include <coil/render/text.hpp>
 
+#include <cstddef>
 #include <span>
 #include <variant>
 #include <vector>
@@ -36,11 +37,13 @@ struct FillRect {
     friend bool operator==(const FillRect&, const FillRect&) = default;
 };
 
-/// Fills `rect` with rounded corners.
+/// Fills `rect` with rounded corners. With a `softness` the outline is blurred: the paint goes from
+/// full to nothing over that many DIPs, half of them inside the outline and half outside.
 struct FillRoundedRect {
     Rect rect;
     CornerRadii radii;
     Paint paint;
+    float softness = 0.0F;
 
     friend bool operator==(const FillRoundedRect&, const FillRoundedRect&) = default;
 };
@@ -131,6 +134,10 @@ public:
 
     /// Records `command` as given (Painter normalizes before appending).
     void append(DrawCommand command);
+
+    /// Multiplies the alpha of every colour and surface recorded from command `first` on by
+    /// `opacity`. Each command fades by itself: where they overlap, what is under shows through.
+    void fade(std::size_t first, float opacity);
 
     friend bool operator==(const DrawList&, const DrawList&) = default;
 

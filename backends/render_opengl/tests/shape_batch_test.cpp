@@ -101,6 +101,14 @@ TEST(ShapeBatch, RoundedShapesCoverOneMorePixelForTheirRamp) {
     EXPECT_EQ(result.front().radii, (Box{4.0F, 4.0F, 4.0F, 4.0F}));
 }
 
+TEST(ShapeBatch, SoftShapesCoverTheirWholeRamp) {
+    const auto result = shapes({FillRoundedRect{
+        .rect = rect(10.0F, 10.0F, 20.0F, 10.0F), .radii = {}, .paint = kBlue, .softness = 8.0F}});
+    ASSERT_EQ(result.size(), 1U);
+    EXPECT_EQ(result.front().quad, (Box{5.0F, 5.0F, 35.0F, 25.0F}));
+    EXPECT_EQ(result.front().inner, (Box{8.0F, 0.0F, 0.0F, 0.0F}));
+}
+
 TEST(ShapeBatch, InvalidRadiiBecomeZero) {
     const float nan = std::numeric_limits<float>::quiet_NaN();
     const auto result = shapes({FillRoundedRect{

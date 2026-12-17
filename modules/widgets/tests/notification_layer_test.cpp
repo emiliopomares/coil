@@ -8,6 +8,8 @@
 #include <coil/platform/frame_scheduler.hpp>
 #include <coil/platform/input_source.hpp>
 #include <coil/platform/testing/fake_clock.hpp>
+#include <coil/render/color.hpp>
+#include <coil/render/draw_list.hpp>
 #include <coil/render/testing/fake_text_engine.hpp>
 #include <coil/widgets/notification_layer.hpp>
 #include <coil/widgets/panels.hpp>
@@ -20,6 +22,7 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace {
@@ -46,12 +49,13 @@ struct Harness {
     coil::core::IntentRouter router{context, root.handle()};
     NotificationLayer* layer = nullptr;
 
-    Harness() {
+    explicit Harness(milliseconds fade = milliseconds{0}) {
         context.setFrameScheduler(&frames);
         const coil::widgets::Theme theme{.font = engine.addFont({})};
         coil::widgets::NotificationStyle style = theme.notificationStyle();
         style.duration = milliseconds{1000};
         style.most = 3;
+        style.fade = fade;
         layer = &root.addChild(std::make_unique<NotificationLayer>(context, engine, clock, style));
     }
 
@@ -158,6 +162,39 @@ TEST(NotificationLayer, ThePointerReachesWhatIsBeside) {
     h.notify({.text = "a"});
     EXPECT_EQ(h.root.findWidgetAt(centre(h.layer->boxBounds(0))), h.layer);
     EXPECT_NE(h.root.findWidgetAt({.x = 10.0F, .y = 10.0F}), h.layer);
+}
+
+/// How opaque the first box painted is.
+float firstAlpha(const Harness& h) {
+    coil::render::DrawList list;
+    h.root.paintTree(list);
+    for (const auto& command : list.commands()) {
+        if (const auto* const box = std::get_if<coil::render::FillRoundedRect>(&command);
+            box != nullptr && box->softness == 0.0F) {
+            const auto* const color = std::get_if<coil::render::Color>(&box->paint);
+            return color != nullptr ? color->a : -1.0F;
+        }
+    }
+    return -1.0F;
+}
+
+TEST(NotificationLayer, EachFadesInAndOut) {
+    Harness h{milliseconds{100}};
+    h.notify({.text = "a"});
+    EXPECT_FLOAT_EQ(firstAlpha(h), 0.0F);
+    h.wait(milliseconds{50});
+    EXPECT_FLOAT_EQ(firstAlpha(h), 0.5F);
+    h.frames.frameRendered();
+    EXPECT_EQ(h.frames.waitBudget(), milliseconds{1}) << "it goes on";
+    h.wait(milliseconds{50});
+    EXPECT_FLOAT_EQ(firstAlpha(h), 1.0F);
+    h.frames.frameRendered();
+    EXPECT_EQ(h.frames.waitBudget(), milliseconds{800}) << "until it starts to go";
+    h.wait(milliseconds{875});
+    EXPECT_FLOAT_EQ(firstAlpha(h), 0.25F);
+    h.move(centre(h.layer->boxBounds(0)));
+    h.layOut();
+    EXPECT_FLOAT_EQ(firstAlpha(h), 1.0F) << "someone looks at it";
 }
 
 } // namespace

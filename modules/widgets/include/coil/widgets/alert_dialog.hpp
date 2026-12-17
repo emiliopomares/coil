@@ -43,6 +43,8 @@ struct AlertDialogStyle {
     float margin = 24.0F;
     /// The message wraps at this width, or sooner where there is less room.
     float maxMessageWidth = 420.0F;
+    /// Under it; none by default.
+    render::Shadow shadow;
 };
 
 /// A modal dialog: fills its bounds with a scrim and shows a centred panel with a title, a

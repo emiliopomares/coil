@@ -2,6 +2,7 @@
 
 #include <coil/platform/clock.hpp>
 #include <coil/render/color.hpp>
+#include <coil/render/painter.hpp>
 #include <coil/render/text.hpp>
 #include <coil/widgets/alert_dialog.hpp>
 #include <coil/widgets/breadcrumbs.hpp>
@@ -65,6 +66,11 @@ struct Theme {
     render::Color success = render::Color::fromHex(0x66BB6AFFU);
     render::Color warning = render::Color::fromHex(0xF2C230FFU);
     render::Color error = render::Color::fromHex(0xE5534BFFU);
+
+    /// Of what floats over the rest: menus, lists, dialogs, tooltips and notifications.
+    render::Shadow shadow{.color = render::Color::fromHex(0x00000099U),
+                          .softness = 20.0F,
+                          .offset = {.x = 0.0F, .y = 5.0F}};
 
     float cornerRadius = 4.0F;
     float rowHeight = 24.0F;

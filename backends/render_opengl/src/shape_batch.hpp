@@ -32,10 +32,11 @@ struct PixelBox {
 /// How the shader computes a shape's coverage; the same formulas as render_software (ADR-0020
 /// decision 7).
 enum class ShapeKind : std::uint8_t {
-    Rect = 0,        ///< Pixel area inside `box`.
-    RoundedRect = 1, ///< One-pixel ramp across the rounded outline of `box`.
-    Border = 2,      ///< Rounded `box` minus rounded `inner`.
-    Glyph = 3,       ///< Atlas coverage: `box` is the bitmap's pixels, `inner.xy` its texel.
+    Rect = 0, ///< Pixel area inside `box`.
+    /// One-pixel ramp across the rounded outline of `box`, or one longer by `inner.x` pixels.
+    RoundedRect = 1,
+    Border = 2, ///< Rounded `box` minus rounded `inner`.
+    Glyph = 3,  ///< Atlas coverage: `box` is the bitmap's pixels, `inner.xy` its texel.
     /// A GPU surface over `box` (area coverage): `inner.zw` is its size in texels, `params.y` its
     /// GL texture.
     Surface = 4,
@@ -50,7 +51,8 @@ struct ShapeInstance {
     std::array<float, 4> quad{};  ///< Whole pixels drawn: x0, y0, x1, y1.
     std::array<float, 4> box{};   ///< The shape's box, x0, y0, x1, y1.
     std::array<float, 4> radii{}; ///< Top-left, top-right, bottom-right, bottom-left.
-    /// Border: the inner box (all 0 when empty). Surface: the part shown, in its pixels.
+    /// Border: the inner box (all 0 when empty). RoundedRect: x is its softness. Surface: the part
+    /// shown, in its pixels.
     std::array<float, 4> inner{};
     /// Border: the inner box's radii. Surface: its height, and 1 to show it smoothly.
     std::array<float, 4> innerRadii{};

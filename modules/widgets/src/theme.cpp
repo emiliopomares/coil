@@ -145,6 +145,7 @@ DropdownStyle Theme::dropdownStyle() const {
     style.listBackground = popup;
     style.listBorder = border;
     style.highlightedRow = accent;
+    style.shadow = shadow;
     return style;
 }
 
@@ -157,6 +158,7 @@ ContextMenuStyle Theme::menuStyle() const {
     style.highlightedRow = accent;
     style.disabledText = disabledText;
     style.separator = border;
+    style.shadow = shadow;
     return style;
 }
 
@@ -165,6 +167,7 @@ DragLayerStyle Theme::dragLayerStyle() const {
     style.text = textStyle();
     style.border = border;
     style.cornerRadius = cornerRadius;
+    style.shadow = shadow;
     return style;
 }
 
@@ -185,6 +188,7 @@ TooltipStyle Theme::tooltipStyle() const {
     style.background = popup;
     style.border = border;
     style.cornerRadius = cornerRadius;
+    style.shadow = shadow;
     return style;
 }
 
@@ -196,6 +200,7 @@ AlertDialogStyle Theme::dialogStyle() const {
     style.button = buttonStyle();
     style.panel = popup;
     style.border = border;
+    style.shadow = shadow;
     return style;
 }
 
@@ -254,6 +259,8 @@ NotificationStyle Theme::notificationStyle() const {
     style.warning = warning;
     style.error = error;
     style.spacing = spacing;
+    style.shadow = shadow;
+    style.fade = motion;
     return style;
 }
 
@@ -273,6 +280,8 @@ PopupStyle Theme::popupStyle() const {
     PopupStyle style;
     style.background = popup;
     style.border = border;
+    style.shadow = shadow;
+    style.fade = motion;
     return style;
 }
 

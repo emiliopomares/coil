@@ -50,10 +50,9 @@ PixelBox toPixels(Rect rect, float scale) {
     return box;
 }
 
-/// The box grown by one pixel on each side, for distance-based coverage ramps.
-PixelBox grown(PixelBox box) {
-    return PixelBox{
-        .x0 = box.x0 - 1.0F, .y0 = box.y0 - 1.0F, .x1 = box.x1 + 1.0F, .y1 = box.y1 + 1.0F};
+/// The box grown by `by` pixels on each side, for distance-based coverage ramps.
+PixelBox grown(PixelBox box, float by = 1.0F) {
+    return PixelBox{.x0 = box.x0 - by, .y0 = box.y0 - by, .x1 = box.x1 + by, .y1 = box.y1 + by};
 }
 
 std::array<float, 4> toArray(PixelBox box) {
@@ -152,7 +151,9 @@ private:
         shape.box = toArray(box);
         shape.radii = toPixelRadii(command.radii, m_scale);
         shape.params = {static_cast<float>(ShapeKind::RoundedRect), 0.0F, 0.0F, 0.0F};
-        push(command.paint, box, grown(box), shape);
+        const float softness = std::max(command.softness * m_scale, 0.0F);
+        shape.inner.at(0) = softness;
+        push(command.paint, box, grown(box, 1.0F + (softness / 2.0F)), shape);
     }
 
     void addCommand(const render::StrokeBorder& command) {

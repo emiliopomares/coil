@@ -136,6 +136,17 @@ TEST(OpenGlParity, RoundedRectsAndBorders) {
                                .paint = kWhite}});
 }
 
+TEST(OpenGlParity, SoftShapes) {
+    const FillRoundedRect shadow{.rect = rect(12.5F, 10.25F, 36.0F, 22.0F),
+                                 .radii = CornerRadii::all(6.0F),
+                                 .paint = kTeal,
+                                 .softness = 14.0F};
+    const FillRect behind{.rect = rect(0.0F, 0.0F, 64.0F, 48.0F), .paint = kWhite};
+    expectParity(64.0F, 48.0F, 1.0F, {behind, shadow});
+    expectParity(64.0F, 48.0F, 2.0F,
+                 {behind, PushClip{.rect = rect(0.0F, 0.0F, 40.5F, 48.0F)}, shadow, PopClip{}});
+}
+
 TEST(OpenGlParity, NestedFractionalClips) {
     const FillRect everything{.rect = rect(0.0F, 0.0F, 48.0F, 48.0F), .paint = kTeal};
     expectParity(48.0F, 48.0F, 1.0F,

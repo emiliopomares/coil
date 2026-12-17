@@ -30,6 +30,8 @@ struct TooltipStyle {
     foundation::Point distance{.x = 12.0F, .y = 18.0F};
     /// How long the pointer rests on a widget before its tooltip shows.
     platform::Clock::Duration delay = std::chrono::milliseconds{500};
+    /// Under it; none by default.
+    render::Shadow shadow;
 };
 
 /// Shows the tooltip of the widget under the pointer (Widget::setTooltip) once the pointer has been

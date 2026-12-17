@@ -201,6 +201,7 @@ void AlertDialog::arrangeContent(foundation::Rect contentBounds) {
 void AlertDialog::paint(render::Painter& painter) const {
     painter.fillRect(bounds(), m_style.scrim);
     const render::CornerRadii radii = render::CornerRadii::all(m_style.cornerRadius);
+    painter.drawShadow(m_panel, radii, m_style.shadow);
     painter.fillRoundedRect(m_panel, radii, m_style.panel);
     painter.strokeBorder(m_panel, radii, m_style.borderWidth, m_style.border);
 }

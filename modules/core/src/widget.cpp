@@ -183,10 +183,11 @@ void Widget::paintTree(render::DrawList& target) const {
 }
 
 void Widget::paintWithin(render::DrawList& target, foundation::Rect visible) const {
-    if (m_visibility != Visibility::Visible) {
+    if (m_visibility != Visibility::Visible || m_opacity <= 0.0F) {
         return;
     }
     render::Painter clip{target};
+    clip.pushOpacity(m_opacity);
     clip.pushClip(bounds());
     {
         // Rule 3: a painter of its own, so the widget's open clips close here and its extra pops
@@ -255,6 +256,15 @@ void Widget::setVisibility(Visibility visibility) {
     m_visibility = visibility;
     setCollapsed(visibility == Visibility::Collapsed);
     invalidate();
+}
+
+void Widget::setOpacity(float opacity) {
+    COIL_EXPECTS(m_context->isUiThread());
+    COIL_EXPECTS(opacity >= 0.0F && opacity <= 1.0F);
+    if (opacity != m_opacity) {
+        m_opacity = opacity;
+        invalidate();
+    }
 }
 
 bool Widget::isVisible() const noexcept {

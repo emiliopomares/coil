@@ -68,6 +68,9 @@ bool isDrawable(const Mesh& mesh) {
 } // namespace
 
 Painter::~Painter() {
+    while (!m_faded.empty()) {
+        popOpacity();
+    }
     for (; m_clipDepth > 0; --m_clipDepth) {
         m_target->append(PopClip{});
     }
@@ -108,6 +111,35 @@ void Painter::popClip() {
     }
     m_target->append(PopClip{});
     --m_clipDepth;
+}
+
+void Painter::pushOpacity(float opacity) {
+    m_faded.push_back({.first = m_target->commands().size(),
+                       .opacity = std::isnan(opacity) ? 0.0F : std::clamp(opacity, 0.0F, 1.0F)});
+}
+
+void Painter::popOpacity() {
+    if (m_faded.empty()) {
+        return;
+    }
+    const Faded faded = m_faded.back();
+    m_faded.pop_back();
+    if (faded.opacity < 1.0F) {
+        m_target->fade(faded.first, faded.opacity);
+    }
+}
+
+void Painter::drawShadow(Rect box, CornerRadii radii, const Shadow& shadow) {
+    const Rect rect{
+        .origin = {.x = box.origin.x + shadow.offset.x, .y = box.origin.y + shadow.offset.y},
+        .size = box.size};
+    if (isDrawable(rect) && shadow.color.a > 0.0F) {
+        m_target->append(FillRoundedRect{
+            .rect = rect,
+            .radii = normalize(radii, rect),
+            .paint = shadow.color,
+            .softness = std::isfinite(shadow.softness) ? std::max(shadow.softness, 0.0F) : 0.0F});
+    }
 }
 
 void Painter::drawGlyphRun(Point origin, const ShapedRun& run, Color color) {

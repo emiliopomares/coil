@@ -43,6 +43,10 @@ void Popup::adopt(std::unique_ptr<core::Widget> content) {
 }
 
 void Popup::openAt(Rect anchor) {
+    if (const auto now = frameTime(); now && !isOpen()) {
+        m_shown.jumpTo(0.0F);
+        m_shown.moveTo(1.0F, *now, m_style.fade);
+    }
     m_anchor = anchor;
     if (childCount() > 0) {
         childAt(0).setVisibility(core::Visibility::Visible);
@@ -94,6 +98,11 @@ Size Popup::measureContent(const BoxConstraints& constraints) {
 }
 
 void Popup::arrangeContent(Rect area) {
+    const auto now = frameTime();
+    setOpacity(now ? m_shown.at(*now) : m_shown.target());
+    if (now && m_shown.isMoving(*now)) {
+        requestNextFrame();
+    }
     if (childCount() == 0 || !m_anchor) {
         return;
     }
@@ -125,6 +134,7 @@ void Popup::paint(render::Painter& painter) const {
         return;
     }
     const render::CornerRadii radii = render::CornerRadii::all(m_style.cornerRadius);
+    painter.drawShadow(m_box, radii, m_style.shadow);
     painter.fillRoundedRect(m_box, radii, m_style.background);
     painter.strokeBorder(m_box, radii, 1.0F, m_style.border);
 }
