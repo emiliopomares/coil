@@ -512,10 +512,23 @@ buildNodeEditor(coil::core::UiContext& context, const coil::render::TextShaper& 
 /// "outliner: selected Sun (light)", "outliner: selection cleared", "outliner: unfolded Lights",
 /// "outliner: folded Lights", "outliner: activated Crate (mesh)", "viewport: selected Sun (light)".
 /// The two share one selection: picking an icon selects (and reveals) its row, and selecting a row
-/// highlights its icon. Activating a camera also calls `viewFromCamera`.
+/// highlights its icon. Activating a camera also calls `viewFromCamera`. A double click on a name
+/// changes it: "outliner: renamed Sun to Moon".
 void connectOutliner(coil::widgets::TreeView& tree, SceneIcons& icons,
-                     const std::vector<SceneObject>& scene, EventLog& log,
+                     std::vector<SceneObject>& scene, EventLog& log,
                      std::function<void()> viewFromCamera) {
+    tree.setRename(
+        [&tree, &scene, &log](coil::widgets::TreeItemId id, const std::string& name) {
+            const SceneObject* const object = findObject(scene, id);
+            const std::string old = object != nullptr ? object->name : std::string{};
+            renameObject(scene, id, name);
+            if (const Expected<void> shown = tree.setItems(outlineOf(scene)); !shown) {
+                renameObject(scene, id, old); // The font cannot show it.
+                return;
+            }
+            log.add(std::format("outliner: renamed {} to {}", old, name));
+        },
+        nullptr);
     icons.setOnSelect([&tree, &scene, &log](coil::widgets::TreeItemId id) {
         tree.select(id);
         if (const SceneObject* object = findObject(scene, id)) {
@@ -1260,7 +1273,7 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
     coil::docking::DockSpace::Docked mainDock = (*space)->addStack(main.id);
     coil::docking::DockSpace::Docked bottomDock = (*space)->addStack(main.id);
 
-    const std::vector<SceneObject> scene = demoScene();
+    std::vector<SceneObject> scene = demoScene();
     Editor editor;
     CameraController controller{homeCamera()};
     std::unique_ptr<coil::widgets::Viewport> viewport = coil::widgets::Viewport::create(context);

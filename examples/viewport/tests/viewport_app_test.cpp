@@ -603,6 +603,38 @@ TEST(ViewportDemo, TheOutlinerUnfoldsSelectsAndActivatesSceneObjects) {
               std::vector<std::string>{});
 }
 
+/// In the outliner, one step per frame: double clicks on Lights, types "Lamps" over it and presses
+/// Enter, then waits a frame.
+void renameLights(int& step, FakeWindowSystem& windows, WindowId window, const Seen& seen) {
+    if (step == 0 && seen.shows("Lights")) {
+        inject(windows, PointerPressed{.window = window,
+                                       .pointer = kMouse,
+                                       .button = PointerButton::Primary,
+                                       .position = seen.at("Lights"),
+                                       .clicks = 2});
+        step = 1;
+    } else if (step == 1) {
+        inject(windows, coil::platform::TextEntered{.window = window, .text = "Lamps"});
+        inject(windows, KeyPressed{.window = window, .key = Key::Enter});
+        step = 2;
+    } else if (step == 2) {
+        step = 3; // A frame after Enter.
+    }
+}
+
+TEST(ViewportDemo, ADoubleClickInTheOutlinerRenamesAnObject) {
+    int step = 0;
+    const AppRun run{[&step](int /*wait*/, FakeWindowSystem& windows, WindowId window,
+                             const Seen& seen) { renameLights(step, windows, window, seen); },
+                     [&step](const Seen& /*seen*/) { return step == 3; },
+                     AppRun::Pace::OncePerFrame};
+    EXPECT_EQ(run.result, 0);
+    EXPECT_TRUE(run.seen.shows("Lamps"));
+    EXPECT_FALSE(run.seen.shows("Lights"));
+    EXPECT_EQ(missing(run.echoed, {"outliner: renamed Lights to Lamps"}),
+              std::vector<std::string>{});
+}
+
 /// Where the home camera shows the demo scene's object `name` in the viewport (window DIPs).
 Point iconOf(const Seen& seen, const std::string& name) {
     const std::vector<viewport_demo::SceneObject> scene = viewport_demo::demoScene();

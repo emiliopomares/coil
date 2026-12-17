@@ -45,6 +45,11 @@ outlineOf(const std::vector<SceneObject>& objects);
 [[nodiscard]] const SceneObject* findObject(const std::vector<SceneObject>& objects,
                                             coil::widgets::TreeItemId id);
 
+/// Gives the object with `id` among `objects` and their descendants another name; nothing for an
+/// unknown id.
+void renameObject(std::vector<SceneObject>& objects, coil::widgets::TreeItemId id,
+                  const std::string& name);
+
 /// The objects of `objects` and their descendants that have a position, depth first.
 [[nodiscard]] std::vector<const SceneObject*>
 placedObjects(const std::vector<SceneObject>& objects);

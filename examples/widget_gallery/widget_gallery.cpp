@@ -16,16 +16,19 @@
 #include <coil/render/text_layout.hpp>
 #include <coil/widgets/button.hpp>
 #include <coil/widgets/checkbox.hpp>
+#include <coil/widgets/item_selection.hpp>
 #include <coil/widgets/label.hpp>
 #include <coil/widgets/number_field.hpp>
 #include <coil/widgets/number_range.hpp>
 #include <coil/widgets/panels.hpp>
 #include <coil/widgets/scroll_view.hpp>
 #include <coil/widgets/slider.hpp>
+#include <coil/widgets/table_view.hpp>
 #include <coil/widgets/text_field.hpp>
 #include <coil/widgets/theme.hpp>
 #include <coil/widgets/tooltip_layer.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdio>
@@ -33,6 +36,7 @@
 #include <format>
 #include <functional>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <span>
 #include <string>
@@ -193,6 +197,28 @@ public:
                                                  m_theme.checkStyle(), options);
     }
 
+    [[nodiscard]] Expected<std::unique_ptr<coil::widgets::TableView>>
+    table(std::vector<coil::widgets::TableColumn> columns,
+          coil::widgets::TableSource source) const {
+        return coil::widgets::TableView::create(
+            *m_context, *m_services->shaper, std::move(columns), std::move(source),
+            coil::widgets::SelectionMode::Multiple, m_theme.tableStyle());
+    }
+
+    /// Makes the text of a table's cell, for as long as the widgets exist.
+    [[nodiscard]] std::function<std::unique_ptr<coil::core::Widget>(std::string)>
+    cellMaker() const {
+        return [context = m_context, shaper = m_services->shaper, style = m_theme.textStyle()](
+                   std::string text) -> std::unique_ptr<coil::core::Widget> {
+            auto made = coil::widgets::Label::create(*context, *shaper, style, std::move(text));
+            if (!made) {
+                return nullptr;
+            }
+            (*made)->setFlow(coil::render::TextFlow::Ellipsis);
+            return std::move(*made);
+        };
+    }
+
     [[nodiscard]] coil::core::UiContext& context() const { return *m_context; }
 
 private:
@@ -333,6 +359,85 @@ void addNumbers(Builder& build, coil::widgets::GridPanel& grid, const Report& re
               });
 }
 
+/// What the table shows: a row is worked out when it is asked for.
+struct Asset {
+    std::string_view kind;
+    std::size_t number;
+    std::size_t kilobytes;
+};
+
+constexpr std::size_t kAssets = 100'000;
+
+Asset assetAt(std::size_t number) {
+    static constexpr std::array<std::string_view, 4> kKinds{"Texture", "Mesh", "Material", "Sound"};
+    constexpr std::size_t kStep = 7919; // A prime, so that the sizes look mixed.
+    return {.kind = kKinds.at(number % kKinds.size()),
+            .number = number,
+            .kilobytes = 1 + ((number * kStep) % 10'000)};
+}
+
+/// The order of the table's rows: the number of the asset in each.
+std::vector<std::size_t> orderOf(coil::widgets::TableSort sort) {
+    std::vector<std::size_t> order(kAssets);
+    std::ranges::iota(order, 0U);
+    if (sort.column == 1) {
+        std::ranges::stable_sort(order, {}, [](std::size_t n) { return assetAt(n).kind; });
+    } else if (sort.column == 2) {
+        std::ranges::stable_sort(order, {}, [](std::size_t n) { return assetAt(n).kilobytes; });
+    }
+    if (sort.descending) {
+        std::ranges::reverse(order);
+    }
+    return order;
+}
+
+void addTable(Builder& build, coil::widgets::GridPanel& grid, const Report& report) {
+    using coil::widgets::TableView;
+    const auto order = std::make_shared<std::vector<std::size_t>>(orderOf({}));
+    const auto idOf = [order](std::size_t row) {
+        return coil::widgets::ItemId{.value = order->at(row)};
+    };
+    const auto nameOf = [order](std::size_t row) {
+        return std::format("{} {}", assetAt(order->at(row)).kind, order->at(row));
+    };
+    const auto cell = [order, nameOf, maker = build.cellMaker()](std::size_t row,
+                                                                 std::size_t column) {
+        const Asset asset = assetAt(order->at(row));
+        switch (column) {
+        case 0:
+            return maker(nameOf(row));
+        case 1:
+            return maker(std::string{asset.kind});
+        default:
+            return maker(std::format("{} kB", asset.kilobytes));
+        }
+    };
+    build.add(
+        build.row(grid, "Table"),
+        build.table(
+            {{.title = "Name", .width = 180.0F},
+             {.title = "Kind", .width = 100.0F},
+             {.title = "Size", .width = 100.0F}},
+            {.count = [order] { return order->size(); }, .id = idOf, .make = cell, .name = nameOf}),
+        [&](TableView& table) {
+            constexpr coil::foundation::Size kLeast{.width = 0.0F, .height = 200.0F};
+            constexpr coil::foundation::Size kMost{.width = 4000.0F, .height = 200.0F};
+            build.check(table.setModifiers(coil::layout::ModifierChain{}
+                                               .then(coil::layout::weight(1.0F))
+                                               .then(coil::layout::minSize(kLeast))
+                                               .then(coil::layout::maxSize(kMost))));
+            table.setSort(coil::widgets::TableSort{});
+            table.setOnSort([&table, order](coil::widgets::TableSort sort) {
+                *order = orderOf(sort);
+                table.rows().refresh();
+            });
+            table.rows().setOnSelect([&table, report] {
+                report(std::format("{} of {} assets selected",
+                                   table.rows().selection().ids().size(), kAssets));
+            });
+        });
+}
+
 /// The widget tree, and its tooltips.
 struct Tree {
     std::unique_ptr<coil::widgets::Panel> root;
@@ -381,6 +486,7 @@ Expected<Tree> buildTree(coil::core::UiContext& context, const AppServices& serv
     addLabels(build, **grid);
     addText(build, **grid, report);
     addNumbers(build, **grid, report);
+    addTable(build, **grid, report);
     scroll.setContent(std::move(*grid));
     tree.tooltips = &tree.root->addChild(std::make_unique<coil::widgets::TooltipLayer>(
         context, *services.shaper, *services.clock, theme.tooltipStyle()));

@@ -11,6 +11,7 @@
 #include <coil/widgets/panels.hpp>
 #include <coil/widgets/scroll_view.hpp>
 #include <coil/widgets/slider.hpp>
+#include <coil/widgets/table_view.hpp>
 #include <coil/widgets/theme.hpp>
 #include <coil/widgets/toolbar.hpp>
 #include <coil/widgets/tooltip_layer.hpp>
@@ -185,6 +186,19 @@ ItemViewStyle Theme::itemViewStyle() const {
     return style;
 }
 
+TableViewStyle Theme::tableStyle() const {
+    TableViewStyle style;
+    style.title = dimTextStyle();
+    style.header = control;
+    style.hoveredTitle = hovered;
+    style.line = border;
+    style.arrow = dimText;
+    style.headerHeight = rowHeight;
+    style.rowHeight = rowHeight;
+    style.rows = itemViewStyle();
+    return style;
+}
+
 TreeViewStyle Theme::treeStyle() const {
     TreeViewStyle style;
     style.text = textStyle();
@@ -193,6 +207,7 @@ TreeViewStyle Theme::treeStyle() const {
     style.focusedSelectedRow = selection;
     style.disclosure = dimText;
     style.guide = control;
+    style.rename = textFieldStyle();
     style.rowHeight = rowHeight;
     return style;
 }

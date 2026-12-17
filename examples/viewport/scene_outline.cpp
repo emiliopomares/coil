@@ -149,6 +149,15 @@ const SceneObject* findObject(const std::vector<SceneObject>& objects, TreeItemI
     return nullptr;
 }
 
+void renameObject(std::vector<SceneObject>& objects, TreeItemId id, const std::string& name) {
+    for (SceneObject& object : objects) {
+        if (object.id == id) {
+            object.name = name;
+        }
+        renameObject(object.children, id, name);
+    }
+}
+
 namespace {
 
 void collectPlaced(const std::vector<SceneObject>& objects, std::vector<const SceneObject*>& out) {

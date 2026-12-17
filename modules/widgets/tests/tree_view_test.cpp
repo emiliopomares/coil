@@ -4,19 +4,23 @@
 #include <coil/core/routing.hpp>
 #include <coil/core/ui_context.hpp>
 #include <coil/core/widget.hpp>
+#include <coil/core/widget_handle.hpp>
 #include <coil/foundation/geometry.hpp>
 #include <coil/layout/layout_element.hpp>
 #include <coil/platform/input_source.hpp>
+#include <coil/platform/menu_bar.hpp>
 #include <coil/platform/window_system.hpp>
 #include <coil/render/color.hpp>
 #include <coil/render/draw_list.hpp>
 #include <coil/render/testing/fake_text_engine.hpp>
+#include <coil/widgets/item_selection.hpp>
 #include <coil/widgets/label.hpp>
 #include <coil/widgets/tree_view.hpp>
 
 #include <gtest/gtest.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <utility>
@@ -382,6 +386,133 @@ TEST(TreeView, IsATreeNamedAfterTheSelectedItem) {
     EXPECT_EQ(node.info.role, AutomationRole::Tree);
     EXPECT_EQ(node.info.name, "Notes");
     EXPECT_TRUE(node.info.state.focused);
+}
+
+/// The whole scene unfolded: Scene, Camera, Lights, Sun, Fill, Props, Crate, Lid, Notes, in a view
+/// where all of them fit. Several can be selected, and all renamed.
+struct EditHarness {
+    UiContext context;
+    FakeTextEngine engine;
+    Box root{context};
+    TreeView* tree = nullptr;
+    IntentRouter router{context, root.handle()};
+    int selections = 0;
+    std::vector<std::pair<TreeItemId, std::string>> renames;
+
+    EditHarness() {
+        const TextStyle text{.font = engine.addFont({}), .size = 10.0F};
+        tree = &root.addChild(TreeView::create(context, engine, {.text = text},
+                                               coil::widgets::SelectionMode::Multiple));
+        EXPECT_TRUE(tree->setItems(scene()).has_value());
+        for (const TreeItemId id : {kScene, kLights, kProps, kCrate}) {
+            tree->setExpanded(id, true);
+        }
+        tree->setOnSelect([this](std::optional<TreeItemId>) { ++selections; });
+        tree->setRename(
+            [this](TreeItemId id, const std::string& name) { renames.emplace_back(id, name); },
+            nullptr);
+        layOut();
+    }
+
+    void layOut() {
+        EXPECT_TRUE(layoutRoot(root, Size{.width = 200.0F, .height = 240.0F}).has_value());
+    }
+
+    void route(const coil::core::Intent& intent) {
+        static_cast<void>(router.route(intent));
+        layOut();
+    }
+
+    void press(TreeItemId id, KeyModifiers modifiers = {}, std::uint32_t clicks = 1) {
+        const Point at = centre(tree->rowBounds(id).value_or(Rect{}));
+        route(PointerDown{.window = kWindow,
+                          .pointer = kMouse,
+                          .position = at,
+                          .modifiers = modifiers,
+                          .clicks = clicks});
+    }
+
+    void edit(coil::core::EditAction action) {
+        route(coil::core::Edit{.window = kWindow, .action = action});
+    }
+
+    void type(const std::string& text) {
+        route(coil::core::TextInput{.window = kWindow, .text = text});
+    }
+
+    [[nodiscard]] const std::vector<TreeItemId>& selected() const {
+        return tree->selection().ids();
+    }
+};
+
+TEST(TreeView, SeveralItemsAreSelectedByRowsWhateverTheirDepth) {
+    using Items = std::vector<TreeItemId>;
+    EditHarness h;
+    h.press(kLights);
+    h.press(kProps, KeyModifiers{.shift = true});
+    EXPECT_EQ(h.selected(), (Items{kLights, kSun, kFill, kProps}));
+    EXPECT_EQ(h.tree->selected(), kProps);
+    h.press(kSun, coil::platform::commandModifier());
+    EXPECT_EQ(h.selected(), (Items{kLights, kFill, kProps}));
+    EXPECT_EQ(h.tree->selected(), std::nullopt) << "the current item is not selected any more";
+    h.edit(coil::core::EditAction::SelectDown);
+    EXPECT_EQ(h.selected(), (Items{kSun, kFill}));
+    h.edit(coil::core::EditAction::MoveLineEnd);
+    EXPECT_EQ(h.selected(), (Items{kNotes}));
+    h.edit(coil::core::EditAction::SelectAll);
+    EXPECT_EQ(h.selected().size(), 9U);
+    h.tree->selectItems({kCamera, TreeItemId{.value = 77}, kLid});
+    EXPECT_EQ(h.selected(), (Items{kCamera, kLid}));
+    EXPECT_EQ(h.selections, 6) << "not for the app's own change";
+}
+
+TEST(TreeView, FoldingMovesTheHiddenPartOfTheSelectionUp) {
+    EditHarness h;
+    h.tree->selectItems({kSun, kFill, kNotes});
+    const Rect arrow = h.tree->disclosureBounds(kLights).value_or(Rect{});
+    h.route(PointerDown{.window = kWindow, .pointer = kMouse, .position = centre(arrow)});
+    EXPECT_EQ(h.selected(), (std::vector<TreeItemId>{kLights, kNotes}));
+}
+
+TEST(TreeView, ADoubleClickOnALabelRenamesIt) {
+    EditHarness h;
+    h.press(kSun, {}, 2);
+    EXPECT_EQ(h.tree->renaming(), kSun);
+    h.type("Moon"); // Over the old name, which is selected.
+    h.route(Activate{.window = kWindow});
+    EXPECT_EQ(h.renames, (std::vector<std::pair<TreeItemId, std::string>>{{kSun, "Moon"}}));
+    EXPECT_EQ(h.tree->renaming(), std::nullopt);
+    EXPECT_EQ(h.tree->childCount(), 0U) << "the field is gone";
+    EXPECT_EQ(h.router.focused(), h.tree->handle());
+}
+
+TEST(TreeView, EscapeLeavesTheNameAndAPressElsewhereTakesIt) {
+    EditHarness h;
+    h.press(kSun, {}, 2);
+    h.type("Moon");
+    h.route(coil::core::Cancel{.window = kWindow});
+    EXPECT_TRUE(h.renames.empty());
+    h.press(kFill, {}, 2);
+    h.type("Rim");
+    h.press(kNotes);
+    EXPECT_EQ(h.renames, (std::vector<std::pair<TreeItemId, std::string>>{{kFill, "Rim"}}));
+    h.press(kNotes, {}, 2);
+    h.route(Activate{.window = kWindow});
+    EXPECT_EQ(h.renames.size(), 1U) << "the same name is none";
+}
+
+TEST(TreeView, TheAppOpensTheNameFieldItself) {
+    EditHarness h;
+    const std::optional<coil::core::WidgetHandle> field = h.tree->beginRename(kCamera);
+    ASSERT_TRUE(field.has_value());
+    EXPECT_EQ(h.tree->beginRename(kSun), std::nullopt) << "one at a time";
+    h.layOut();
+    EXPECT_TRUE(h.router.setFocus(field.value_or(coil::core::WidgetHandle{})).has_value());
+    EXPECT_TRUE(h.tree->setItems({leaf(kNotes, "Notes")}).has_value());
+    h.layOut();
+    EXPECT_EQ(h.tree->renaming(), std::nullopt) << "its item is gone";
+    EXPECT_EQ(h.tree->childCount(), 0U);
+    EXPECT_TRUE(h.renames.empty());
 }
 
 } // namespace

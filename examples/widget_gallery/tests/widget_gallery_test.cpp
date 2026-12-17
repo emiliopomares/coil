@@ -191,4 +191,10 @@ TEST(WidgetGallery, TextAndNumbersAreTyped) {
                 {.report = "Location is 1.00, 4.00, 0.00", .text = {}, .typed = {}, .key = {}}});
 }
 
+TEST(WidgetGallery, TheTableIsSortedByItsTitlesAndItsRowsAreSelected) {
+    expectRuns({{.report = {}, .text = "Size", .typed = {}, .key = {}},
+                {.report = {}, .text = "1 kB", .typed = {}, .key = {}},
+                {.report = "1 of 100000 assets selected", .text = {}, .typed = {}, .key = {}}});
+}
+
 } // namespace

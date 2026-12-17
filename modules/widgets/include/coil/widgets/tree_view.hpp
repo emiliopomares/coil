@@ -1,21 +1,24 @@
 #pragma once
 
 #include <coil/core/automation.hpp>
+#include <coil/core/intent.hpp>
 #include <coil/core/routing.hpp>
 #include <coil/core/ui_context.hpp>
 #include <coil/core/widget.hpp>
+#include <coil/core/widget_handle.hpp>
 #include <coil/foundation/error.hpp>
 #include <coil/foundation/geometry.hpp>
 #include <coil/layout/box_constraints.hpp>
+#include <coil/platform/clipboard.hpp>
 #include <coil/render/color.hpp>
 #include <coil/render/painter.hpp>
 #include <coil/render/text_measure.hpp>
 #include <coil/render/text_shaper.hpp>
+#include <coil/widgets/item_selection.hpp>
 #include <coil/widgets/label.hpp>
+#include <coil/widgets/line_editor.hpp>
 
-#include <compare>
 #include <cstddef>
-#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -26,11 +29,7 @@
 namespace coil::widgets {
 
 /// Identifies an item of a TreeView. Chosen by the app; unique within one tree.
-struct TreeItemId {
-    std::uint64_t value = 0;
-
-    friend constexpr auto operator<=>(TreeItemId, TreeItemId) = default;
-};
+using TreeItemId = ItemId;
 
 /// One item of a tree view and the items under it.
 struct TreeItem {
@@ -66,6 +65,8 @@ struct TreeViewStyle {
     float padding = 6.0F;
     /// Rows scrolled per wheel step.
     float scrollRows = 3.0F;
+    /// The field in which an item gets another name; its text looks like the labels.
+    TextFieldStyle rename;
 };
 
 /// A list of items in a hierarchy, each row indented by its depth, where items with children fold
@@ -74,6 +75,10 @@ struct TreeViewStyle {
 ///
 /// - A primary press on an item's arrow folds or unfolds it; with Alt held, its whole subtree too.
 ///   A press elsewhere on a row selects its item; below the last row it clears the selection.
+/// - With several items selectable, the platform's command modifier adds or removes an item, Shift
+///   selects the rows up to it, and the Select edits extend the selection.
+/// - With setRename, a double click on a label edits it in place: Enter or a press elsewhere takes
+///   the new name, and Escape leaves the old one.
 /// - When focused: Navigate Up and Down select the row above or below. Right unfolds the selected
 ///   item, or if it is unfolded selects its first child; Left folds it, or if it is folded (or has
 ///   no children) selects its parent. Activate reports the selected item.
@@ -91,11 +96,12 @@ public:
     /// An empty tree. Precondition: on the context's UI thread; the style's sizes are finite,
     /// rowHeight and indent are > 0 and the others >= 0.
     [[nodiscard]] static std::unique_ptr<TreeView>
-    create(core::UiContext& context, const render::TextShaper& shaper, TreeViewStyle style);
+    create(core::UiContext& context, const render::TextShaper& shaper, TreeViewStyle style,
+           SelectionMode mode = SelectionMode::Single);
 
     /// For create() only (passkey).
     TreeView(ConstructionKey key, core::UiContext& context, const render::TextShaper& shaper,
-             TreeViewStyle style);
+             TreeViewStyle style, SelectionMode mode);
 
     /// Shows `roots` and their descendants. Items that were unfolded stay unfolded and the
     /// selection stays if its item is still there (else it is cleared; onSelect is not called).
@@ -112,7 +118,26 @@ public:
     /// calling onSelect. An unknown id selects nothing.
     void select(std::optional<TreeItemId> id);
 
-    [[nodiscard]] std::optional<TreeItemId> selected() const noexcept { return m_selected; }
+    /// Selects those of `ids` that exist, without calling onSelect or scrolling.
+    void selectItems(std::vector<TreeItemId> ids);
+
+    /// The current item if it is selected: in Single mode, the selected one.
+    [[nodiscard]] std::optional<TreeItemId> selected() const;
+
+    [[nodiscard]] const ItemSelection& selection() const noexcept { return m_selection; }
+
+    /// Lets the user rename items. `onRename` gets the item and its new name, never empty or the
+    /// old one; the app then calls setItems. Runs as setOnSelect's callback. `clipboard` may be
+    /// nullptr and must outlive the view.
+    void setRename(std::function<void(TreeItemId, const std::string&)> onRename,
+                   platform::Clipboard* clipboard);
+
+    /// Opens the field for item `id`'s name and returns it, for the caller to focus; nullopt if
+    /// the item has no row or setRename was not called. Outside event handling only.
+    [[nodiscard]] std::optional<core::WidgetHandle> beginRename(TreeItemId id);
+
+    /// The item whose name is being edited.
+    [[nodiscard]] std::optional<TreeItemId> renaming() const noexcept { return m_renaming; }
 
     /// The items with a row, top to bottom: the roots and the children of unfolded items.
     [[nodiscard]] std::vector<TreeItemId> visibleItems() const;
@@ -130,7 +155,7 @@ public:
     /// How far the rows are scrolled up, in DIPs.
     [[nodiscard]] float scrollOffset() const noexcept { return m_scroll; }
 
-    /// The user selected an item, or cleared the selection. Replaces any earlier callback. Called
+    /// The user changed the selection; gets selected(). Replaces any earlier callback. Called
     /// on the UI thread inside the view's event handling: it must not destroy the view (defer
     /// that).
     void setOnSelect(std::function<void(std::optional<TreeItemId>)> onSelect);
@@ -179,12 +204,26 @@ private:
     void rebuildRows();
     void clampScroll();
     void scrollIntoView(std::size_t row);
+    class NameField;
+
+    /// Repaints, and calls onSelect if the selection changed.
+    void changed(bool selectionChanged);
     /// Selects `id`, calling onSelect if it changed.
     void choose(std::optional<TreeItemId> id);
+    /// Selects the rows from the anchor to `row`.
+    void extendTo(std::size_t row);
+    /// Moves the current item by `by` rows, staying within them.
+    void moveBy(std::ptrdiff_t by, bool extend);
+    /// The edit ended, with a new name unless it was given up.
+    void endRename(const std::optional<std::string>& name);
+    /// The left edge of the item's label.
+    [[nodiscard]] float labelLeft(const Entry& item) const noexcept;
+    void arrangeNameField();
     /// Folds or unfolds entry `index` (and with `deep`, its subtree), calling onExpand per change.
     void toggle(std::size_t index, bool deep);
     void setHovered(std::optional<TreeItemId> id);
-    [[nodiscard]] core::Reply onPress(foundation::Point position, bool alt);
+    [[nodiscard]] core::Reply onPress(const core::PointerDown& down);
+    [[nodiscard]] core::Reply onEdit(core::EditAction action);
     [[nodiscard]] core::Reply onNavigate(core::NavigationDirection direction);
     void paintRow(render::Painter& painter, std::size_t row) const;
 
@@ -193,13 +232,17 @@ private:
     std::vector<Entry> m_entries;
     std::vector<std::size_t> m_rows; ///< Entry indices of the visible rows, top to bottom.
     std::set<TreeItemId> m_expanded;
-    std::optional<TreeItemId> m_selected;
+    ItemSelection m_selection;
     std::optional<TreeItemId> m_hovered;
     float m_scroll = 0.0F;
     bool m_focused = false;
     std::function<void(std::optional<TreeItemId>)> m_onSelect;
     std::function<void(TreeItemId)> m_onActivate;
     std::function<void(TreeItemId, bool)> m_onExpand;
+    std::function<void(TreeItemId, const std::string&)> m_onRename;
+    platform::Clipboard* m_clipboard = nullptr;
+    std::optional<TreeItemId> m_renaming;
+    NameField* m_nameField = nullptr; ///< A child, until the layout after the edit ended.
 };
 
 } // namespace coil::widgets

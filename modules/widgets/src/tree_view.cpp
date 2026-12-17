@@ -3,17 +3,22 @@
 #include <coil/core/routing.hpp>
 #include <coil/core/ui_context.hpp>
 #include <coil/core/widget.hpp>
+#include <coil/core/widget_handle.hpp>
 #include <coil/foundation/assert.hpp>
 #include <coil/foundation/error.hpp>
 #include <coil/foundation/geometry.hpp>
 #include <coil/layout/box_constraints.hpp>
+#include <coil/platform/clipboard.hpp>
 #include <coil/platform/input_source.hpp>
+#include <coil/platform/menu_bar.hpp>
 #include <coil/render/color.hpp>
 #include <coil/render/draw_list.hpp>
 #include <coil/render/painter.hpp>
 #include <coil/render/path.hpp>
 #include <coil/render/text_measure.hpp>
 #include <coil/render/text_shaper.hpp>
+#include <coil/widgets/item_selection.hpp>
+#include <coil/widgets/line_editor.hpp>
 #include <coil/widgets/tree_view.hpp>
 
 #include <algorithm>
@@ -69,19 +74,63 @@ void flatten(const TreeItem& item, std::size_t depth, std::optional<std::size_t>
     out.at(index).end = out.size();
 }
 
+/// How the field for a name looks: its text as the labels'.
+TextFieldStyle nameStyle(const TreeViewStyle& style) {
+    TextFieldStyle field = style.rename;
+    field.text = style.text;
+    return field;
+}
+
 } // namespace
 
+/// The field over the label of the item that is renamed.
+class TreeView::NameField final : public LineEditor {
+public:
+    explicit NameField(TreeView& tree)
+        : LineEditor(tree.context(), *tree.m_shaper, tree.m_clipboard, nameStyle(tree.m_style))
+        , m_tree{&tree} {}
+
+    [[nodiscard]] bool show(const std::string& name) { return showText(name).has_value(); }
+
+    [[nodiscard]] core::Reply onIntent(const core::RoutedIntent& event) override {
+        const core::Intent& intent = event.intent();
+        const auto* const activate = std::get_if<core::Activate>(&intent);
+        const bool accepts = activate != nullptr && !activate->typed;
+        if (accepts || std::holds_alternative<core::Cancel>(intent)) {
+            end(accepts);
+            return core::Reply::handled().focus(m_tree->handle());
+        }
+        const core::Reply reply = LineEditor::onIntent(event);
+        if (std::holds_alternative<core::FocusLost>(intent)) {
+            end(true);
+        }
+        return reply;
+    }
+
+private:
+    void end(bool accept) {
+        if (!std::exchange(m_ended, true)) {
+            m_tree->endRename(accept ? std::optional{text()} : std::nullopt);
+        }
+    }
+
+    TreeView* m_tree;
+    bool m_ended = false;
+};
+
 std::unique_ptr<TreeView> TreeView::create(core::UiContext& context,
-                                           const render::TextShaper& shaper, TreeViewStyle style) {
+                                           const render::TextShaper& shaper, TreeViewStyle style,
+                                           SelectionMode mode) {
     COIL_EXPECTS(validStyle(style));
-    return std::make_unique<TreeView>(ConstructionKey{}, context, shaper, style);
+    return std::make_unique<TreeView>(ConstructionKey{}, context, shaper, style, mode);
 }
 
 TreeView::TreeView(ConstructionKey /*key*/, core::UiContext& context,
-                   const render::TextShaper& shaper, TreeViewStyle style)
+                   const render::TextShaper& shaper, TreeViewStyle style, SelectionMode mode)
     : Widget(context)
     , m_shaper{&shaper}
-    , m_style{style} {
+    , m_style{style}
+    , m_selection{mode} {
     setFocusable(true);
 }
 
@@ -110,9 +159,7 @@ Expected<void> TreeView::setItems(const std::vector<TreeItem>& roots) {
     }
     m_entries = std::move(entries);
     std::erase_if(m_expanded, [&ids](TreeItemId id) { return !ids.contains(id); });
-    if (m_selected && !ids.contains(*m_selected)) {
-        m_selected.reset();
-    }
+    static_cast<void>(m_selection.prune([&ids](TreeItemId id) { return ids.contains(id); }));
     if (m_hovered && !ids.contains(*m_hovered)) {
         m_hovered.reset();
     }
@@ -192,8 +239,7 @@ void TreeView::select(std::optional<TreeItemId> id) {
             rebuildRows();
         }
     }
-    if (chosen != m_selected) {
-        m_selected = chosen;
+    if (m_selection.assign(chosen ? std::vector{*chosen} : std::vector<TreeItemId>{})) {
         invalidate();
     }
     if (index) {
@@ -297,21 +343,67 @@ void TreeView::setOnExpand(std::function<void(TreeItemId, bool)> onExpand) {
     m_onExpand = std::move(onExpand);
 }
 
+std::optional<TreeItemId> TreeView::selected() const {
+    const std::optional<TreeItemId> current = m_selection.current();
+    return current && m_selection.contains(*current) ? current : std::nullopt;
+}
+
+void TreeView::selectItems(std::vector<TreeItemId> ids) {
+    std::erase_if(ids, [this](TreeItemId id) { return !indexOf(id); });
+    if (m_selection.assign(std::move(ids))) {
+        invalidate();
+    }
+}
+
+void TreeView::changed(bool selectionChanged) {
+    invalidate();
+    if (selectionChanged && m_onSelect) {
+        m_onSelect(selected());
+    }
+}
+
 void TreeView::choose(std::optional<TreeItemId> id) {
-    if (id == m_selected) {
+    changed(m_selection.assign(id ? std::vector{*id} : std::vector<TreeItemId>{}));
+}
+
+void TreeView::extendTo(std::size_t row) {
+    const std::optional<std::size_t> start =
+        m_selection.anchor() ? indexOf(*m_selection.anchor()) : std::nullopt;
+    const std::size_t anchor = start ? rowOf(*start).value_or(row) : row;
+    std::vector<TreeItemId> range;
+    range.reserve(std::max(anchor, row) - std::min(anchor, row) + 1);
+    for (std::size_t each = std::min(anchor, row); each <= std::max(anchor, row); ++each) {
+        range.push_back(entry(entryOfRow(each)).id);
+    }
+    changed(m_selection.extend(std::move(range), entry(entryOfRow(row)).id));
+}
+
+void TreeView::moveBy(std::ptrdiff_t by, bool extend) {
+    if (m_rows.empty()) {
         return;
     }
-    m_selected = id;
-    invalidate();
-    if (m_onSelect) {
-        m_onSelect(id);
+    const std::optional<TreeItemId> current = m_selection.current();
+    const std::optional<std::size_t> index = current ? indexOf(*current) : std::nullopt;
+    const std::optional<std::size_t> row = index ? rowOf(*index) : std::nullopt;
+    const auto last = static_cast<std::ptrdiff_t>(m_rows.size()) - 1;
+    // With nothing current, the first step goes to the near end.
+    std::ptrdiff_t to = by > 0 ? 0 : last;
+    if (row) {
+        to = std::clamp(static_cast<std::ptrdiff_t>(*row) + by, std::ptrdiff_t{0}, last);
     }
+    const auto target = static_cast<std::size_t>(to);
+    if (extend && m_selection.mode() == SelectionMode::Multiple) {
+        extendTo(target);
+    } else {
+        choose(entry(entryOfRow(target)).id);
+    }
+    scrollIntoView(target);
 }
 
 void TreeView::toggle(std::size_t index, bool deep) {
     const bool expand = !m_expanded.contains(entry(index).id);
     const std::size_t last = deep ? entry(index).end : index + 1;
-    std::vector<TreeItemId> changed;
+    std::vector<TreeItemId> toggled;
     for (std::size_t each = index; each < last; ++each) {
         const Entry& item = entry(each);
         if (!item.hasChildren(each) || m_expanded.contains(item.id) == expand) {
@@ -322,18 +414,22 @@ void TreeView::toggle(std::size_t index, bool deep) {
         } else {
             m_expanded.erase(item.id);
         }
-        changed.push_back(item.id);
+        toggled.push_back(item.id);
     }
     rebuildRows();
     // A folded item hides its descendants: a selection among them moves up to it.
-    if (const std::optional<std::size_t> selected =
-            m_selected ? indexOf(*m_selected) : std::nullopt;
-        selected && !rowOf(*selected)) {
-        choose(entry(index).id);
+    std::vector<TreeItemId> shown = m_selection.ids();
+    const std::size_t hidden = std::erase_if(shown, [this](TreeItemId id) {
+        const std::optional<std::size_t> each = indexOf(id);
+        return !each || !rowOf(*each);
+    });
+    if (hidden > 0) {
+        shown.push_back(entry(index).id);
+        changed(m_selection.assign(std::move(shown)));
     }
     invalidate();
     if (m_onExpand) {
-        for (const TreeItemId id : changed) {
+        for (const TreeItemId id : toggled) {
             m_onExpand(id, expand);
         }
     }
@@ -346,22 +442,81 @@ void TreeView::setHovered(std::optional<TreeItemId> id) {
     }
 }
 
-core::Reply TreeView::onPress(foundation::Point position, bool alt) {
-    if (!contains(contentBounds(), position)) {
+core::Reply TreeView::onPress(const core::PointerDown& down) {
+    if (!contains(contentBounds(), down.position)) {
         return core::Reply::unhandled();
     }
-    const std::optional<std::size_t> row = rowAt(position);
+    const bool multiple = m_selection.mode() == SelectionMode::Multiple;
+    const platform::KeyModifiers command = platform::commandModifier();
+    const bool toggles = multiple && ((command.super && down.modifiers.super) ||
+                                      (command.control && down.modifiers.control));
+    const bool extends = multiple && down.modifiers.shift;
+    const std::optional<std::size_t> row = rowAt(down.position);
     if (!row) {
-        choose(std::nullopt);
+        if (!toggles && !extends) {
+            choose(std::nullopt);
+        }
         return core::Reply::handled();
     }
     const std::size_t index = entryOfRow(*row);
-    if (const std::optional<foundation::Rect> arrow = disclosureBounds(entry(index).id);
-        arrow && contains(*arrow, position)) {
-        toggle(index, alt);
+    const TreeItemId id = entry(index).id;
+    if (const std::optional<foundation::Rect> arrow = disclosureBounds(id);
+        arrow && contains(*arrow, down.position)) {
+        toggle(index, down.modifiers.alt);
         return core::Reply::handled();
     }
-    choose(entry(index).id);
+    if (extends) {
+        extendTo(*row);
+    } else if (toggles) {
+        changed(m_selection.toggle(id));
+    } else {
+        choose(id);
+        if (down.clicks == 2 && down.position.x >= labelLeft(entry(index))) {
+            if (const std::optional<core::WidgetHandle> field = beginRename(id)) {
+                return core::Reply::handled().focus(*field);
+            }
+        }
+    }
+    return core::Reply::handled();
+}
+
+core::Reply TreeView::onEdit(core::EditAction action) {
+    using core::EditAction;
+    const auto all = static_cast<std::ptrdiff_t>(m_rows.size());
+    const auto page =
+        std::max(static_cast<std::ptrdiff_t>(contentBounds().size.height / m_style.rowHeight),
+                 std::ptrdiff_t{1});
+    switch (action) {
+    case EditAction::SelectUp:
+        moveBy(-1, true);
+        break;
+    case EditAction::SelectDown:
+        moveBy(1, true);
+        break;
+    case EditAction::MovePageUp:
+        moveBy(-page, false);
+        break;
+    case EditAction::MovePageDown:
+        moveBy(page, false);
+        break;
+    case EditAction::MoveLineStart:
+    case EditAction::SelectLineStart:
+        moveBy(-all, action == EditAction::SelectLineStart);
+        break;
+    case EditAction::MoveLineEnd:
+    case EditAction::SelectLineEnd:
+        moveBy(all, action == EditAction::SelectLineEnd);
+        break;
+    case EditAction::SelectAll:
+        if (m_selection.mode() != SelectionMode::Multiple || m_rows.empty()) {
+            return core::Reply::unhandled();
+        }
+        changed(m_selection.extend(visibleItems(),
+                                   m_selection.current().value_or(m_entries.front().id)));
+        break;
+    default:
+        return core::Reply::unhandled();
+    }
     return core::Reply::handled();
 }
 
@@ -371,14 +526,15 @@ core::Reply TreeView::onNavigate(core::NavigationDirection direction) {
         m_rows.empty()) {
         return core::Reply::unhandled();
     }
-    const std::optional<std::size_t> index = m_selected ? indexOf(*m_selected) : std::nullopt;
+    if (direction == NavigationDirection::Up || direction == NavigationDirection::Down) {
+        moveBy(direction == NavigationDirection::Up ? -1 : 1, false);
+        return core::Reply::handled();
+    }
+    const std::optional<TreeItemId> current = m_selection.current();
+    const std::optional<std::size_t> index = current ? indexOf(*current) : std::nullopt;
     const std::optional<std::size_t> row = index ? rowOf(*index) : std::nullopt;
     std::optional<std::size_t> target;
-    if (direction == NavigationDirection::Up) {
-        target = row ? std::max<std::size_t>(*row, 1) - 1 : m_rows.size() - 1;
-    } else if (direction == NavigationDirection::Down) {
-        target = !row ? 0 : std::min(*row + 1, m_rows.size() - 1);
-    } else if (!row) {
+    if (!row) {
         target = 0;
     } else if (direction == NavigationDirection::Right) {
         const Entry& item = entry(*index);
@@ -405,10 +561,8 @@ core::Reply TreeView::onNavigate(core::NavigationDirection direction) {
 core::Reply TreeView::onIntent(const core::RoutedIntent& event) {
     const core::Intent& intent = event.intent();
     if (const auto* down = std::get_if<core::PointerDown>(&intent)) {
-        if (down->button != platform::PointerButton::Primary) {
-            return core::Reply::unhandled();
-        }
-        return onPress(down->position, down->modifiers.alt);
+        return down->button == platform::PointerButton::Primary ? onPress(*down)
+                                                                : core::Reply::unhandled();
     }
     if (const auto* move = std::get_if<core::PointerMove>(&intent)) {
         const std::optional<std::size_t> row = rowAt(move->position);
@@ -432,12 +586,16 @@ core::Reply TreeView::onIntent(const core::RoutedIntent& event) {
     if (const auto* navigate = std::get_if<core::Navigate>(&intent)) {
         return onNavigate(navigate->direction);
     }
+    if (const auto* edit = std::get_if<core::Edit>(&intent)) {
+        return onEdit(edit->action);
+    }
     if (std::holds_alternative<core::Activate>(intent)) {
-        if (!m_selected) {
+        const std::optional<TreeItemId> item = selected();
+        if (!item) {
             return core::Reply::unhandled();
         }
         if (m_onActivate) {
-            m_onActivate(*m_selected);
+            m_onActivate(*item);
         }
         return core::Reply::handled();
     }
@@ -464,15 +622,72 @@ foundation::Size TreeView::measureContent(const layout::BoxConstraints& constrai
 }
 
 void TreeView::arrangeContent(foundation::Rect contentBounds) {
-    Widget::arrangeContent(contentBounds);
+    static_cast<void>(contentBounds);
     clampScroll();
+    arrangeNameField();
+}
+
+float TreeView::labelLeft(const Entry& item) const noexcept {
+    return levelLeft(item.depth) + m_style.indent +
+           (item.swatch ? m_style.swatchSize + m_style.padding : 0.0F);
+}
+
+void TreeView::setRename(std::function<void(TreeItemId, const std::string&)> onRename,
+                         platform::Clipboard* clipboard) {
+    m_onRename = std::move(onRename);
+    m_clipboard = clipboard;
+}
+
+std::optional<core::WidgetHandle> TreeView::beginRename(TreeItemId id) {
+    const std::optional<std::size_t> index = indexOf(id);
+    const std::optional<std::size_t> row = index ? rowOf(*index) : std::nullopt;
+    if (!row || !m_onRename || m_nameField != nullptr) {
+        return std::nullopt;
+    }
+    auto field = std::make_unique<NameField>(*this);
+    if (!field->show(entry(*index).label)) {
+        return std::nullopt;
+    }
+    scrollIntoView(*row);
+    m_nameField = &addChild(std::move(field));
+    m_renaming = id;
+    return m_nameField->handle();
+}
+
+void TreeView::endRename(const std::optional<std::string>& name) {
+    const std::optional<TreeItemId> id = std::exchange(m_renaming, std::nullopt);
+    const std::optional<std::size_t> index = id ? indexOf(*id) : std::nullopt;
+    invalidate(); // The field goes in the next layout, outside event handling.
+    if (index && name && !name->empty() && *name != entry(*index).label) {
+        m_onRename(*id, *name);
+    }
+}
+
+void TreeView::arrangeNameField() {
+    if (m_nameField == nullptr) {
+        return;
+    }
+    const std::optional<std::size_t> index = m_renaming ? indexOf(*m_renaming) : std::nullopt;
+    const std::optional<std::size_t> row = index ? rowOf(*index) : std::nullopt;
+    if (!row) { // The edit ended, or its item is gone or folded away.
+        m_renaming.reset();
+        removeChild(*std::exchange(m_nameField, nullptr));
+        return;
+    }
+    const foundation::Rect rect = rowRect(*row);
+    const float left = labelLeft(entry(*index)) - m_style.rename.padding.left;
+    const foundation::Size size{.width = std::max(rect.right() - left, 0.0F),
+                                .height = rect.size.height};
+    static_cast<void>(m_nameField->measure(
+        layout::BoxConstraints::tight(size).value_or(layout::BoxConstraints{})));
+    m_nameField->arrange({.origin = {.x = left, .y = rect.top()}, .size = size});
 }
 
 void TreeView::paintRow(render::Painter& painter, std::size_t row) const {
     const std::size_t index = entryOfRow(row);
     const Entry& item = entry(index);
     const foundation::Rect rect = rowRect(row);
-    if (m_selected == item.id) {
+    if (m_selection.contains(item.id)) {
         painter.fillRect(rect, m_focused ? m_style.focusedSelectedRow : m_style.selectedRow);
     } else if (m_hovered == item.id) {
         painter.fillRect(rect, m_style.hoveredRow);
@@ -536,7 +751,8 @@ void TreeView::paint(render::Painter& painter) const {
 }
 
 core::AutomationInfo TreeView::automationInfo() const {
-    const std::optional<std::size_t> index = m_selected ? indexOf(*m_selected) : std::nullopt;
+    const std::optional<TreeItemId> item = selected();
+    const std::optional<std::size_t> index = item ? indexOf(*item) : std::nullopt;
     return core::AutomationInfo{.role = core::AutomationRole::Tree,
                                 .name = index ? entry(*index).label : std::string{},
                                 .state = core::AutomationState{.focused = m_focused},

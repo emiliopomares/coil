@@ -13,6 +13,7 @@
 #include <coil/widgets/panels.hpp>
 #include <coil/widgets/scroll_view.hpp>
 #include <coil/widgets/slider.hpp>
+#include <coil/widgets/table_view.hpp>
 #include <coil/widgets/toolbar.hpp>
 #include <coil/widgets/tooltip_layer.hpp>
 #include <coil/widgets/tree_view.hpp>
@@ -67,6 +68,7 @@ struct Theme {
     [[nodiscard]] ScrollBarStyle scrollBarStyle() const;
     /// For lists and tiles.
     [[nodiscard]] ItemViewStyle itemViewStyle() const;
+    [[nodiscard]] TableViewStyle tableStyle() const;
     [[nodiscard]] TreeViewStyle treeStyle() const;
     /// For text and number fields.
     [[nodiscard]] TextFieldStyle textFieldStyle() const;
