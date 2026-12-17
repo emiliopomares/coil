@@ -139,6 +139,11 @@ public:
     /// `opacity`. Each command fades by itself: where they overlap, what is under shows through.
     void fade(std::size_t first, float opacity);
 
+    /// Makes everything recorded from command `first` on `factor` times as large, seen from
+    /// `fixed`, which stays where it is. Text is drawn at its new size, so it stays sharp.
+    /// Precondition: `factor` is finite and above 0.
+    void scale(std::size_t first, float factor, Point fixed);
+
     friend bool operator==(const DrawList&, const DrawList&) = default;
 
 private:

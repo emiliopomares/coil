@@ -70,6 +70,34 @@ bool Panel::hitTest(Point position) const {
     return m_style.background.has_value() && Widget::hitTest(position);
 }
 
+ScaleBox::ScaleBox(core::UiContext& context, PanelStyle style)
+    : Panel(context, style) {}
+
+void ScaleBox::setScale(float scale) {
+    COIL_EXPECTS(std::isfinite(scale) && scale > 0.0F);
+    if (scale != m_scale) {
+        m_scale = scale;
+        invalidate();
+    }
+}
+
+Size ScaleBox::measureContent(const BoxConstraints& constraints) {
+    const Size size = Panel::measureContent(
+        BoxConstraints::create(constraints.minWidth() / m_scale, constraints.maxWidth() / m_scale,
+                               constraints.minHeight() / m_scale, constraints.maxHeight() / m_scale)
+            .value_or(BoxConstraints{}));
+    return constraints.constrain({.width = size.width * m_scale, .height = size.height * m_scale});
+}
+
+void ScaleBox::arrangeContent(Rect contentBounds) {
+    for (std::size_t index = 0; index < childCount(); ++index) {
+        childAt(index).setRenderScale(m_scale);
+    }
+    Panel::arrangeContent({.origin = contentBounds.origin,
+                           .size = {.width = contentBounds.size.width / m_scale,
+                                    .height = contentBounds.size.height / m_scale}});
+}
+
 LinearPanel::LinearPanel(core::UiContext& context, layout::Axis axis,
                          layout::LinearLayoutOptions options, PanelStyle style)
     : Panel(context, style)

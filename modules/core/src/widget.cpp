@@ -186,8 +186,18 @@ void Widget::paintWithin(render::DrawList& target, foundation::Rect visible) con
     if (m_visibility != Visibility::Visible || m_opacity <= 0.0F) {
         return;
     }
+    const std::size_t first = target.commands().size();
+    paintOwn(target, visible);
+    if (m_opacity < 1.0F) {
+        target.fade(first, m_opacity);
+    }
+    if (m_renderScale != 1.0F) {
+        target.scale(first, m_renderScale, bounds().origin);
+    }
+}
+
+void Widget::paintOwn(render::DrawList& target, foundation::Rect visible) const {
     render::Painter clip{target};
-    clip.pushOpacity(m_opacity);
     clip.pushClip(bounds());
     {
         // Rule 3: a painter of its own, so the widget's open clips close here and its extra pops
@@ -198,8 +208,12 @@ void Widget::paintWithin(render::DrawList& target, foundation::Rect visible) con
     for (const std::unique_ptr<Widget>& child : m_children) {
         // Rule 7: what lies outside is clipped away, with everything in it. In a long list that is
         // scrolled, that is nearly everything.
-        if (const std::optional<foundation::Rect> shown = overlap(visible, child->bounds())) {
-            child->paintWithin(target, *shown);
+        if (const std::optional<foundation::Rect> shown = overlap(visible, child->shownBounds())) {
+            const foundation::Point from = child->unscaled(shown->origin);
+            child->paintWithin(target,
+                               {.origin = from,
+                                .size = {.width = shown->size.width / child->m_renderScale,
+                                         .height = shown->size.height / child->m_renderScale}});
         }
     }
     clip.popClip();
@@ -267,6 +281,67 @@ void Widget::setOpacity(float opacity) {
     }
 }
 
+void Widget::setRenderScale(float scale) {
+    COIL_EXPECTS(m_context->isUiThread());
+    COIL_EXPECTS(std::isfinite(scale) && scale > 0.0F);
+    if (scale != m_renderScale) {
+        m_renderScale = scale;
+        invalidate();
+    }
+}
+
+Widget::Placement Widget::placement() const {
+    Placement all;
+    for (const Widget* widget = this; widget != nullptr; widget = widget->m_parent) {
+        const float scale = widget->m_renderScale;
+        if (scale != 1.0F) {
+            const foundation::Point fixed = widget->bounds().origin;
+            all.scale *= scale;
+            all.offset = {.x = (all.offset.x * scale) + (fixed.x * (1.0F - scale)),
+                          .y = (all.offset.y * scale) + (fixed.y * (1.0F - scale))};
+        }
+    }
+    return all;
+}
+
+foundation::Point Widget::toRoot(foundation::Point point) const {
+    const Placement at = placement();
+    return {.x = (point.x * at.scale) + at.offset.x, .y = (point.y * at.scale) + at.offset.y};
+}
+
+foundation::Rect Widget::toRoot(foundation::Rect rect) const {
+    const float scale = placement().scale;
+    return {.origin = toRoot(rect.origin),
+            .size = {.width = rect.size.width * scale, .height = rect.size.height * scale}};
+}
+
+foundation::Point Widget::fromRoot(foundation::Point point) const {
+    const Placement at = placement();
+    return {.x = (point.x - at.offset.x) / at.scale, .y = (point.y - at.offset.y) / at.scale};
+}
+
+foundation::Rect Widget::fromRoot(foundation::Rect rect) const {
+    const float scale = placement().scale;
+    return {.origin = fromRoot(rect.origin),
+            .size = {.width = rect.size.width / scale, .height = rect.size.height / scale}};
+}
+
+foundation::Point Widget::unscaled(foundation::Point point) const {
+    if (m_renderScale == 1.0F) {
+        return point;
+    }
+    const foundation::Point fixed = bounds().origin;
+    return {.x = fixed.x + ((point.x - fixed.x) / m_renderScale),
+            .y = fixed.y + ((point.y - fixed.y) / m_renderScale)};
+}
+
+foundation::Rect Widget::shownBounds() const {
+    const foundation::Rect own = bounds();
+    return {.origin = own.origin,
+            .size = {.width = own.size.width * m_renderScale,
+                     .height = own.size.height * m_renderScale}};
+}
+
 bool Widget::isVisible() const noexcept {
     for (const Widget* widget = this; widget != nullptr; widget = widget->m_parent) {
         if (widget->m_visibility != Visibility::Visible) {
@@ -319,7 +394,7 @@ AutomationNode Widget::snapshotAs(std::string_view parentId, std::size_t index,
 
     AutomationNode node{.id = AutomationId{std::move(id)},
                         .info = std::move(info),
-                        .bounds = bounds(),
+                        .bounds = toRoot(bounds()),
                         .widget = m_handle,
                         .children = {}};
     node.children.reserve(m_children.size());
@@ -339,7 +414,8 @@ Widget* Widget::findWidgetAt(foundation::Point position) {
     return findWidgetAtUnchecked(position);
 }
 
-Widget* Widget::findWidgetAtUnchecked(foundation::Point position) {
+Widget* Widget::findWidgetAtUnchecked(foundation::Point around) {
+    const foundation::Point position = unscaled(around);
     // Rule 2: nothing outside this widget's bounds can be hit, its subtree included.
     if (m_visibility != Visibility::Visible || !contains(bounds(), position)) {
         return nullptr;

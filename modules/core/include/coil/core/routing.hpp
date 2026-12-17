@@ -72,7 +72,9 @@ private:
     WidgetHandle m_focus;
 };
 
-/// An intent on its way through the tree (SPEC-0041).
+/// An intent on its way through the tree (SPEC-0041). Its position, if it has one, is in the
+/// coordinates of the widget that gets it, which are the window's unless it is drawn scaled
+/// (Widget::setRenderScale).
 class RoutedIntent {
 public:
     RoutedIntent(const Intent& intent, WidgetHandle target) noexcept

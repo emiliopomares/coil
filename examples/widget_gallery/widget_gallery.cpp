@@ -20,6 +20,7 @@
 #include <coil/widgets/color_picker.hpp>
 #include <coil/widgets/curve.hpp>
 #include <coil/widgets/curve_editor.hpp>
+#include <coil/widgets/dropdown.hpp>
 #include <coil/widgets/item_selection.hpp>
 #include <coil/widgets/label.hpp>
 #include <coil/widgets/notification_layer.hpp>
@@ -219,6 +220,12 @@ public:
         return coil::widgets::ColorField::create(*m_context, *m_services->shaper,
                                                  m_services->clipboard, m_theme.colorFieldStyle(),
                                                  color, hasAlpha);
+    }
+
+    [[nodiscard]] Expected<std::unique_ptr<coil::widgets::Dropdown>>
+    dropdown(std::vector<std::string> options, std::size_t selected) const {
+        return coil::widgets::Dropdown::create(
+            *m_context, *m_services->shaper, m_theme.dropdownStyle(), std::move(options), selected);
     }
 
     [[nodiscard]] std::unique_ptr<coil::widgets::CurveEditor>
@@ -448,6 +455,24 @@ void addColors(Builder& build, coil::widgets::GridPanel& grid, coil::core::Widge
     }
 }
 
+/// How large everything in `all` is. Its list goes into `root`.
+void addSize(Builder& build, coil::widgets::GridPanel& grid, coil::widgets::ScaleBox& all,
+             coil::core::Widget& root) {
+    static constexpr std::array kPercents{75, 100, 125, 150, 200};
+    std::vector<std::string> names;
+    names.reserve(kPercents.size());
+    for (const int percent : kPercents) {
+        names.push_back(std::format("{} %", percent));
+    }
+    build.add(build.row(grid, "Interface size"), build.dropdown(std::move(names), 1),
+              [&](coil::widgets::Dropdown& dropdown) {
+                  dropdown.setOnSelect([&all](std::size_t index) {
+                      all.setScale(static_cast<float>(kPercents.at(index)) / 100.0F);
+                  });
+                  root.addChild(dropdown.takePopup());
+              });
+}
+
 void addNotifications(Builder& build, coil::widgets::GridPanel& grid,
                       coil::widgets::NotificationLayer& layer, const Report& report) {
     using coil::widgets::Button;
@@ -563,7 +588,7 @@ void addTable(Builder& build, coil::widgets::GridPanel& grid, const Report& repo
 
 /// The widget tree, and its tooltips.
 struct Tree {
-    std::unique_ptr<coil::widgets::Panel> root;
+    std::unique_ptr<coil::widgets::ScaleBox> root;
     coil::widgets::TooltipLayer* tooltips = nullptr; ///< Owned by `root`.
     coil::widgets::WidgetInspector* inspector = nullptr;
 };
@@ -572,9 +597,10 @@ struct Tree {
 Expected<Tree> buildTree(coil::core::UiContext& context, const AppServices& services) {
     Builder build{context, services};
     const coil::widgets::Theme& theme = build.theme();
-    Tree tree{.root = std::make_unique<coil::widgets::Panel>(
+    Tree tree{.root = std::make_unique<coil::widgets::ScaleBox>(
                   context, coil::widgets::PanelStyle{.background = theme.panel, .border = {}})};
-    auto& rows = tree.root->addChild(coil::widgets::makeColumn(
+    auto& layers = tree.root->addChild(std::make_unique<coil::widgets::Panel>(context));
+    auto& rows = layers.addChild(coil::widgets::makeColumn(
         context, {.crossAxis = coil::layout::CrossAxisAlignment::Stretch}));
     auto& scroll = rows.addChild(std::make_unique<coil::widgets::ScrollView>(
         context, coil::widgets::ScrollViewStyle{.bar = theme.scrollBarStyle()}));
@@ -610,19 +636,20 @@ Expected<Tree> buildTree(coil::core::UiContext& context, const AppServices& serv
     addLabels(build, **grid);
     addText(build, **grid, report);
     addNumbers(build, **grid, report);
-    addColors(build, **grid, *tree.root, report);
+    addColors(build, **grid, layers, report);
+    addSize(build, **grid, *tree.root, layers);
     addCurve(build, **grid, report);
     auto notifications = std::make_unique<coil::widgets::NotificationLayer>(
         context, *services.shaper, *services.clock, theme.notificationStyle());
     addNotifications(build, **grid, *notifications, report);
     addTable(build, **grid, report);
-    tree.root->addChild(std::move(notifications));
+    layers.addChild(std::move(notifications));
     scroll.setContent(std::move(*grid));
     build.add(
-        *tree.root,
+        layers,
         coil::widgets::WidgetInspector::create(context, *services.shaper, theme.inspectorStyle()),
         [&tree](coil::widgets::WidgetInspector& made) { tree.inspector = &made; });
-    tree.tooltips = &tree.root->addChild(std::make_unique<coil::widgets::TooltipLayer>(
+    tree.tooltips = &layers.addChild(std::make_unique<coil::widgets::TooltipLayer>(
         context, *services.shaper, *services.clock, theme.tooltipStyle()));
     if (build.failure()) {
         return std::unexpected{*build.failure()};

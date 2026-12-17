@@ -107,21 +107,22 @@ void Popup::arrangeContent(Rect area) {
         return;
     }
     core::Widget& content = childAt(0);
+    const Rect anchor = fromRoot(*m_anchor);
     const float around = 2.0F * m_style.padding;
     const Size room =
         content.measure(BoxConstraints::create(0.0F, std::max(area.size.width - around, 0.0F), 0.0F,
                                                std::max(area.size.height - around, 0.0F))
                             .value_or(BoxConstraints{}));
     const Size size{.width = room.width + around, .height = room.height + around};
-    const float below = m_anchor->bottom() + m_style.gap;
-    const float above = m_anchor->top() - m_style.gap - size.height;
+    const float below = anchor.bottom() + m_style.gap;
+    const float above = anchor.top() - m_style.gap - size.height;
     const bool isBelow = below + size.height <= area.bottom() ||
-                         area.bottom() - below >= m_anchor->top() - m_style.gap - area.top();
+                         area.bottom() - below >= anchor.top() - m_style.gap - area.top();
     const auto within = [](float at, float from, float to) {
         return std::max(std::min(at, to), from);
     };
     m_box = Rect{
-        .origin = {.x = within(m_anchor->left(), area.left(), area.right() - size.width),
+        .origin = {.x = within(anchor.left(), area.left(), area.right() - size.width),
                    .y = within(isBelow ? below : above, area.top(), area.bottom() - size.height)},
         .size = size};
     content.arrange(

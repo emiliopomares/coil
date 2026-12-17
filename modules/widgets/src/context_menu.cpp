@@ -178,7 +178,7 @@ std::optional<foundation::Rect> ContextMenu::menuBounds(std::size_t level) const
     }
     const foundation::Size size = menuSize(m_levels.at(level));
     const foundation::Rect area = bounds();
-    foundation::Point at = m_at;
+    foundation::Point at = fromRoot(m_at);
     if (level > 0) {
         // Beside the item it belongs to, which is the highlighted one of the menu before.
         const std::optional<foundation::Rect> before = menuBounds(level - 1);

@@ -135,13 +135,30 @@ public:
 
     [[nodiscard]] float opacity() const noexcept { return m_opacity; }
 
+    /// How large this widget and everything in it are drawn and hit (default 1), seen from the
+    /// top-left corner of bounds(), which stays. Layout is not affected: for a container that gives
+    /// the widget more or less room accordingly, see widgets::ScaleBox. What is inside goes on in
+    /// its own coordinates: its bounds(), what it paints and the positions of the events it gets
+    /// are as if it were not scaled. Between widgets, use root coordinates (toRoot, fromRoot).
+    /// Preconditions: on the UI thread; `scale` is finite and above 0.
+    void setRenderScale(float scale);
+
+    [[nodiscard]] float renderScale() const noexcept { return m_renderScale; }
+
+    /// From this widget's coordinates to those of the window, and back. They are the same unless
+    /// this widget or one around it is scaled.
+    [[nodiscard]] foundation::Point toRoot(foundation::Point point) const;
+    [[nodiscard]] foundation::Rect toRoot(foundation::Rect rect) const;
+    [[nodiscard]] foundation::Point fromRoot(foundation::Point point) const;
+    [[nodiscard]] foundation::Rect fromRoot(foundation::Rect rect) const;
+
     /// This widget and its subtree as plain data, with ids relative to this widget as the root
     /// (SPEC-0039 rules 3-5). Precondition: on the UI thread.
     [[nodiscard]] AutomationNode automationSnapshot() const;
 
-    /// The topmost widget under `position` (root coordinates, DIPs) in this subtree, or nullptr
-    /// (SPEC-0040). Uses the bounds from the last layout. The pointer is valid only for the current
-    /// call (ADR-0005). Precondition: on the UI thread.
+    /// The topmost widget under `position` (DIPs, in the coordinates around this widget) in this
+    /// subtree, or nullptr (SPEC-0040). Uses the bounds from the last layout. The pointer is valid
+    /// only for the current call (ADR-0005). Precondition: on the UI thread.
     [[nodiscard]] Widget* findWidgetAt(foundation::Point position);
 
     /// Handles an intent delivered by an IntentRouter (ADR-0007, SPEC-0041): synchronous and fast;
@@ -235,8 +252,21 @@ protected:
     [[nodiscard]] virtual bool hitTestBeforeChildren(foundation::Point position) const;
 
 private:
+    /// How this widget's coordinates become those of the window: times `scale`, plus `offset`.
+    struct Placement {
+        float scale = 1.0F;
+        foundation::Point offset;
+    };
+
+    [[nodiscard]] Placement placement() const;
+    /// What is at `point` around this widget, in its own coordinates.
+    [[nodiscard]] foundation::Point unscaled(foundation::Point point) const;
+    /// bounds() as they show around this widget.
+    [[nodiscard]] foundation::Rect shownBounds() const;
     /// paintTree for a widget of which only what is in `visible` can show.
     void paintWithin(render::DrawList& target, Rect visible) const;
+    /// The same without its opacity and scale.
+    void paintOwn(render::DrawList& target, Rect visible) const;
     /// Non-template part of insertChild. Precondition: `child` is not null.
     void insertOwned(std::size_t index, std::unique_ptr<Widget> child);
     /// Calls enabledChanged() on this widget and on every descendant that is not disabled itself or
@@ -246,7 +276,7 @@ private:
     /// `index` is this widget's position among its siblings; `repeats` is how many earlier siblings
     /// have the same explicit segment.
     /// findWidgetAt without the thread check (rules 2-4 of SPEC-0040).
-    [[nodiscard]] Widget* findWidgetAtUnchecked(foundation::Point position);
+    [[nodiscard]] Widget* findWidgetAtUnchecked(foundation::Point around);
     [[nodiscard]] AutomationNode snapshotAs(std::string_view parentId, std::size_t index,
                                             std::size_t repeats) const;
 
@@ -258,6 +288,7 @@ private:
     std::optional<std::string> m_automationSegment;
     std::string m_tooltip;
     float m_opacity = 1.0F;
+    float m_renderScale = 1.0F;
     bool m_focusable = false;
     bool m_enabled = true;
     Visibility m_visibility = Visibility::Visible;

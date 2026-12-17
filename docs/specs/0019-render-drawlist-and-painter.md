@@ -343,3 +343,4 @@ All resolved as recommended (2026-11-02, Emilio Pomares).
 | 2026-11-02 | **Green + Refactor**: `Color` factories, `CornerRadii::all`, gradient validation, `DrawList::append`, and the painter's normalization (skip non-drawable rects, normalize radii and widths, empty clip for degenerate rects, ignore unmatched pops, close open clips on destruction). `tools/check.sh` exit 0 (174/174); `ctest --preset asan` 174/174. `git diff 894fcd5 -- ':(glob)**/tests/**'` empty. | Emilio Pomares |
 | 2026-11-02 | Acknowledged; Status → Done | Emilio Pomares |
 | 2026-12-17 | Shadows and opacity are in scope after all (ROADMAP 5.3): `FillRoundedRect::softness`, `Painter::drawShadow`, `pushOpacity`/`popOpacity`, `DrawList::fade` | |
+| 2026-12-17 | `DrawList::scale` makes what was recorded larger or smaller (ROADMAP 5.3) | |

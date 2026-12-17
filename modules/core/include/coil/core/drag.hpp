@@ -36,7 +36,7 @@ private:
 /// A payload over a widget that may take it.
 struct DragEvent {
     DragPayload payload;
-    foundation::Point position; ///< Of the pointer (root coordinates, DIPs).
+    foundation::Point position; ///< Of the pointer (DIPs, the widget's own coordinates).
 };
 
 /// A drag under way.

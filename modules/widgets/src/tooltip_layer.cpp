@@ -77,7 +77,7 @@ std::optional<Rect> TooltipLayer::boxBounds() const {
     const Rect area = bounds();
     const Size size{.width = m_lines.size.width + m_style.padding.left + m_style.padding.right,
                     .height = m_lines.size.height + m_style.padding.top + m_style.padding.bottom};
-    const Point at = m_target->position;
+    const Point at = fromRoot(m_target->position);
     // Below the pointer, or above it where there is no room; never past the left edge.
     const float left =
         std::max(std::min(at.x + m_style.distance.x, area.right() - size.width), area.left());

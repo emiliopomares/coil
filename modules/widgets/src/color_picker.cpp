@@ -550,7 +550,7 @@ void ColorField::setColor(Color color) {
 
 void ColorField::clicked() {
     if (auto* const popup = dynamic_cast<Popup*>(context().resolve(m_popup)); popup != nullptr) {
-        popup->openAt(bounds());
+        popup->openAt(toRoot(bounds()));
     }
 }
 

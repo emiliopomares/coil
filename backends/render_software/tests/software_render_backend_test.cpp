@@ -5,6 +5,8 @@
 #include <coil/render/draw_list.hpp>
 #include <coil/render/image.hpp>
 #include <coil/render/paint.hpp>
+#include <coil/render/painter.hpp>
+#include <coil/render/path.hpp>
 #include <coil/render/render_backend.hpp>
 #include <coil/render/render_backend_contract.hpp>
 #include <coil/render_software/software_render_backend.hpp>
@@ -300,6 +302,41 @@ TEST(SoftwareRenderBackend, SoftShapesFadeAcrossTheirOutline) {
         EXPECT_LT(alpha(x), alpha(x + 1)) << x;
     }
     EXPECT_LT(at(image, 20, 20).a, alpha(20)) << "less in the corners";
+}
+
+/// One of everything that has a size, but for text.
+DrawList shapesOfEveryKind() {
+    DrawList list;
+    Painter painter{list};
+    const std::vector<GradientStop> stops{{.offset = 0.0F, .color = kRed},
+                                          {.offset = 1.0F, .color = kHalfBlue}};
+    const Point middle{.x = 20.0F, .y = 15.0F};
+    painter.fillRect(
+        rect(0.5F, 0.5F, 39.0F, 29.0F),
+        LinearGradient{.start = {.x = 2.0F, .y = 0.0F}, .end = middle, .stops = stops});
+    painter.pushClip(rect(1.5F, 1.0F, 30.0F, 28.0F));
+    painter.drawShadow(rect(4.0F, 4.0F, 20.0F, 12.0F), CornerRadii::all(3.0F),
+                       {.color = kHalfBlue, .softness = 6.0F, .offset = {.x = 1.0F, .y = 2.0F}});
+    painter.fillRoundedRect(rect(4.0F, 4.0F, 20.0F, 12.0F), CornerRadii::all(3.0F),
+                            RadialGradient{.center = middle, .radius = 12.0F, .stops = stops});
+    painter.popClip();
+    painter.strokeBorder(rect(10.0F, 10.0F, 25.0F, 15.0F), CornerRadii::all(5.0F), 1.5F, kRed);
+    Path line;
+    line.moveTo({.x = 3.0F, .y = 26.0F}).lineTo({.x = 36.0F, .y = 5.0F});
+    painter.strokePath(line, {.width = 2.0F},
+                       SweepGradient{.center = middle, .startAngle = 0.5F, .stops = stops});
+    return list;
+}
+
+TEST(SoftwareRenderBackend, AListMadeTwiceAsLargeLooksAsOnADisplayOfTwiceTheScale) {
+    DrawList list = shapesOfEveryKind();
+    const auto commands = [&list] {
+        return std::vector<DrawCommand>{list.commands().begin(), list.commands().end()};
+    };
+    const Image dense = render(40.0F, 30.0F, commands(), 2.0F);
+    list.scale(0, 2.0F, {});
+    EXPECT_EQ(render(80.0F, 60.0F, commands()), dense);
+    EXPECT_FALSE(allClear(dense));
 }
 
 TEST(SoftwareRenderBackend, AC7_StrokesBordersInside) {

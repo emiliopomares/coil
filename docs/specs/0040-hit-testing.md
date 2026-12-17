@@ -243,3 +243,4 @@ Resolved 2026-12-07: all as recommended.
 | 2026-12-07 | Green (`b2d213e`): 352 of 352 tests pass on `dev`, `asan` and `tsan`; `tools/check.sh` passes; tests unchanged since Red (`bdcadb0`). No refactor needed | |
 | 2026-12-07 | Done | |
 | 2026-12-13 | Amendment: rule 3a, `Widget::hitTestBeforeChildren` (for the splitter grab margin); test `HitTest.R3a_AWidgetCanClaimPointsOverItsChildren` | Emilio Pomares |
+| 2026-12-17 | A widget with a `renderScale()` is hit where it shows, and it and what is in it get positions in their own coordinates (ROADMAP 5.3). Nothing changes at the default, 1 | |

@@ -285,3 +285,4 @@ Resolved 2026-12-07: all as recommended.
 | 2026-12-07 | Green (`57c0f84`): 360 of 360 tests pass on `dev`, `asan` and `tsan` (AC-6 clean under ASan); `tools/check.sh` passes; tests unchanged since Red (`a2b0f76`). No refactor needed | |
 | 2026-12-07 | Done | |
 | 2026-12-07 | Test amendment (SPEC-0043): the `Recorder` in `intent_routing_test.cpp` ignores `PointerEnter` / `PointerLeave` (returns unhandled before logging or acting), since the router now delivers them on every pointer intent. Assertions unchanged; shown failing against SPEC-0043's router before the amendment. | Emilio Pomares |
+| 2026-12-17 | A widget with a `renderScale()` is hit where it shows, and it and what is in it get positions in their own coordinates (ROADMAP 5.3). Nothing changes at the default, 1 | |

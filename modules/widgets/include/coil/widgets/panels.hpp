@@ -46,6 +46,27 @@ private:
     PanelStyle m_style;
 };
 
+/// Children as in a Panel, all drawn larger or smaller than they are, e.g. to zoom, or to let the
+/// user choose how large the interface is: put everything in one, popups and tooltips too. Text
+/// stays sharp. The children get as much room as fits at that size.
+class ScaleBox final : public Panel {
+public:
+    explicit ScaleBox(core::UiContext& context, PanelStyle style = {});
+
+    /// Default 1. Takes effect with the next layout. Precondition: finite and above 0.
+    void setScale(float scale);
+
+    [[nodiscard]] float scale() const noexcept { return m_scale; }
+
+protected:
+    [[nodiscard]] foundation::Size
+    measureContent(const layout::BoxConstraints& constraints) override;
+    void arrangeContent(foundation::Rect contentBounds) override;
+
+private:
+    float m_scale = 1.0F;
+};
+
 /// Children one after another along an axis, with spacing, alignment and layout::weight, as
 /// layout::Row and layout::Column do it. Collapsed children leave no gap.
 class LinearPanel : public Panel {

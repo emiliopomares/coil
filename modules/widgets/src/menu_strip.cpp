@@ -155,7 +155,8 @@ void MenuStrip::openMenu(std::size_t index) {
     const Rect title = titleBounds(index);
     // Without entries, or with one that cannot be shown, there is no menu to open.
     if (items.empty() ||
-        !menu->open({.x = title.left(), .y = contentBounds().bottom()}, std::move(items))) {
+        !menu->open(toRoot(Point{.x = title.left(), .y = contentBounds().bottom()}),
+                    std::move(items))) {
         menu->close();
     }
     m_lastOpened = index;

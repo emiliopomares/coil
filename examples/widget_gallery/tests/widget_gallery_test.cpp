@@ -195,6 +195,31 @@ TEST(WidgetGallery, TextAndNumbersAreTyped) {
                 {.report = "Location is 1.00, 4.00, 0.00", .text = {}, .typed = {}, .key = {}}});
 }
 
+/// Expects "Plain" to be `factor` times as far from the corner as at (`before`).
+void expectScaled(const AppRun& app, Point before, float factor) {
+    const Point now = app.seen.at("Plain");
+    EXPECT_FLOAT_EQ(now.x, before.x * factor);
+    EXPECT_FLOAT_EQ(now.y, before.y * factor);
+}
+
+TEST(WidgetGallery, TheWholeInterfaceCanBeLarger) {
+    Point before;
+    const AppRun run{{[&before](AppRun& app) {
+                          before = app.seen.at("Plain");
+                          app.click("100 %");
+                      },
+                      Use{.report = {}, .text = "150 %", .typed = {}, .key = {}},
+                      [&before](AppRun& app) {
+                          expectScaled(app, before, 1.5F);
+                          app.click("Plain");
+                      },
+                      Use{.report = "Plain was clicked", .text = "150 %", .typed = {}, .key = {}},
+                      Use{.report = {}, .text = "75 %", .typed = {}, .key = {}},
+                      [&before](const AppRun& app) { expectScaled(app, before, 0.75F); }}};
+    EXPECT_EQ(run.result, 0);
+    EXPECT_EQ(run.next, run.steps.size());
+}
+
 /// The middles of the discs that mark the keys of a curve, from left to right.
 std::vector<Point> curveKeys(const AppRun& app) {
     std::vector<Point> found;

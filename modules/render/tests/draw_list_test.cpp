@@ -1,6 +1,7 @@
 #include <coil/foundation/geometry.hpp>
 #include <coil/render/color.hpp>
 #include <coil/render/draw_list.hpp>
+#include <coil/render/text.hpp>
 
 #include <gtest/gtest.h>
 
@@ -47,6 +48,28 @@ TEST(DrawList, AC8_IsPlainComparableData) {
     list.clear();
     EXPECT_TRUE(list.empty());
     EXPECT_EQ(list, DrawList{});
+}
+
+TEST(DrawList, ScalesWhatWasRecordedSeenFromAPoint) {
+    using coil::render::DrawGlyphRun;
+    const auto text = [](float x, float y, float size, float second) {
+        return DrawGlyphRun{.origin = {.x = x, .y = y},
+                            .run = {.font = coil::render::FontId{1},
+                                    .size = size,
+                                    .glyphs = {{.glyph = coil::render::GlyphId{7}, .position = {}},
+                                               {.glyph = coil::render::GlyphId{8},
+                                                .position = {.x = second, .y = 0.0F}}},
+                                    .advance = 2.0F * second},
+                            .color = {}};
+    };
+    DrawList list;
+    list.append(text(4.0F, 5.0F, 10.0F, 6.0F));
+    list.append(text(4.0F, 5.0F, 10.0F, 6.0F));
+    list.scale(1, 3.0F, {.x = 1.0F, .y = 1.0F});
+    DrawList expected;
+    expected.append(text(4.0F, 5.0F, 10.0F, 6.0F));
+    expected.append(text(10.0F, 13.0F, 30.0F, 18.0F));
+    EXPECT_EQ(list, expected);
 }
 
 } // namespace

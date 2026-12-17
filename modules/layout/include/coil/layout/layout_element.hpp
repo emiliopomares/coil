@@ -12,7 +12,7 @@ namespace coil::layout {
 /// Anything that takes part in layout: a leaf or a container, built-in or custom (ADR-0005
 /// Amendment 1). Containers call measure() and arrange() on their children from measureContent()
 /// and arrangeContent(); how they store their children is up to them. All rectangles are in the
-/// root's coordinate space (DIPs).
+/// root's coordinate space (DIPs), unless a container draws its children scaled.
 class LayoutElement {
 public:
     virtual ~LayoutElement() = default;

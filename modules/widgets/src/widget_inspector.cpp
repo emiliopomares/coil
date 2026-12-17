@@ -342,7 +342,7 @@ void WidgetInspector::arrangeContent(Rect area) {
         Rect{.origin = {.x = m_isOnLeft ? area.left() : area.right() - size.width, .y = area.top()},
              .size = size});
     if (const core::Widget* const widget = context().resolve(m_selected);
-        widget != nullptr && widget->bounds() != m_saidBounds) {
+        widget != nullptr && widget->toRoot(widget->bounds()) != m_saidBounds) {
         requestNextFrame(); // This layout moved it: follow() says where before that.
     }
 }
@@ -354,8 +354,9 @@ void WidgetInspector::paint(render::Painter& painter) const {
     }
     render::Color inside = m_mark;
     inside.a *= 0.2F;
-    painter.fillRect(widget->bounds(), inside);
-    painter.strokeBorder(widget->bounds(), render::CornerRadii{}, 1.0F, m_mark);
+    const Rect place = fromRoot(widget->toRoot(widget->bounds()));
+    painter.fillRect(place, inside);
+    painter.strokeBorder(place, render::CornerRadii{}, 1.0F, m_mark);
 }
 
 bool WidgetInspector::hitTest(Point /*position*/) const {

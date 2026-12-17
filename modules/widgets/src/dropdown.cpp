@@ -40,7 +40,7 @@ struct DropdownState {
     std::vector<render::MeasuredText> measured;
     std::size_t selected = 0;
     std::optional<std::size_t> highlighted; ///< Set while open.
-    foundation::Rect anchor{};              ///< The dropdown's bounds from its last layout.
+    foundation::Rect anchor{}; ///< The dropdown's bounds from its last layout, in root DIPs.
     std::function<void(std::size_t)> onSelect;
 
     [[nodiscard]] bool isOpen() const noexcept { return highlighted.has_value(); }
@@ -299,7 +299,7 @@ foundation::Size Dropdown::measureContent(const layout::BoxConstraints& constrai
 }
 
 void Dropdown::arrangeContent(foundation::Rect contentBounds) {
-    m_state->anchor = contentBounds;
+    m_state->anchor = toRoot(contentBounds);
 }
 
 void Dropdown::paint(render::Painter& painter) const {
@@ -362,7 +362,7 @@ std::optional<foundation::Rect> DropdownPopup::listBounds() const {
     }
     const DropdownStyle& style = m_state->style;
     const foundation::Rect area = bounds();
-    const foundation::Rect anchor = m_state->anchor;
+    const foundation::Rect anchor = fromRoot(m_state->anchor);
     const auto rows = static_cast<float>(m_state->options.size());
     const foundation::Size size{
         .width =

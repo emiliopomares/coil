@@ -99,7 +99,7 @@ public:
     ContextMenu(ConstructionKey key, core::UiContext& context, const render::TextShaper& shaper,
                 ContextMenuStyle style);
 
-    /// Opens the menu at `at` (DIPs) with `items`, replacing any open menu, with nothing
+    /// Opens the menu at `at` (root DIPs) with `items`, replacing any open menu, with nothing
     /// highlighted. Fails, leaving the menu as it was, if a label cannot be measured.
     /// Precondition: `items` is not empty.
     [[nodiscard]] Expected<void> open(foundation::Point at, std::vector<MenuItem> items);

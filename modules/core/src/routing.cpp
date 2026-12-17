@@ -42,6 +42,23 @@ std::optional<Point> positionOf(const Intent& intent) {
         intent);
 }
 
+/// `intent` with its position in `receiver`'s own coordinates; nullopt if that changes nothing.
+std::optional<Intent> inCoordinatesOf(const Widget& receiver, const Intent& intent) {
+    std::optional<Intent> own;
+    std::visit(
+        [&](const auto& value) {
+            if constexpr (requires { value.position; }) {
+                if (const Point at = receiver.fromRoot(value.position); at != value.position) {
+                    auto moved = value;
+                    moved.position = at;
+                    own = std::move(moved);
+                }
+            }
+        },
+        intent);
+    return own;
+}
+
 /// The window, pointer and position of a pointer intent (SPEC-0042 rule 1, SPEC-0043 rule 1).
 struct PointerContext {
     platform::WindowId window;
@@ -224,7 +241,8 @@ bool IntentRouter::beginDrag(const PointerMove& move) {
         if (widget == nullptr || !widget->isEnabled()) {
             continue;
         }
-        if (std::optional<DragPayload> payload = widget->startDrag(press.position)) {
+        if (std::optional<DragPayload> payload =
+                widget->startDrag(widget->fromRoot(press.position))) {
             m_drag = ActiveDrag{.payload = std::move(*payload),
                                 .position = move.position,
                                 .source = handle,
@@ -265,12 +283,13 @@ void IntentRouter::moveDrag(Point position, Widget& root) {
     }
     m_drag->position = position;
     const ActiveDrag drag = *m_drag;
-    const DragEvent event{.payload = drag.payload, .position = position};
     WidgetHandle target;
     if (const Widget* const start = root.findWidgetAt(position); start != nullptr) {
         for (const WidgetHandle handle : pathFrom(*start, root)) {
             Widget* const widget = m_context->resolve(handle);
-            if (widget != nullptr && widget->isEnabled() && widget->dragOver(event)) {
+            if (widget != nullptr && widget->isEnabled() &&
+                widget->dragOver(
+                    {.payload = drag.payload, .position = widget->fromRoot(position)})) {
                 target = handle;
                 break;
             }
@@ -292,7 +311,7 @@ void IntentRouter::endDrag(bool drop) {
     m_cursor = platform::CursorShape::Arrow;
     Widget* const target = m_context->resolve(drag->target);
     if (target != nullptr && drop) {
-        target->takeDrop({.payload = drag->payload, .position = drag->position});
+        target->takeDrop({.payload = drag->payload, .position = target->fromRoot(drag->position)});
     } else if (target != nullptr) {
         target->dragLeft();
     }
@@ -315,7 +334,8 @@ platform::CursorShape IntentRouter::cursorAlong(const std::vector<WidgetHandle>&
                                                 Point position) const {
     for (const WidgetHandle handle : route) {
         if (const Widget* const widget = m_context->resolve(handle); widget != nullptr) {
-            if (const std::optional<platform::CursorShape> shape = widget->cursor(position)) {
+            if (const std::optional<platform::CursorShape> shape =
+                    widget->cursor(widget->fromRoot(position))) {
                 return *shape;
             }
         }
@@ -427,7 +447,8 @@ std::optional<HoveredTooltip> IntentRouter::tooltip() const {
     }
     for (const WidgetHandle handle : hovered->second) {
         if (const Widget* const widget = m_context->resolve(handle); widget != nullptr) {
-            if (std::string text = widget->tooltip(m_lastPointer->second); !text.empty()) {
+            if (std::string text = widget->tooltip(widget->fromRoot(m_lastPointer->second));
+                !text.empty()) {
                 return HoveredTooltip{
                     .widget = handle, .text = std::move(text), .position = m_lastPointer->second};
             }
@@ -507,7 +528,9 @@ std::pair<Reply, WidgetHandle> IntentRouter::deliverAlong(const RoutedIntent& ev
         if (receiver == nullptr || (handle != captor && !receiver->isEnabled())) {
             continue;
         }
-        if (const Reply reply = receiver->onIntent(event); reply.isHandled()) {
+        const std::optional<Intent> own = inCoordinatesOf(*receiver, event.intent());
+        const RoutedIntent delivered{own ? *own : event.intent(), event.target()};
+        if (const Reply reply = receiver->onIntent(delivered); reply.isHandled()) {
             return {reply, handle};
         }
     }
@@ -517,7 +540,8 @@ std::pair<Reply, WidgetHandle> IntentRouter::deliverAlong(const RoutedIntent& ev
 void IntentRouter::deliverTo(WidgetHandle handle, const Intent& intent) {
     // SPEC-0043 rule 3, SPEC-0044 rule 2: one living receiver, reply ignored.
     if (Widget* const receiver = m_context->resolve(handle); receiver != nullptr) {
-        static_cast<void>(receiver->onIntent(RoutedIntent{intent, handle}));
+        const std::optional<Intent> own = inCoordinatesOf(*receiver, intent);
+        static_cast<void>(receiver->onIntent(RoutedIntent{own ? *own : intent, handle}));
     }
 }
 

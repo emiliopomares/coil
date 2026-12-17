@@ -55,7 +55,7 @@ std::optional<Rect> DragLayer::boxBounds() const {
     const Rect area = bounds();
     const Size size{.width = m_lines.size.width + m_style.padding.left + m_style.padding.right,
                     .height = m_lines.size.height + m_style.padding.top + m_style.padding.bottom};
-    const Point at = m_shown->position;
+    const Point at = fromRoot(m_shown->position);
     return Rect{
         .origin = {.x = std::max(std::min(at.x + m_style.distance.x, area.right() - size.width),
                                  area.left()),

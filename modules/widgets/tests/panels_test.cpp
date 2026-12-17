@@ -171,6 +171,19 @@ TEST(WrapPanel, StartsANewLineWhenTheWidthRunsOut) {
         << "one line when nothing limits it";
 }
 
+TEST(ScaleBox, GivesItsChildrenTheRoomThereIsAtTheirSize) {
+    UiContext context;
+    coil::widgets::ScaleBox box{context};
+    const Panel& child = addBox(box, 30.0F, 10.0F);
+    box.setScale(2.0F);
+    const auto loose = BoxConstraints::create(0.0F, 100.0F, 0.0F, coil::layout::kUnbounded)
+                           .value_or(BoxConstraints{});
+    EXPECT_EQ(box.measure(loose), (Size{.width = 60.0F, .height = 20.0F}));
+    layOut(box, 200.0F, 80.0F);
+    EXPECT_EQ(child.bounds(), rect(0.0F, 0.0F, 100.0F, 40.0F));
+    EXPECT_EQ(child.toRoot(child.bounds()), rect(0.0F, 0.0F, 200.0F, 80.0F));
+}
+
 TEST(Switcher, ShowsOnePageAndTakesItsSize) {
     UiContext context;
     Switcher switcher{context};
