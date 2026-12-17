@@ -635,6 +635,42 @@ TEST(ViewportDemo, ADoubleClickInTheOutlinerRenamesAnObject) {
               std::vector<std::string>{});
 }
 
+/// In the outliner, one step per frame: drags the main camera onto Lights, noting whether its name
+/// is shown twice on the way, then waits a frame.
+void dragCameraIntoLights(int& step, bool& showedLabel, FakeWindowSystem& windows, WindowId window,
+                          const Seen& seen) {
+    const std::string camera = "Main camera";
+    if (step == 0 && seen.shows("Lights")) {
+        const Point from = seen.at(camera);
+        inject(windows, PointerPressed{.window = window, .pointer = kMouse, .position = from});
+        inject(windows,
+               PointerMoved{.window = window, .pointer = kMouse, .position = seen.at("Lights")});
+        step = 1;
+    } else if (step == 1) {
+        showedLabel = std::ranges::count(seen.texts, camera) == 2;
+        inject(windows,
+               PointerReleased{.window = window, .pointer = kMouse, .position = seen.at("Lights")});
+        step = 2;
+    } else if (step == 2) {
+        step = 3; // A frame after the release.
+    }
+}
+
+TEST(ViewportDemo, AnObjectIsDraggedIntoAGroupInTheOutliner) {
+    int step = 0;
+    bool showedLabel = false;
+    const AppRun run{
+        [&](int /*wait*/, FakeWindowSystem& windows, WindowId window, const Seen& seen) {
+            dragCameraIntoLights(step, showedLabel, windows, window, seen);
+        },
+        [&step](const Seen& /*seen*/) { return step == 3; }, AppRun::Pace::OncePerFrame};
+    EXPECT_EQ(run.result, 0);
+    EXPECT_TRUE(showedLabel);
+    EXPECT_TRUE(run.seen.shows("Sun")) << "Lights unfolded to show it";
+    EXPECT_EQ(missing(run.echoed, {"outliner: moved Main camera into Lights"}),
+              std::vector<std::string>{});
+}
+
 /// Where the home camera shows the demo scene's object `name` in the viewport (window DIPs).
 Point iconOf(const Seen& seen, const std::string& name) {
     const std::vector<viewport_demo::SceneObject> scene = viewport_demo::demoScene();

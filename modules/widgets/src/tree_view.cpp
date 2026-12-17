@@ -1,4 +1,5 @@
 #include <coil/core/automation.hpp>
+#include <coil/core/drag.hpp>
 #include <coil/core/intent.hpp>
 #include <coil/core/routing.hpp>
 #include <coil/core/ui_context.hpp>
@@ -17,6 +18,7 @@
 #include <coil/render/path.hpp>
 #include <coil/render/text_measure.hpp>
 #include <coil/render/text_shaper.hpp>
+#include <coil/widgets/item_drag.hpp>
 #include <coil/widgets/item_selection.hpp>
 #include <coil/widgets/line_editor.hpp>
 #include <coil/widgets/tree_view.hpp>
@@ -451,6 +453,7 @@ core::Reply TreeView::onPress(const core::PointerDown& down) {
     const bool toggles = multiple && ((command.super && down.modifiers.super) ||
                                       (command.control && down.modifiers.control));
     const bool extends = multiple && down.modifiers.shift;
+    m_pressed.reset();
     const std::optional<std::size_t> row = rowAt(down.position);
     if (!row) {
         if (!toggles && !extends) {
@@ -469,6 +472,8 @@ core::Reply TreeView::onPress(const core::PointerDown& down) {
         extendTo(*row);
     } else if (toggles) {
         changed(m_selection.toggle(id));
+    } else if (m_selection.ids().size() > 1 && m_selection.contains(id)) {
+        m_pressed = id; // It may be dragged, with the others.
     } else {
         choose(id);
         if (down.clicks == 2 && down.position.x >= labelLeft(entry(index))) {
@@ -478,6 +483,80 @@ core::Reply TreeView::onPress(const core::PointerDown& down) {
         }
     }
     return core::Reply::handled();
+}
+
+core::Reply TreeView::onRelease(const core::PointerUp& up) {
+    if (up.button != platform::PointerButton::Primary) {
+        return core::Reply::unhandled();
+    }
+    if (const auto pressed = std::exchange(m_pressed, std::nullopt)) {
+        const std::optional<std::size_t> row = rowAt(up.position);
+        if (row && entry(entryOfRow(*row)).id == *pressed) {
+            choose(pressed);
+        }
+    }
+    return core::Reply::handled();
+}
+
+std::optional<core::DragPayload> TreeView::startDrag(foundation::Point position) {
+    const std::optional<std::size_t> row = rowAt(position);
+    if (!row || !m_dragging.start || !m_selection.contains(entry(entryOfRow(*row)).id)) {
+        return std::nullopt;
+    }
+    m_pressed.reset();
+    return m_dragging.start();
+}
+
+bool TreeView::dragOver(const core::DragEvent& event) {
+    std::optional<Mark> mark;
+    if (const std::optional<std::size_t> row = rowAt(event.position)) {
+        const TreeItemId id = entry(entryOfRow(*row)).id;
+        const foundation::Rect area = rowRect(*row);
+        if (const std::optional<DropPlace> place =
+                dropPlaceFor(m_dragging, event.payload, id,
+                             (event.position.y - area.top()) / area.size.height)) {
+            mark = Mark{.item = id, .place = *place};
+        }
+    } else if (contains(contentBounds(), event.position) && m_dragging.accepts &&
+               m_dragging.accepts({.payload = event.payload, .item = {}, .place = DropPlace::On})) {
+        mark = Mark{};
+    }
+    setMark(mark);
+    return mark.has_value();
+}
+
+void TreeView::dragLeft() {
+    setMark(std::nullopt);
+}
+
+void TreeView::takeDrop(const core::DragEvent& event) {
+    const std::optional<Mark> mark = m_mark;
+    setMark(std::nullopt);
+    if (mark && m_dragging.onDrop) {
+        m_dragging.onDrop({.payload = event.payload, .item = mark->item, .place = mark->place});
+    }
+}
+
+void TreeView::setMark(std::optional<Mark> mark) {
+    if (mark != m_mark) {
+        m_mark = mark;
+        invalidate();
+    }
+}
+
+void TreeView::paintMark(render::Painter& painter, foundation::Rect row, float left,
+                         DropPlace place) const {
+    constexpr float kLine = 2.0F;
+    if (place == DropPlace::On) {
+        painter.strokeBorder(row, render::CornerRadii::all(2.0F), kLine, m_style.dropMark);
+        return;
+    }
+    // From the item's own level on, so that it shows whose neighbour it would be.
+    const float y = place == DropPlace::Before ? row.top() : row.bottom() - kLine;
+    painter.fillRect(
+        foundation::Rect{.origin = {.x = left, .y = y},
+                         .size = {.width = std::max(row.right() - left, 0.0F), .height = kLine}},
+        m_style.dropMark);
 }
 
 core::Reply TreeView::onEdit(core::EditAction action) {
@@ -563,6 +642,9 @@ core::Reply TreeView::onIntent(const core::RoutedIntent& event) {
     if (const auto* down = std::get_if<core::PointerDown>(&intent)) {
         return down->button == platform::PointerButton::Primary ? onPress(*down)
                                                                 : core::Reply::unhandled();
+    }
+    if (const auto* up = std::get_if<core::PointerUp>(&intent)) {
+        return onRelease(*up);
     }
     if (const auto* move = std::get_if<core::PointerMove>(&intent)) {
         const std::optional<std::size_t> row = rowAt(move->position);
@@ -729,6 +811,9 @@ void TreeView::paintRow(render::Painter& painter, std::size_t row) const {
     const float top = rect.top() + ((rect.size.height - item.text.size.height) / 2.0F);
     painter.drawGlyphRun(foundation::Point{.x = x, .y = top + item.text.baseline}, item.text.run,
                          m_style.text.color);
+    if (m_mark && m_mark->item == item.id) {
+        paintMark(painter, rect, left, m_mark->place);
+    }
 }
 
 void TreeView::paint(render::Painter& painter) const {

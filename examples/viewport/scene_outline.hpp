@@ -3,6 +3,7 @@
 #include "orbit_camera.hpp"
 
 #include <coil/render/color.hpp>
+#include <coil/widgets/item_drag.hpp>
 #include <coil/widgets/tree_view.hpp>
 
 #include <cstdint>
@@ -49,6 +50,22 @@ outlineOf(const std::vector<SceneObject>& objects);
 /// unknown id.
 void renameObject(std::vector<SceneObject>& objects, coil::widgets::TreeItemId id,
                   const std::string& name);
+
+/// Where objects move to: into a group, or beside an object.
+struct ScenePlace {
+    coil::widgets::TreeItemId target;
+    coil::widgets::DropPlace place = coil::widgets::DropPlace::On;
+};
+
+/// Whether the objects with `ids`, and what is in them, can move to `to`: not into themselves, not
+/// on anything but a group, and not beside the scene's root or away from there.
+[[nodiscard]] bool canMove(const std::vector<SceneObject>& scene,
+                           const std::vector<coil::widgets::TreeItemId>& ids, ScenePlace to);
+
+/// Moves them, in the order they have in `scene`; pointers to objects are not valid any more.
+/// Precondition: canMove().
+void moveObjects(std::vector<SceneObject>& scene, const std::vector<coil::widgets::TreeItemId>& ids,
+                 ScenePlace to);
 
 /// The objects of `objects` and their descendants that have a position, depth first.
 [[nodiscard]] std::vector<const SceneObject*>

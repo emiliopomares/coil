@@ -1,4 +1,5 @@
 #include <coil/core/automation.hpp>
+#include <coil/core/drag.hpp>
 #include <coil/core/routing.hpp>
 #include <coil/core/ui_context.hpp>
 #include <coil/core/widget.hpp>
@@ -322,6 +323,20 @@ Reply Widget::onIntent(const RoutedIntent& /*event*/) {
 bool Widget::takesText() const {
     return false;
 }
+
+std::optional<DragPayload> Widget::startDrag(foundation::Point /*position*/) {
+    return std::nullopt;
+}
+
+void Widget::dragEnded(bool /*dropped*/) {}
+
+bool Widget::dragOver(const DragEvent& /*event*/) {
+    return false;
+}
+
+void Widget::dragLeft() {}
+
+void Widget::takeDrop(const DragEvent& /*event*/) {}
 
 std::string Widget::tooltip(foundation::Point /*position*/) const {
     return m_tooltip;

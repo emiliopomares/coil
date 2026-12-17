@@ -1,4 +1,5 @@
 #include <coil/core/automation.hpp>
+#include <coil/core/drag.hpp>
 #include <coil/core/intent.hpp>
 #include <coil/core/routing.hpp>
 #include <coil/core/ui_context.hpp>
@@ -12,6 +13,7 @@
 #include <coil/render/color.hpp>
 #include <coil/render/draw_list.hpp>
 #include <coil/render/painter.hpp>
+#include <coil/widgets/item_drag.hpp>
 #include <coil/widgets/item_selection.hpp>
 #include <coil/widgets/item_view.hpp>
 #include <coil/widgets/scroll_view.hpp>
@@ -135,6 +137,9 @@ protected:
             painter.fillRoundedRect(bounds(),
                                     render::CornerRadii::all(m_view->m_style.cornerRadius), fill);
         }
+        if (m_view->m_mark && m_view->m_mark->item == m_view->idOf(m_index)) {
+            paintMark(painter, m_view->m_mark->place);
+        }
     }
 
     [[nodiscard]] core::AutomationInfo automationInfo() const override {
@@ -146,6 +151,26 @@ protected:
     }
 
 private:
+    void paintMark(render::Painter& painter, DropPlace place) const {
+        constexpr float kLine = 2.0F;
+        const render::Color color = m_view->m_style.dropMark;
+        Rect line = bounds();
+        if (place == DropPlace::On) {
+            painter.strokeBorder(line, render::CornerRadii::all(m_view->m_style.cornerRadius),
+                                 kLine, color);
+            return;
+        }
+        // Along the edge towards the neighbour: above and below rows, beside tiles.
+        const bool rows = m_view->m_grid.columns == 1;
+        float& length = rows ? line.size.height : line.size.width;
+        float& start = rows ? line.origin.y : line.origin.x;
+        if (place == DropPlace::After) {
+            start += length - kLine;
+        }
+        length = kLine;
+        painter.fillRect(line, color);
+    }
+
     const ItemView* m_view;
     std::size_t m_index;
     bool m_hovered = false;
@@ -403,12 +428,15 @@ core::Reply ItemView::onPress(const core::PointerDown& down) {
     const bool toggles = multiple && ((command.super && down.modifiers.super) ||
                                       (command.control && down.modifiers.control));
     const bool extends = multiple && down.modifiers.shift;
+    m_pressed.reset();
     if (!index) {
         changed(!toggles && !extends && m_selection.clear());
     } else if (extends) {
         changed(extendTo(*index));
     } else if (toggles) {
         changed(m_selection.toggle(idOf(*index)));
+    } else if (m_selection.ids().size() > 1 && m_selection.contains(idOf(*index))) {
+        m_pressed = index; // It may be dragged, with the others.
     } else {
         changed(m_selection.assign({idOf(*index)}));
         if (down.clicks == 2 && m_onActivate) {
@@ -416,6 +444,64 @@ core::Reply ItemView::onPress(const core::PointerDown& down) {
         }
     }
     return core::Reply::handled();
+}
+
+core::Reply ItemView::onRelease(const core::PointerUp& up) {
+    if (up.button != platform::PointerButton::Primary) {
+        return core::Reply::unhandled();
+    }
+    if (const auto pressed = std::exchange(m_pressed, std::nullopt);
+        pressed && itemAt(up.position) == pressed) {
+        changed(m_selection.assign({idOf(*pressed)}));
+    }
+    return core::Reply::handled();
+}
+
+std::optional<core::DragPayload> ItemView::startDrag(Point position) {
+    const std::optional<std::size_t> index = itemAt(position);
+    if (!index || !m_dragging.start || !m_selection.contains(idOf(*index))) {
+        return std::nullopt;
+    }
+    m_pressed.reset();
+    return m_dragging.start();
+}
+
+bool ItemView::dragOver(const core::DragEvent& event) {
+    std::optional<Mark> mark;
+    if (const std::optional<std::size_t> index = itemAt(event.position)) {
+        const Rect area = itemBounds(*index);
+        const float fraction = m_grid.columns == 1
+                                   ? (event.position.y - area.top()) / area.size.height
+                                   : (event.position.x - area.left()) / area.size.width;
+        if (const std::optional<DropPlace> place =
+                dropPlaceFor(m_dragging, event.payload, idOf(*index), fraction)) {
+            mark = Mark{.item = idOf(*index), .place = *place};
+        }
+    } else if (m_dragging.accepts &&
+               m_dragging.accepts({.payload = event.payload, .item = {}, .place = DropPlace::On})) {
+        mark = Mark{};
+    }
+    setMark(mark);
+    return mark.has_value();
+}
+
+void ItemView::dragLeft() {
+    setMark(std::nullopt);
+}
+
+void ItemView::takeDrop(const core::DragEvent& event) {
+    const std::optional<Mark> mark = m_mark;
+    setMark(std::nullopt);
+    if (mark && m_dragging.onDrop) {
+        m_dragging.onDrop({.payload = event.payload, .item = mark->item, .place = mark->place});
+    }
+}
+
+void ItemView::setMark(std::optional<Mark> mark) {
+    if (mark != m_mark) {
+        m_mark = mark;
+        invalidate();
+    }
 }
 
 core::Reply ItemView::onNavigate(core::NavigationDirection direction) {
@@ -502,6 +588,9 @@ core::Reply ItemView::onIntent(const core::RoutedIntent& event) {
     const core::Intent& intent = event.intent();
     if (const auto* down = std::get_if<core::PointerDown>(&intent)) {
         return onPress(*down);
+    }
+    if (const auto* up = std::get_if<core::PointerUp>(&intent)) {
+        return onRelease(*up);
     }
     if (const auto* scroll = std::get_if<core::Scroll>(&intent)) {
         const double before = m_offset;

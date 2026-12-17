@@ -1,5 +1,6 @@
 #pragma once
 
+#include <coil/core/drag.hpp>
 #include <coil/core/intent.hpp>
 #include <coil/core/widget_handle.hpp>
 #include <coil/foundation/error.hpp>
@@ -145,7 +146,35 @@ public:
     /// Precondition: on the UI thread.
     [[nodiscard]] std::optional<HoveredTooltip> tooltip() const;
 
+    /// How far a pressed pointer moves before it drags what it pressed, in DIPs.
+    static constexpr float kDragDistance = 4.0F;
+
+    /// The drag under way (Widget::startDrag), or nullopt. It ends when the button is released;
+    /// Cancel, or cancelDrag(), gives it up. Precondition: on the UI thread.
+    [[nodiscard]] const std::optional<ActiveDrag>& drag() const;
+
+    /// Ends the drag without dropping anything; nothing if there is none. Precondition: on the UI
+    /// thread.
+    void cancelDrag();
+
 private:
+    /// A press that may become a drag: the widgets under it, deepest first.
+    struct Press {
+        platform::PointerId pointer;
+        Point position;
+        std::vector<WidgetHandle> route;
+    };
+
+    /// Begins a drag if `move` took the press far enough and a widget there has something to drag.
+    [[nodiscard]] bool beginDrag(const PointerMove& move);
+    /// Remembers a primary press that nothing captured, until the button goes up.
+    void notePress(const Intent& intent, const std::vector<WidgetHandle>& route);
+    /// Handles `intent` if it belongs to the drag.
+    [[nodiscard]] bool routeDrag(const Intent& intent, Widget& root);
+    /// Finds who would take the payload at `position`.
+    void moveDrag(Point position, Widget& root);
+    void endDrag(bool drop);
+
     /// Grants the focus request of `reply`, if it has one that can be granted.
     void applyFocus(Reply reply, platform::WindowId window);
 
@@ -198,6 +227,9 @@ private:
     std::optional<std::pair<platform::PointerId, Point>> m_lastPointer;
     /// The deepest widget under the last press, while the pointer stays on it (see tooltip()).
     WidgetHandle m_pressedOn;
+    std::optional<Press> m_press;
+    std::optional<ActiveDrag> m_drag;
+    platform::PointerId m_dragPointer;
     /// The focused widget, possibly stale (SPEC-0044).
     WidgetHandle m_focused;
     /// See cursor() (SPEC-0051).

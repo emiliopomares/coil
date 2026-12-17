@@ -2,11 +2,16 @@
 
 #include "orbit_camera.hpp"
 
+#include <coil/foundation/assert.hpp>
 #include <coil/render/color.hpp>
+#include <coil/widgets/item_drag.hpp>
 #include <coil/widgets/tree_view.hpp>
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <format>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -156,6 +161,71 @@ void renameObject(std::vector<SceneObject>& objects, TreeItemId id, const std::s
         }
         renameObject(object.children, id, name);
     }
+}
+
+namespace {
+
+using Objects = std::vector<SceneObject>;
+
+/// Takes the objects with `ids` out of `objects` and their descendants, and adds them to `taken`.
+void take(Objects& objects, const std::vector<TreeItemId>& ids, Objects& taken) {
+    Objects left;
+    for (SceneObject& object : objects) {
+        if (std::ranges::contains(ids, object.id)) {
+            taken.push_back(std::move(object)); // With all that is in it, chosen or not.
+        } else {
+            take(object.children, ids, taken);
+            left.push_back(std::move(object));
+        }
+    }
+    objects = std::move(left);
+}
+
+/// Puts `moved` at `to`, somewhere in `objects`.
+void put(Objects& objects, Objects& moved, ScenePlace to) {
+    using coil::widgets::DropPlace;
+    for (std::size_t i = 0; i < objects.size(); ++i) {
+        SceneObject& object = objects.at(i);
+        if (object.id != to.target) {
+            put(object.children, moved, to);
+            continue;
+        }
+        Objects& into = to.place == DropPlace::On ? object.children : objects;
+        std::size_t at = to.place == DropPlace::After ? i + 1 : i;
+        if (to.place == DropPlace::On) {
+            at = into.size();
+        }
+        into.insert(std::next(into.begin(), static_cast<std::ptrdiff_t>(at)),
+                    std::make_move_iterator(moved.begin()), std::make_move_iterator(moved.end()));
+        moved.clear();
+        return;
+    }
+}
+
+} // namespace
+
+bool canMove(const Objects& scene, const std::vector<TreeItemId>& ids, ScenePlace to) {
+    const SceneObject* const target = findObject(scene, to.target);
+    const auto isRoot = [&scene](TreeItemId id) {
+        return std::ranges::contains(scene, id, &SceneObject::id);
+    };
+    const bool on = to.place == coil::widgets::DropPlace::On;
+    if (target == nullptr || ids.empty() || std::ranges::any_of(ids, isRoot) ||
+        (on ? target->kind != SceneKind::Group : isRoot(to.target))) {
+        return false;
+    }
+    return std::ranges::none_of(ids, [&scene, &to](TreeItemId id) {
+        const SceneObject* const moved = findObject(scene, id);
+        return moved == nullptr || id == to.target ||
+               findObject(moved->children, to.target) != nullptr;
+    });
+}
+
+void moveObjects(Objects& scene, const std::vector<TreeItemId>& ids, ScenePlace to) {
+    COIL_EXPECTS(canMove(scene, ids, to));
+    Objects moved;
+    take(scene, ids, moved);
+    put(scene, moved, to);
 }
 
 namespace {

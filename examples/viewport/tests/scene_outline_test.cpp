@@ -2,15 +2,19 @@
 #include "scene_outline.hpp"
 
 #include <coil/render/color.hpp>
+#include <coil/widgets/item_drag.hpp>
 #include <coil/widgets/tree_view.hpp>
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -87,6 +91,70 @@ TEST(SceneOutline, ObjectsAreFoundAtAnyDepthAndDescribedWithTheirKind) {
     EXPECT_EQ(viewport_demo::findObject(scene, bulb.id), &bulb) << "three levels down";
     EXPECT_EQ(viewport_demo::findObject(scene, TreeItemId{.value = 999}), nullptr);
     EXPECT_EQ(viewport_demo::describe(scene.front()), "Scene (group)");
+}
+
+/// The names in `objects`, depth first, each with a '>' per level.
+std::vector<std::string> namesOf(const std::vector<SceneObject>& objects,
+                                 const std::string& indent = {}) {
+    std::vector<std::string> names;
+    for (const SceneObject& object : objects) {
+        names.push_back(indent + object.name);
+        std::ranges::copy(namesOf(object.children, indent + ">"), std::back_inserter(names));
+    }
+    return names;
+}
+
+SceneObject object(std::uint64_t id, std::string name, SceneKind kind,
+                   std::vector<SceneObject> children = {}) {
+    return {.id = {.value = id},
+            .name = std::move(name),
+            .kind = kind,
+            .position = {},
+            .children = std::move(children)};
+}
+
+/// Root (1) > Group (2) > (A (3), Inner (4) > B (5)), C (6).
+std::vector<SceneObject> smallScene() {
+    return {
+        object(1, "Root", SceneKind::Group,
+               {object(2, "Group", SceneKind::Group,
+                       {object(3, "A", SceneKind::Mesh),
+                        object(4, "Inner", SceneKind::Group, {object(5, "B", SceneKind::Mesh)})}),
+                object(6, "C", SceneKind::Light)})};
+}
+
+constexpr TreeItemId itemId(std::uint64_t value) {
+    return TreeItemId{.value = value};
+}
+
+TEST(SceneOutline, ObjectsMoveIntoGroupsAndBesideOthers) {
+    using coil::widgets::DropPlace;
+    using Names = std::vector<std::string>;
+    std::vector<SceneObject> scene = smallScene();
+    viewport_demo::moveObjects(scene, {itemId(5), itemId(6)}, {.target = itemId(2)});
+    EXPECT_EQ(namesOf(scene), (Names{"Root", ">Group", ">>A", ">>Inner", ">>B", ">>C"}));
+    viewport_demo::moveObjects(scene, {itemId(6)},
+                               {.target = itemId(3), .place = DropPlace::Before});
+    EXPECT_EQ(namesOf(scene), (Names{"Root", ">Group", ">>C", ">>A", ">>Inner", ">>B"}));
+    viewport_demo::moveObjects(scene, {itemId(3), itemId(6)},
+                               {.target = itemId(2), .place = DropPlace::After});
+    EXPECT_EQ(namesOf(scene), (Names{"Root", ">Group", ">>Inner", ">>B", ">C", ">A"}));
+}
+
+TEST(SceneOutline, MovesThatMakeNoSenseAreRefused) {
+    using coil::widgets::DropPlace;
+    const std::vector<SceneObject> scene = smallScene();
+    EXPECT_FALSE(viewport_demo::canMove(scene, {itemId(2)}, {.target = itemId(4)}))
+        << "into what it holds";
+    EXPECT_FALSE(viewport_demo::canMove(scene, {itemId(2)}, {.target = itemId(2)}));
+    EXPECT_FALSE(viewport_demo::canMove(scene, {itemId(3)}, {.target = itemId(6)}))
+        << "a light holds nothing";
+    EXPECT_FALSE(viewport_demo::canMove(scene, {itemId(1)}, {.target = itemId(2)}));
+    EXPECT_FALSE(viewport_demo::canMove(scene, {itemId(3)},
+                                        {.target = itemId(1), .place = DropPlace::After}));
+    EXPECT_FALSE(viewport_demo::canMove(scene, {itemId(99)}, {.target = itemId(2)}));
+    EXPECT_FALSE(viewport_demo::canMove(scene, {}, {.target = itemId(2)}));
+    EXPECT_TRUE(viewport_demo::canMove(scene, {itemId(3)}, {.target = itemId(4)}));
 }
 
 } // namespace

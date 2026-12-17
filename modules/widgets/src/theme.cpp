@@ -4,6 +4,7 @@
 #include <coil/widgets/button.hpp>
 #include <coil/widgets/checkbox.hpp>
 #include <coil/widgets/context_menu.hpp>
+#include <coil/widgets/drag_layer.hpp>
 #include <coil/widgets/dropdown.hpp>
 #include <coil/widgets/item_view.hpp>
 #include <coil/widgets/label.hpp>
@@ -145,6 +146,14 @@ ContextMenuStyle Theme::menuStyle() const {
     style.highlightedRow = accent;
     style.disabledText = disabledText;
     style.separator = border;
+    return style;
+}
+
+DragLayerStyle Theme::dragLayerStyle() const {
+    DragLayerStyle style;
+    style.text = textStyle();
+    style.border = border;
+    style.cornerRadius = cornerRadius;
     return style;
 }
 

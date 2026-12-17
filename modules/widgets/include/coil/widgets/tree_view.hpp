@@ -1,6 +1,7 @@
 #pragma once
 
 #include <coil/core/automation.hpp>
+#include <coil/core/drag.hpp>
 #include <coil/core/intent.hpp>
 #include <coil/core/routing.hpp>
 #include <coil/core/ui_context.hpp>
@@ -14,6 +15,7 @@
 #include <coil/render/painter.hpp>
 #include <coil/render/text_measure.hpp>
 #include <coil/render/text_shaper.hpp>
+#include <coil/widgets/item_drag.hpp>
 #include <coil/widgets/item_selection.hpp>
 #include <coil/widgets/label.hpp>
 #include <coil/widgets/line_editor.hpp>
@@ -24,6 +26,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace coil::widgets {
@@ -54,6 +57,8 @@ struct TreeViewStyle {
     render::Color disclosure = render::Color::fromRgba8(0x9A, 0x9A, 0xA6);
     /// The vertical lines that join an item's children, one DIP wide.
     render::Color guide = render::Color::fromRgba8(0x33, 0x33, 0x3D);
+    /// Where what is dragged would go: around an item, or a line between two.
+    render::Color dropMark = render::Color::fromRgba8(0x4C, 0x9A, 0xFF);
     float rowHeight = 24.0F;
     /// The room each level of depth adds; an item's fold arrow is centred in the first `indent`
     /// DIPs of its row (after its depth).
@@ -165,6 +170,15 @@ public:
     /// As setOnSelect.
     void setOnExpand(std::function<void(TreeItemId, bool)> onExpand);
 
+    /// Lets items be dragged out of the view, and things dropped on it. With several items
+    /// selected, a press on one of them keeps them all until it is released there.
+    void setDragging(ItemDragging dragging) { m_dragging = std::move(dragging); }
+
+    [[nodiscard]] std::optional<core::DragPayload> startDrag(foundation::Point position) override;
+    [[nodiscard]] bool dragOver(const core::DragEvent& event) override;
+    void dragLeft() override;
+    void takeDrop(const core::DragEvent& event) override;
+
     [[nodiscard]] core::Reply onIntent(const core::RoutedIntent& event) override;
 
 protected:
@@ -206,6 +220,16 @@ private:
     void scrollIntoView(std::size_t row);
     class NameField;
 
+    /// Where a drop would go.
+    struct Mark {
+        std::optional<ItemId> item;
+        DropPlace place = DropPlace::On;
+
+        friend bool operator==(const Mark&, const Mark&) = default;
+    };
+
+    void setMark(std::optional<Mark> mark);
+
     /// Repaints, and calls onSelect if the selection changed.
     void changed(bool selectionChanged);
     /// Selects `id`, calling onSelect if it changed.
@@ -223,6 +247,9 @@ private:
     void toggle(std::size_t index, bool deep);
     void setHovered(std::optional<TreeItemId> id);
     [[nodiscard]] core::Reply onPress(const core::PointerDown& down);
+    [[nodiscard]] core::Reply onRelease(const core::PointerUp& up);
+    void paintMark(render::Painter& painter, foundation::Rect row, float left,
+                   DropPlace place) const;
     [[nodiscard]] core::Reply onEdit(core::EditAction action);
     [[nodiscard]] core::Reply onNavigate(core::NavigationDirection direction);
     void paintRow(render::Painter& painter, std::size_t row) const;
@@ -236,6 +263,10 @@ private:
     std::optional<TreeItemId> m_hovered;
     float m_scroll = 0.0F;
     bool m_focused = false;
+    ItemDragging m_dragging;
+    std::optional<Mark> m_mark;
+    /// Pressed while selected with others: the only one left when it is released.
+    std::optional<TreeItemId> m_pressed;
     std::function<void(std::optional<TreeItemId>)> m_onSelect;
     std::function<void(TreeItemId)> m_onActivate;
     std::function<void(TreeItemId, bool)> m_onExpand;

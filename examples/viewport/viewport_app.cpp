@@ -14,6 +14,7 @@
 #include "scene_outline.hpp"
 #include "view_toolbar.hpp"
 
+#include <coil/core/drag.hpp>
 #include <coil/core/routing.hpp>
 #include <coil/core/ui_context.hpp>
 #include <coil/core/ui_window.hpp>
@@ -21,6 +22,7 @@
 #include <coil/core/widget_handle.hpp>
 #include <coil/docking/dock_model.hpp>
 #include <coil/docking/dock_space.hpp>
+#include <coil/foundation/assert.hpp>
 #include <coil/foundation/error.hpp>
 #include <coil/foundation/geometry.hpp>
 #include <coil/layout/alignment.hpp>
@@ -39,6 +41,9 @@
 #include <coil/widgets/alert_dialog.hpp>
 #include <coil/widgets/button.hpp>
 #include <coil/widgets/context_menu.hpp>
+#include <coil/widgets/drag_layer.hpp>
+#include <coil/widgets/item_drag.hpp>
+#include <coil/widgets/item_selection.hpp>
 #include <coil/widgets/label.hpp>
 #include <coil/widgets/splitter.hpp>
 #include <coil/widgets/tree_view.hpp>
@@ -313,6 +318,7 @@ public:
         DeferredWork* deferred;
         EventLog* log;
         const std::optional<coil::Error>* failure;
+        coil::widgets::DragLayer* drag; ///< The main window's.
         OnClose onClose;
         BeforeFrame beforeFrame;
     };
@@ -338,6 +344,7 @@ public:
             m_parts.log->add(describe(raw), mergeKey(raw));
             visitWindows([&raw](const DemoWindow& window) { window.ui->handleInput(raw); });
         }
+        m_parts.drag->follow(m_parts.main->ui->router());
         // In order; work deferred by this work waits for the next iteration.
         for (const std::function<void()>& work : std::exchange(*m_parts.deferred, {})) {
             work();
@@ -446,7 +453,8 @@ buildOutliner(coil::core::UiContext& context, const coil::render::TextShaper& sh
     editor.reset = &panel->addChild(std::move(*reset));
     std::unique_ptr<coil::widgets::TreeView> tree = coil::widgets::TreeView::create(
         context, shaper,
-        coil::widgets::TreeViewStyle{.text = {.font = font, .size = kFontSize, .color = kRowText}});
+        coil::widgets::TreeViewStyle{.text = {.font = font, .size = kFontSize, .color = kRowText}},
+        coil::widgets::SelectionMode::Multiple);
     if (Expected<void> filled = tree->setItems(outlineOf(scene)); !filled) {
         return std::unexpected{filled.error()};
     }
@@ -508,6 +516,49 @@ buildNodeEditor(coil::core::UiContext& context, const coil::render::TextShaper& 
     return split;
 }
 
+/// Lets the selected objects of `scene` be dragged into groups and beside others in `tree`, logging
+/// "outliner: moved Sun into Props" or "outliner: moved 2 objects beside Crate".
+void connectSceneDragging(coil::widgets::TreeView& tree, std::vector<SceneObject>& scene,
+                          EventLog& log) {
+    const auto movedIds = [](const coil::widgets::ItemDrop& drop) {
+        const auto* const ids = drop.payload.get<std::vector<coil::widgets::TreeItemId>>();
+        return ids != nullptr ? *ids : std::vector<coil::widgets::TreeItemId>{};
+    };
+    const auto placeOf = [](const coil::widgets::ItemDrop& drop) {
+        return ScenePlace{.target = drop.item.value_or(coil::widgets::TreeItemId{}),
+                          .place = drop.place};
+    };
+    tree.setDragging(
+        {.start = [&tree, &scene] -> std::optional<coil::core::DragPayload> {
+             const std::vector<coil::widgets::TreeItemId>& ids = tree.selection().ids();
+             const SceneObject* const first = findObject(scene, ids.front());
+             if (first == nullptr) {
+                 return std::nullopt;
+             }
+             return coil::core::DragPayload{
+                 ids.size() == 1 ? first->name : std::format("{} objects", ids.size()), ids};
+         },
+         .accepts =
+             [&scene, movedIds, placeOf](const coil::widgets::ItemDrop& drop) {
+                 return canMove(scene, movedIds(drop), placeOf(drop));
+             },
+         .onDrop =
+             [&tree, &scene, &log, movedIds, placeOf](const coil::widgets::ItemDrop& drop) {
+                 const ScenePlace to = placeOf(drop);
+                 moveObjects(scene, movedIds(drop), to);
+                 // These labels are on show already, so they can be measured.
+                 const bool shown = tree.setItems(outlineOf(scene)).has_value();
+                 COIL_EXPECTS(shown);
+                 if (to.place == coil::widgets::DropPlace::On) {
+                     tree.setExpanded(to.target, true);
+                 }
+                 const SceneObject* const target = findObject(scene, to.target);
+                 log.add(std::format("outliner: moved {} {} {}", drop.payload.label(),
+                                     to.place == coil::widgets::DropPlace::On ? "into" : "beside",
+                                     target != nullptr ? target->name : std::string{}));
+             }});
+}
+
 /// Reports what the user does in the outliner and on the scene icons to `log`, one line each:
 /// "outliner: selected Sun (light)", "outliner: selection cleared", "outliner: unfolded Lights",
 /// "outliner: folded Lights", "outliner: activated Crate (mesh)", "viewport: selected Sun (light)".
@@ -529,6 +580,7 @@ void connectOutliner(coil::widgets::TreeView& tree, SceneIcons& icons,
             log.add(std::format("outliner: renamed {} to {}", old, name));
         },
         nullptr);
+    connectSceneDragging(tree, scene, log);
     icons.setOnSelect([&tree, &scene, &log](coil::widgets::TreeItemId id) {
         tree.select(id);
         if (const SceneObject* object = findObject(scene, id)) {
@@ -1366,6 +1418,11 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
     std::unique_ptr<Stack> root =
         buildWindowTree(context, std::move(*top), std::move(bottomDock.view), std::move(*ghost));
     main.root = root.get();
+    coil::widgets::DragLayer* const drag =
+        &root->addChild(std::make_unique<coil::widgets::DragLayer>(
+            context, shaper,
+            coil::widgets::DragLayerStyle{
+                .text = {.font = font, .size = kFontSize, .color = kRowText}}));
     alerts = std::make_unique<Alerts>(context, shaper, font, *main.root, defer, log);
     Menus menus{context, shaper, font, main, torn, reportError};
     menus.attach(main);
@@ -1452,6 +1509,7 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
         .deferred = &shared.deferred,
         .log = &log,
         .failure = &shared.failure,
+        .drag = drag,
         .onClose = [&glue](coil::platform::WindowId window) { glue.closeRequested(window); },
         .beforeFrame = [&glue] { return glue.beforeFrame(); }}};
     coil::platform::OwnLoopRunner runner{windows};

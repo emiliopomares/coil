@@ -1,3 +1,4 @@
+#include <coil/core/drag.hpp>
 #include <coil/core/intent.hpp>
 #include <coil/core/routing.hpp>
 #include <coil/core/ui_context.hpp>
@@ -10,6 +11,7 @@
 #include <coil/platform/window_system.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <iterator>
 #include <optional>
@@ -132,8 +134,12 @@ Reply IntentRouter::route(const Intent& intent) {
     Widget* const root = m_context->resolve(m_root);
     const std::optional<Point> position = positionOf(intent);
     if (root == nullptr) {
-        m_hover.clear();           // SPEC-0043 §4.3: nothing living to hover.
+        m_hover.clear(); // SPEC-0043 §4.3: nothing living to hover.
+        m_drag.reset();
         return Reply::unhandled(); // SPEC-0041 rule 7.
+    }
+    if (m_drag && routeDrag(intent, *root)) {
+        return Reply::handled();
     }
     if (isKeyboard(intent)) {
         return routeKeyboard(intent, *root); // SPEC-0044 rules 3-5.
@@ -145,6 +151,11 @@ Reply IntentRouter::route(const Intent& intent) {
     // SPEC-0042 rule 3: a living captor replaces the hit test.
     const Widget* start = context.has_value() ? livingCaptor(context->pointer) : nullptr;
     const WidgetHandle captor = start != nullptr ? start->handle() : WidgetHandle{};
+    if (const auto* const move = std::get_if<PointerMove>(&intent);
+        move != nullptr && start == nullptr && beginDrag(*move)) {
+        moveDrag(move->position, *root);
+        return Reply::handled();
+    }
     if (start == nullptr) {
         start = root->findWidgetAt(*position);
     }
@@ -186,8 +197,118 @@ Reply IntentRouter::route(const Intent& intent) {
     } else if (context.has_value() && std::holds_alternative<PointerUp>(intent)) {
         updateCapture(context->pointer, {}, CaptureRequest::None, true); // SPEC-0042 rule 5.
     }
+    notePress(intent, route);
     m_cursor = cursorAlong(route, *position); // SPEC-0051 rule 5: asked after delivery.
     return reply;
+}
+
+void IntentRouter::notePress(const Intent& intent, const std::vector<WidgetHandle>& route) {
+    const auto* const down = std::get_if<PointerDown>(&intent);
+    if (down != nullptr && down->button == platform::PointerButton::Primary &&
+        captor(down->pointer).isNull()) {
+        m_press = Press{.pointer = down->pointer, .position = down->position, .route = route};
+    } else if (down != nullptr || std::holds_alternative<PointerUp>(intent)) {
+        m_press.reset();
+    }
+}
+
+bool IntentRouter::beginDrag(const PointerMove& move) {
+    if (!m_press || m_press->pointer != move.pointer ||
+        std::hypot(move.position.x - m_press->position.x, move.position.y - m_press->position.y) <
+            kDragDistance) {
+        return false;
+    }
+    const Press press = std::exchange(m_press, std::nullopt).value_or(Press{}); // Asked once.
+    for (const WidgetHandle handle : press.route) {
+        Widget* const widget = m_context->resolve(handle);
+        if (widget == nullptr || !widget->isEnabled()) {
+            continue;
+        }
+        if (std::optional<DragPayload> payload = widget->startDrag(press.position)) {
+            m_drag = ActiveDrag{.payload = std::move(*payload),
+                                .position = move.position,
+                                .source = handle,
+                                .target = {}};
+            m_dragPointer = move.pointer;
+            // Nothing is hovered, pressed or explained during a drag.
+            updateHover(move.window, move.pointer, move.position, {});
+            return true;
+        }
+    }
+    return false;
+}
+
+bool IntentRouter::routeDrag(const Intent& intent, Widget& root) {
+    if (std::holds_alternative<Cancel>(intent)) {
+        endDrag(false);
+        return true;
+    }
+    const std::optional<PointerContext> context = pointerContext(intent);
+    if (!context || context->pointer != m_dragPointer) {
+        return false;
+    }
+    const auto* const up = std::get_if<PointerUp>(&intent);
+    const bool ends = up != nullptr && up->button == platform::PointerButton::Primary;
+    if (ends || std::holds_alternative<PointerMove>(intent)) {
+        moveDrag(context->position, root);
+    }
+    if (ends) {
+        m_lastPointer = std::pair{context->pointer, context->position};
+        endDrag(true);
+    }
+    return true;
+}
+
+void IntentRouter::moveDrag(Point position, Widget& root) {
+    if (!m_drag) {
+        return;
+    }
+    m_drag->position = position;
+    const ActiveDrag drag = *m_drag;
+    const DragEvent event{.payload = drag.payload, .position = position};
+    WidgetHandle target;
+    if (const Widget* const start = root.findWidgetAt(position); start != nullptr) {
+        for (const WidgetHandle handle : pathFrom(*start, root)) {
+            Widget* const widget = m_context->resolve(handle);
+            if (widget != nullptr && widget->isEnabled() && widget->dragOver(event)) {
+                target = handle;
+                break;
+            }
+        }
+    }
+    if (Widget* const left = m_context->resolve(drag.target);
+        left != nullptr && target != drag.target) {
+        left->dragLeft();
+    }
+    m_drag->target = target;
+    m_cursor = target.isNull() ? platform::CursorShape::Arrow : platform::CursorShape::Move;
+}
+
+void IntentRouter::endDrag(bool drop) {
+    const std::optional<ActiveDrag> drag = std::exchange(m_drag, std::nullopt);
+    if (!drag) {
+        return;
+    }
+    m_cursor = platform::CursorShape::Arrow;
+    Widget* const target = m_context->resolve(drag->target);
+    if (target != nullptr && drop) {
+        target->takeDrop({.payload = drag->payload, .position = drag->position});
+    } else if (target != nullptr) {
+        target->dragLeft();
+    }
+    if (Widget* const source = m_context->resolve(drag->source); source != nullptr) {
+        source->dragEnded(drop && target != nullptr);
+    }
+}
+
+const std::optional<ActiveDrag>& IntentRouter::drag() const {
+    COIL_EXPECTS(m_context->isUiThread());
+    return m_drag;
+}
+
+void IntentRouter::cancelDrag() {
+    COIL_EXPECTS(m_context->isUiThread());
+    endDrag(false);
 }
 
 platform::CursorShape IntentRouter::cursorAlong(const std::vector<WidgetHandle>& route,

@@ -98,3 +98,4 @@ A step is listed here once its commit is on `main`, so the list and the gates ag
 | 2.6 | Done: `material_editor` opens and saves `.coilmat` files, with menus, a toolbar and the unsaved-changes dialog |
 | 3.1 | Done: `ItemSelection`, `ItemView` with `ListView` and `TileView`: a million items cost as much as those in view |
 | 3.2 | Done: `TableView`, several items and rename in `TreeView`; seen in `widget_gallery` and in the Outliner of `viewport` |
+| 3.3 | Done: drags run by `IntentRouter` (`Widget::startDrag`, `dragOver`, `takeDrop`), in lists and trees through `ItemDragging`, shown by `DragLayer`. Within one window; views do not scroll by themselves near an edge yet |

@@ -130,7 +130,7 @@ coil::render::Path iconShape(SceneKind kind, Point centre) {
 SceneIcons::SceneIcons(coil::core::UiContext& context, const std::vector<SceneObject>& scene,
                        std::function<OrbitCamera()> camera)
     : Widget(context)
-    , m_placed(placedObjects(scene))
+    , m_scene(&scene)
     , m_camera(std::move(camera)) {}
 
 void SceneIcons::setSelected(std::optional<TreeItemId> id) {
@@ -163,7 +163,7 @@ std::vector<SceneIcons::Shown> SceneIcons::shown() const {
     const auto toRoot = [&area](Point local) {
         return Point{.x = area.left() + local.x, .y = area.top() + local.y};
     };
-    for (const SceneObject* object : m_placed) {
+    for (const SceneObject* object : placedObjects(*m_scene)) {
         const Vec3 position = object->position.value_or(Vec3{});
         const std::optional<Point> centre = view.project(position, area.size);
         if (!centre) {

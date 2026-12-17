@@ -1,6 +1,7 @@
 #pragma once
 
 #include <coil/core/automation.hpp>
+#include <coil/core/drag.hpp>
 #include <coil/core/intent.hpp>
 #include <coil/core/routing.hpp>
 #include <coil/core/ui_context.hpp>
@@ -9,6 +10,7 @@
 #include <coil/layout/box_constraints.hpp>
 #include <coil/render/color.hpp>
 #include <coil/render/painter.hpp>
+#include <coil/widgets/item_drag.hpp>
 #include <coil/widgets/item_selection.hpp>
 #include <coil/widgets/scroll_view.hpp>
 
@@ -43,6 +45,8 @@ struct ItemViewStyle {
     /// Behind selected items while the view does not have focus.
     render::Color selected = render::Color::fromRgba8(0x3A, 0x3A, 0x48);
     render::Color focusedSelected = render::Color::fromRgba8(0x2B, 0x4F, 0x86);
+    /// Where what is dragged would go: around an item, or a line between two.
+    render::Color dropMark = render::Color::fromRgba8(0x4C, 0x9A, 0xFF);
     /// Of the fills behind items.
     float cornerRadius = 0.0F;
     ScrollBarStyle bar;
@@ -119,6 +123,15 @@ public:
         m_onContextMenu = std::move(onContextMenu);
     }
 
+    /// Lets items be dragged out of the view, and things dropped on it. With several items
+    /// selected, a press on one of them keeps them all until it is released there.
+    void setDragging(ItemDragging dragging) { m_dragging = std::move(dragging); }
+
+    [[nodiscard]] std::optional<core::DragPayload> startDrag(foundation::Point position) override;
+    [[nodiscard]] bool dragOver(const core::DragEvent& event) override;
+    void dragLeft() override;
+    void takeDrop(const core::DragEvent& event) override;
+
     [[nodiscard]] core::Reply onIntent(const core::RoutedIntent& event) override;
 
 protected:
@@ -135,6 +148,16 @@ protected:
 
 private:
     class Slot;
+
+    /// Where a drop would go.
+    struct Mark {
+        std::optional<ItemId> item;
+        DropPlace place = DropPlace::On;
+
+        friend bool operator==(const Mark&, const Mark&) = default;
+    };
+
+    void setMark(std::optional<Mark> mark);
 
     [[nodiscard]] ItemId idOf(std::size_t index) const;
     [[nodiscard]] std::optional<std::size_t> indexOf(std::optional<ItemId> id) const;
@@ -159,6 +182,7 @@ private:
     /// Moves the current item by `by` items, staying within them.
     void moveBy(std::ptrdiff_t by, bool extend);
     [[nodiscard]] core::Reply onPress(const core::PointerDown& down);
+    [[nodiscard]] core::Reply onRelease(const core::PointerUp& up);
     [[nodiscard]] core::Reply onNavigate(core::NavigationDirection direction);
     [[nodiscard]] core::Reply onEdit(core::EditAction action);
 
@@ -174,6 +198,10 @@ private:
     std::optional<std::size_t> m_reveal; ///< To be in view after the next layout.
     double m_offset = 0.0;
     bool m_focused = false;
+    ItemDragging m_dragging;
+    std::optional<Mark> m_mark;
+    /// Pressed while selected with others: the only one left when it is released.
+    std::optional<std::size_t> m_pressed;
     std::function<void()> m_onSelect;
     std::function<void(std::size_t)> m_onActivate;
     std::function<void(foundation::Point)> m_onContextMenu;

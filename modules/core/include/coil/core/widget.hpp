@@ -1,6 +1,7 @@
 #pragma once
 
 #include <coil/core/automation.hpp>
+#include <coil/core/drag.hpp>
 #include <coil/core/routing.hpp>
 #include <coil/core/widget_handle.hpp>
 #include <coil/foundation/assert.hpp>
@@ -155,6 +156,28 @@ public:
     /// for none of its own. Default: the text set by setTooltip. Override it to explain parts of a
     /// widget that draws them itself.
     [[nodiscard]] virtual std::string tooltip(foundation::Point position) const;
+
+    /// Something to drag from here: asked once, when a pointer pressed at `position` (root
+    /// coordinates, DIPs) on this widget or in it has moved far enough with its primary button
+    /// down and nothing has captured it. The router then runs the drag, whose pointer sends no
+    /// intents until it ends. Default: nothing, which asks the parent.
+    [[nodiscard]] virtual std::optional<DragPayload> startDrag(foundation::Point position);
+
+    /// The drag that startDrag began is over: a widget took it, or none did. Default: nothing.
+    virtual void dragEnded(bool dropped);
+
+    /// Whether this widget would take what is dragged if it were dropped at the event's position,
+    /// which is over it or a descendant that would not. Called for each move: the place to show
+    /// where it would go. Default: false, which asks the parent.
+    [[nodiscard]] virtual bool dragOver(const DragEvent& event);
+
+    /// What this widget would have taken went elsewhere or the drag was given up: the place to
+    /// stop showing it. Not called after takeDrop(). Default: nothing.
+    virtual void dragLeft();
+
+    /// Takes what was dragged, right after a dragOver() for the same event that returned true. As
+    /// in onIntent, the tree must not change here. Default: nothing.
+    virtual void takeDrop(const DragEvent& event);
 
 protected:
     /// Registers this widget in `context`. Precondition: called on `context`'s UI thread.

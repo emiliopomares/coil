@@ -38,7 +38,7 @@ inline constexpr float kSceneIconRadius = 12.0F;
 class SceneIcons final : public coil::core::Widget {
 public:
     /// Icons for `scene`'s placed objects, as `camera` sees them. Borrows `scene`, which must
-    /// outlive the widget; `camera` is asked at every paint and press.
+    /// outlive the widget and may change between calls; `camera` is asked at every paint and press.
     SceneIcons(coil::core::UiContext& context, const std::vector<SceneObject>& scene,
                std::function<OrbitCamera()> camera);
 
@@ -90,7 +90,7 @@ private:
     [[nodiscard]] std::vector<Shown> shown() const;
     void setHovered(std::optional<coil::widgets::TreeItemId> id);
 
-    std::vector<const SceneObject*> m_placed;
+    const std::vector<SceneObject>* m_scene;
     std::function<OrbitCamera()> m_camera;
     std::function<void(coil::widgets::TreeItemId)> m_onSelect;
     std::optional<coil::widgets::TreeItemId> m_selected;
