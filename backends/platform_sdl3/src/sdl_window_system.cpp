@@ -23,6 +23,7 @@
 #include <SDL3/SDL_pixels.h>
 #include <SDL3/SDL_platform_defines.h>
 #include <SDL3/SDL_properties.h>
+#include <SDL3/SDL_rect.h>
 #include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_surface.h>
 #include <SDL3/SDL_video.h>
@@ -30,6 +31,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -490,7 +492,7 @@ private:
         if (event.type != SDL_EVENT_MOUSE_MOTION && event.type != SDL_EVENT_MOUSE_BUTTON_DOWN &&
             event.type != SDL_EVENT_MOUSE_BUTTON_UP && event.type != SDL_EVENT_MOUSE_WHEEL &&
             event.type != SDL_EVENT_KEY_DOWN && event.type != SDL_EVENT_KEY_UP &&
-            event.type != SDL_EVENT_TEXT_INPUT) {
+            event.type != SDL_EVENT_TEXT_INPUT && event.type != SDL_EVENT_TEXT_EDITING) {
             return;
         }
         const Window* window = findByHandle(SDL_GetWindowFromEvent(&event));
@@ -506,6 +508,8 @@ private:
                 input.emplace_back(platform::TextEntered{
                     .window = window->id, .text = std::string{event.text.text}, .time = time});
             }
+        } else if (event.type == SDL_EVENT_TEXT_EDITING) {
+            input.emplace_back(composing(event.edit, window->id, time));
         } else if (event.type == SDL_EVENT_MOUSE_MOTION) {
             input.emplace_back(
                 platform::PointerMoved{.window = window->id,
@@ -542,6 +546,34 @@ private:
                                                              .time = time});
             }
         }
+    }
+
+    /// TextComposing for `event`, whose cursor and selection SDL counts in characters.
+    static platform::TextComposing composing(const SDL_TextEditingEvent& event,
+                                             platform::WindowId window,
+                                             platform::InputTimestamp time) {
+        std::string text = event.text != nullptr ? std::string{event.text} : std::string{};
+        const std::size_t cursor = byteOffset(text, std::max(event.start, 0));
+        const std::size_t end =
+            byteOffset(text, std::max(event.start, 0) + std::max(event.length, 0));
+        return platform::TextComposing{.window = window,
+                                       .text = std::move(text),
+                                       .cursor = cursor,
+                                       .selected = end - cursor,
+                                       .time = time};
+    }
+
+    /// The byte offset of the character `characters` characters into UTF-8 `text`, or its size if
+    /// it has fewer.
+    static std::size_t byteOffset(std::string_view text, std::int32_t characters) {
+        std::size_t at = 0;
+        for (std::int32_t counted = 0; at < text.size() && counted < characters; ++counted) {
+            ++at;
+            while (at < text.size() && (static_cast<unsigned char>(text.at(at)) & 0xC0U) == 0x80U) {
+                ++at; // A continuation byte.
+            }
+        }
+        return at;
     }
 
     /// Appends KeyPressed or KeyReleased for a key in the enum (SPEC-0027 rules 1-3).
@@ -801,6 +833,33 @@ public:
         return {};
     }
 
+    [[nodiscard]] Expected<void> setTextInputArea(platform::WindowId id, Rect area) override {
+        const Window* window = find(id);
+        if (window == nullptr) {
+            return notFound(id);
+        }
+        // SDL's window coordinates are DIPs, as the pointer positions it reports.
+        const SDL_Rect rect{.x = static_cast<int>(std::floor(area.left())),
+                            .y = static_cast<int>(std::floor(area.top())),
+                            .w = std::max(static_cast<int>(std::ceil(area.size.width)), 1),
+                            .h = std::max(static_cast<int>(std::ceil(area.size.height)), 1)};
+        if (!SDL_SetTextInputArea(window->handle.get(), &rect, 0)) {
+            return sdlFailure(ErrorCode::Internal, "SDL_SetTextInputArea failed");
+        }
+        return {};
+    }
+
+    [[nodiscard]] Expected<void> cancelComposition(platform::WindowId id) override {
+        const Window* window = find(id);
+        if (window == nullptr) {
+            return notFound(id);
+        }
+        if (!SDL_ClearComposition(window->handle.get())) {
+            return sdlFailure(ErrorCode::Internal, "SDL_ClearComposition failed");
+        }
+        return {};
+    }
+
     [[nodiscard]] Expected<platform::ScreenPoint> position(platform::WindowId id) const override {
         const Window* window = find(id);
         if (window == nullptr) {
@@ -973,6 +1032,9 @@ createSdlWindowSystem(const SdlWindowSystemOptions& options) {
     }
     // Closing the last window is the application's decision, not a request to quit it.
     SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0");
+    // Text being composed comes as TextComposing for the widget to show; the input method still
+    // shows its own list of suggestions.
+    SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "composition");
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
         return sdlFailure(ErrorCode::Unavailable, "cannot initialize SDL video");
     }

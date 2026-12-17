@@ -110,7 +110,7 @@ std::vector<WidgetHandle> pathFrom(const Widget& start, const Widget& root) {
 bool isKeyboard(const Intent& intent) {
     return std::holds_alternative<Activate>(intent) || std::holds_alternative<Cancel>(intent) ||
            std::holds_alternative<Navigate>(intent) || std::holds_alternative<TextInput>(intent) ||
-           std::holds_alternative<Edit>(intent);
+           std::holds_alternative<Edit>(intent) || std::holds_alternative<ComposeText>(intent);
 }
 
 /// The tab order of `root`'s tree: its focusable widgets in depth-first pre-order (SPEC-0044

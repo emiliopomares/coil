@@ -238,6 +238,14 @@ TEST(InputMapper, AC5_Text) {
               (std::vector<Intent>{coil::core::TextInput{.window = kWindow, .text = "\xC3\xA9"}}));
 }
 
+TEST(InputMapper, TextBeingComposedBecomesComposeText) {
+    const InputMapper mapper;
+    EXPECT_EQ(mapper.map(coil::platform::TextComposing{
+                  .window = kWindow, .text = "ka", .cursor = 1, .selected = 1}),
+              (std::vector<Intent>{coil::core::ComposeText{
+                  .window = kWindow, .text = "ka", .cursor = 1, .selected = 1}}));
+}
+
 TEST(InputMapper, DroppedFilesBecomeDropFiles) {
     const InputMapper mapper;
     constexpr Point kAt{.x = 7.0F, .y = 9.0F};

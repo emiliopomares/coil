@@ -175,6 +175,11 @@ public:
     /// its own, and not shortcuts of the application (UiWindow::offerInput). Default: false.
     [[nodiscard]] virtual bool takesText() const;
 
+    /// Where the text typed into this widget goes while it has focus: its caret (root coordinates,
+    /// DIPs), next to which an input method shows its suggestions (UiWindow). Uses the bounds from
+    /// the last layout. Default: nullopt, for none.
+    [[nodiscard]] virtual std::optional<foundation::Rect> textInputArea() const;
+
     /// Sets the text of this widget's tooltip; empty (the default) for none.
     void setTooltip(std::string text) { m_tooltip = std::move(text); }
 

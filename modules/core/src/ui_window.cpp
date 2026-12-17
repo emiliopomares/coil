@@ -4,6 +4,7 @@
 #include <coil/core/ui_context.hpp>
 #include <coil/core/ui_window.hpp>
 #include <coil/core/widget.hpp>
+#include <coil/core/widget_handle.hpp>
 #include <coil/foundation/assert.hpp>
 #include <coil/foundation/error.hpp>
 #include <coil/foundation/geometry.hpp>
@@ -149,7 +150,30 @@ bool UiWindow::offerInput(const platform::RawInputEvent& event) {
     if (wanted != m_shownCursor && m_windows->setCursor(m_window, wanted).has_value()) {
         m_shownCursor = wanted;
     }
+    syncTextInput();
     return used;
+}
+
+void UiWindow::syncTextInput() {
+    const WidgetHandle focused = m_router.focused();
+    const Widget* const widget = m_context->resolve(focused);
+    if (focused != m_textFocus) {
+        if (m_textFocusTakesText) {
+            // What was being composed belonged to the widget that lost focus. Best effort.
+            const bool cancelled = m_windows->cancelComposition(m_window).has_value();
+            static_cast<void>(cancelled);
+        }
+        m_textFocus = focused;
+        m_shownTextArea.reset();
+    }
+    m_textFocusTakesText = widget != nullptr && widget->takesText();
+    const std::optional<foundation::Rect> area =
+        widget != nullptr ? widget->textInputArea() : std::nullopt;
+    // A failed request is made again with the next input or frame.
+    if (area && area != m_shownTextArea &&
+        m_windows->setTextInputArea(m_window, *area).has_value()) {
+        m_shownTextArea = area;
+    }
 }
 
 void UiWindow::setAfterLayout(std::function<Expected<void>()> afterLayout) {
@@ -178,6 +202,7 @@ Expected<void> UiWindow::renderFrame() {
         return shown;
     }
     m_context->frameScheduler()->frameRendered();
+    syncTextInput(); // The caret may have moved with the layout.
     return {};
 }
 

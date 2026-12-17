@@ -24,6 +24,7 @@
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -47,6 +48,7 @@ using coil::core::testing::DeliveryLog;
 using coil::core::testing::RecordingWidget;
 using coil::foundation::Expected;
 using coil::foundation::Point;
+using coil::foundation::Rect;
 using coil::foundation::Size;
 using coil::layout::align;
 using coil::layout::Alignment;
@@ -61,6 +63,7 @@ using coil::platform::PointerButton;
 using coil::platform::PointerId;
 using coil::platform::PointerMoved;
 using coil::platform::PointerPressed;
+using coil::platform::TextComposing;
 using coil::platform::TextEntered;
 using coil::platform::WindowId;
 using coil::platform::WindowSize;
@@ -180,6 +183,14 @@ TEST(UiWindowInput, AC4_TextReachesTheFocusedWidget) {
     EXPECT_EQ(h.log, (DeliveryLog{delivery("A", "TextInput", *h.a)}));
 }
 
+TEST(UiWindowInput, CompositionReachesTheFocusedWidget) {
+    Harness h;
+    ASSERT_NE(h.ui, nullptr);
+    ASSERT_TRUE(h.ui->router().setFocus(h.a->handle()).has_value());
+    h.ui->handleInput(TextComposing{.window = h.window, .text = "ka", .cursor = 2});
+    EXPECT_EQ(h.log, (DeliveryLog{delivery("A", "ComposeText", *h.a)}));
+}
+
 TEST(UiWindowInput, AC5_OtherWindowsAreIgnored) {
     Harness h;
     ASSERT_NE(h.ui, nullptr);
@@ -249,6 +260,56 @@ public:
 private:
     bool m_text;
 };
+
+/// A focusable widget that takes text, typed at `area`.
+class Typist final : public coil::core::Widget {
+public:
+    explicit Typist(UiContext& ui)
+        : Widget(ui) {
+        setFocusable(true);
+    }
+
+    [[nodiscard]] bool takesText() const override { return true; }
+
+    [[nodiscard]] std::optional<Rect> textInputArea() const override { return area; }
+
+    std::optional<Rect> area;
+};
+
+TEST(UiWindowInput, TheWindowSystemLearnsWhereTextIsTypedOnlyOnChanges) {
+    Harness h;
+    ASSERT_NE(h.ui, nullptr);
+    Typist& typist = h.root->addChild(std::make_unique<Typist>(h.context));
+    const Rect caret{.origin = {.x = 30.0F, .y = 40.0F}, .size = {.width = 1.5F, .height = 20.0F}};
+    typist.area = caret;
+    ASSERT_TRUE(h.ui->router().setFocus(typist.handle()).has_value());
+    h.ui->handleInput(PointerMoved{.window = h.window, .pointer = kP1, .position = kOverA});
+    EXPECT_EQ(h.windows.textInputArea(h.window).value_or(std::nullopt), caret);
+
+    Rect moved = caret;
+    moved.origin.x = 50.0F;
+    typist.area = moved;
+    ASSERT_TRUE(h.ui->renderFrame().has_value());
+    EXPECT_EQ(h.windows.textInputArea(h.window).value_or(std::nullopt), moved)
+        << "a frame may move the caret";
+}
+
+TEST(UiWindowInput, FocusLeavingAWidgetThatTakesTextDropsItsComposition) {
+    Harness h;
+    ASSERT_NE(h.ui, nullptr);
+    const Typist& typist = h.root->addChild(std::make_unique<Typist>(h.context));
+    const auto focus = [&h](WidgetHandle widget) {
+        ASSERT_TRUE(h.ui->router().setFocus(widget).has_value());
+        h.ui->handleInput(PointerMoved{.window = h.window, .pointer = kP1, .position = kOverA});
+    };
+    focus(typist.handle());
+    EXPECT_EQ(h.windows.cancelledCompositions(h.window).value_or(-1), 0);
+    focus(h.a->handle());
+    EXPECT_EQ(h.windows.cancelledCompositions(h.window).value_or(-1), 1);
+    focus(h.b->handle());
+    EXPECT_EQ(h.windows.cancelledCompositions(h.window).value_or(-1), 1)
+        << "A takes no text, so nothing was being composed for it";
+}
 
 TEST(UiWindowInput, OfferInputTellsWhichKeysAreLeftForShortcuts) {
     Harness h;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <coil/foundation/error.hpp>
+#include <coil/foundation/geometry.hpp>
 #include <coil/foundation/image.hpp>
 #include <coil/platform/clock.hpp>
 
@@ -167,6 +168,16 @@ public:
     /// Moves the window so its content top-left is at `point` (SPEC-0052). Fails with NotFound for
     /// an unknown window. Default: Unavailable, for window systems without a desktop.
     [[nodiscard]] virtual Expected<void> setPosition(WindowId id, ScreenPoint point);
+
+    /// Tells the input method where the text typed into the window is: `area` (DIPs in the window)
+    /// is the caret, so that its suggestions show next to it and not over it. Fails with NotFound
+    /// for an unknown window. Default: Unavailable, for window systems without input methods.
+    [[nodiscard]] virtual Expected<void> setTextInputArea(WindowId id, Rect area);
+
+    /// Drops the text an input method is composing in the window (TextComposing), e.g. when focus
+    /// moves to another widget. Fails with NotFound for an unknown window. Default: Unavailable, as
+    /// setTextInputArea.
+    [[nodiscard]] virtual Expected<void> cancelComposition(WindowId id);
 
     /// Returns all events that occurred since the previous call, in order; each event is returned
     /// once. Events for windows destroyed before this call are dropped. Non-blocking.

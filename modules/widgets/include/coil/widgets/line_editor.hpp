@@ -50,6 +50,10 @@ struct TextFieldStyle {
 /// everything with a triple one, undo and the clipboard. Text wider than the widget scrolls with
 /// the caret. Line breaks and tabs that are typed or pasted become spaces.
 ///
+/// Text composed with an input method (ComposeText) shows underlined in place of the selection,
+/// the part being converted more thickly, until it is entered or dropped. Meanwhile the keys and
+/// the pointer belong to the input method: other intents are taken and do nothing.
+///
 /// The text is committed by Enter and when focus leaves, if it changed since the last commit;
 /// Escape goes back to the last committed text. Taking focus selects everything. Automation: role
 /// TextField, value = the text. UI thread only. Borrows the shaper and the clipboard, which must
@@ -72,6 +76,12 @@ public:
     [[nodiscard]] core::Reply onIntent(const core::RoutedIntent& event) override;
 
     [[nodiscard]] bool takesText() const override { return true; }
+
+    /// The caret while focused and enabled, or the start of the text being composed.
+    [[nodiscard]] std::optional<foundation::Rect> textInputArea() const override;
+
+    /// The text being composed with an input method, empty for none.
+    [[nodiscard]] const std::string& composition() const noexcept { return m_composing; }
 
     [[nodiscard]] std::optional<platform::CursorShape>
     cursor(foundation::Point position) const override;
@@ -130,6 +140,18 @@ private:
     /// shaped (it is not valid UTF-8) is dropped.
     void take(TextBuffer edited);
     void insert(std::string_view text);
+    /// The text as shown: the buffer's, with the composition in place of the selection.
+    [[nodiscard]] std::string shownText(std::string_view composing) const;
+    /// Measures the text as shown with `composing` (the buffer's own text if empty) into the line
+    /// and its stops; false (changing nothing) if it cannot be shaped.
+    [[nodiscard]] bool showComposed(std::string_view composing);
+    /// Where the caret is drawn in the text as shown.
+    [[nodiscard]] std::size_t shownCaret() const;
+    [[nodiscard]] core::Reply onCompose(const core::ComposeText& compose);
+    /// Underlines the composition, ending at `bottom`.
+    void paintComposition(render::Painter& painter, float bottom, render::Color ink) const;
+    /// Drops the composition, if any.
+    void dropComposition();
     [[nodiscard]] core::Reply onEdit(core::EditAction action);
     [[nodiscard]] core::Reply onKey(const core::Intent& intent);
     [[nodiscard]] core::Reply onPointerDown(const core::PointerDown& down);
@@ -147,6 +169,9 @@ private:
     bool m_valid = true;
     bool m_focused = false;
     bool m_selecting = false; ///< The pointer drags the selection's end.
+    std::string m_composing;  ///< ComposeText's text; m_line shows it.
+    std::size_t m_composeCursor = 0;
+    std::size_t m_composeSelected = 0;
 };
 
 } // namespace coil::widgets

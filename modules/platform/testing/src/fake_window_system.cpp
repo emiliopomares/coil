@@ -1,4 +1,5 @@
 #include <coil/foundation/error.hpp>
+#include <coil/foundation/geometry.hpp>
 #include <coil/foundation/image.hpp>
 #include <coil/platform/clock.hpp>
 #include <coil/platform/input_source.hpp>
@@ -12,6 +13,7 @@
 #include <expected>
 #include <format>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -268,6 +270,40 @@ Expected<void> FakeWindowSystem::setCursor(WindowId id, CursorShape shape) {
     window->cursor = shape;
     ++window->cursorChanges;
     return {};
+}
+
+Expected<void> FakeWindowSystem::setTextInputArea(WindowId id, Rect area) {
+    Window* window = find(id);
+    if (window == nullptr) {
+        return notFound(id);
+    }
+    window->textInputArea = area;
+    return {};
+}
+
+Expected<void> FakeWindowSystem::cancelComposition(WindowId id) {
+    Window* window = find(id);
+    if (window == nullptr) {
+        return notFound(id);
+    }
+    ++window->cancelledCompositions;
+    return {};
+}
+
+Expected<std::optional<Rect>> FakeWindowSystem::textInputArea(WindowId id) const {
+    const Window* window = find(id);
+    if (window == nullptr) {
+        return notFound(id);
+    }
+    return window->textInputArea;
+}
+
+Expected<int> FakeWindowSystem::cancelledCompositions(WindowId id) const {
+    const Window* window = find(id);
+    if (window == nullptr) {
+        return notFound(id);
+    }
+    return window->cancelledCompositions;
 }
 
 Expected<ScreenPoint> FakeWindowSystem::position(WindowId id) const {

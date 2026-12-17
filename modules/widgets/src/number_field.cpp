@@ -268,7 +268,8 @@ core::Reply NumberField::onIntent(const core::RoutedIntent& event) {
                      std::holds_alternative<core::Cancel>(intent) ||
                      std::holds_alternative<core::Navigate>(intent) ||
                      std::holds_alternative<core::Edit>(intent) ||
-                     std::holds_alternative<core::TextInput>(intent);
+                     std::holds_alternative<core::TextInput>(intent) ||
+                     std::holds_alternative<core::ComposeText>(intent);
     return key ? onKeyboard(event) : LineEditor::onIntent(event);
 }
 

@@ -112,6 +112,10 @@ struct Describer {
         return std::format("TextInput \"{}\"", intent.text);
     }
 
+    std::string operator()(const coil::core::ComposeText& intent) const {
+        return std::format("ComposeText \"{}\" at {}", intent.text, intent.cursor);
+    }
+
     std::string operator()(const coil::core::Edit& intent) const {
         return std::format("Edit {}", std::to_underlying(intent.action));
     }

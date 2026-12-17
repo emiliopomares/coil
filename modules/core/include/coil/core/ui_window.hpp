@@ -4,7 +4,9 @@
 #include <coil/core/routing.hpp>
 #include <coil/core/ui_context.hpp>
 #include <coil/core/widget.hpp>
+#include <coil/core/widget_handle.hpp>
 #include <coil/foundation/error.hpp>
+#include <coil/foundation/geometry.hpp>
 #include <coil/platform/input_source.hpp>
 #include <coil/platform/window_system.hpp>
 #include <coil/render/render_backend.hpp>
@@ -87,7 +89,10 @@ public:
 
     /// Maps `event`, if it belongs to this window, and routes each resulting intent into the tree,
     /// in order (SPEC-0049 rules 1-3). Replies are not reported. Then shows the router's cursor in
-    /// the window if it changed (SPEC-0051 rule 6). Precondition: on the UI thread.
+    /// the window if it changed (SPEC-0051 rule 6), and tells the window system where the focused
+    /// widget's text input area is if it changed; when focus leaves a widget that takes text, the
+    /// text an input method was composing for it is dropped. renderFrame does the same after
+    /// layout. Precondition: on the UI thread.
     void handleInput(const platform::RawInputEvent& event);
     /// handleInput, telling whether the key pressed is used up: a widget handled it, it moved
     /// focus, or it types into the focused widget. The application runs its shortcuts on the keys
@@ -106,6 +111,8 @@ private:
     [[nodiscard]] Expected<void> drawFrame();
     /// Captures the target and shows the image in the window (rules 3, 5).
     [[nodiscard]] Expected<void> showCapture();
+    /// Tells the window system about the focused widget's text input area (see handleInput).
+    void syncTextInput();
 
     UiContext* m_context;
     platform::WindowSystem* m_windows;
@@ -121,6 +128,11 @@ private:
     IntentRouter m_router;
     /// The cursor the window system last accepted for the window; windows start with Arrow.
     platform::CursorShape m_shownCursor = platform::CursorShape::Arrow;
+    /// The focused widget when syncTextInput last ran, and whether it took text.
+    WidgetHandle m_textFocus;
+    bool m_textFocusTakesText = false;
+    /// The text input area the window system last accepted.
+    std::optional<foundation::Rect> m_shownTextArea;
 };
 
 } // namespace coil::core

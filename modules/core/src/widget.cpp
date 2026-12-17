@@ -446,6 +446,10 @@ Reply Widget::onIntent(const RoutedIntent& /*event*/) {
     return Reply::unhandled();
 }
 
+std::optional<foundation::Rect> Widget::textInputArea() const {
+    return std::nullopt;
+}
+
 bool Widget::takesText() const {
     return false;
 }

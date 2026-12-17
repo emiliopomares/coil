@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -35,6 +36,7 @@ namespace {
 
 using coil::core::Activate;
 using coil::core::Cancel;
+using coil::core::ComposeText;
 using coil::core::Edit;
 using coil::core::EditAction;
 using coil::core::Intent;
@@ -101,6 +103,11 @@ struct Harness {
 
     bool type(std::string_view characters) {
         return send(TextInput{.window = {}, .text = std::string{characters}});
+    }
+
+    bool compose(std::string_view composed, std::size_t cursor, std::size_t converting = 0) {
+        return send(ComposeText{
+            .window = {}, .text = std::string{composed}, .cursor = cursor, .selected = converting});
     }
 
     bool go(NavigationDirection direction) {
@@ -329,6 +336,97 @@ TEST(TextField, LongTextScrollsToKeepTheCaretInView) {
     h.blur();
     h.layOut();
     EXPECT_EQ(h.field->caretBounds(0).left(), kLeft);
+}
+
+/// The underlines drawn `thickness` high.
+std::vector<coil::foundation::Rect> underlines(const Harness& h, float thickness) {
+    DrawList list;
+    h.field->paintTree(list);
+    std::vector<coil::foundation::Rect> found;
+    for (const auto& command : list.commands()) {
+        if (const auto* fill = std::get_if<coil::render::FillRect>(&command);
+            fill != nullptr && fill->rect.size.height == thickness) {
+            found.push_back(fill->rect);
+        }
+    }
+    return found;
+}
+
+TEST(TextField, ComposedTextShowsUnderlinedAtTheCaretUntilItIsEntered) {
+    Harness h{"ab"};
+    h.focus();
+    h.go(NavigationDirection::Right);
+    EXPECT_TRUE(h.compose("ka", 2));
+    EXPECT_EQ(h.field->composition(), "ka");
+    EXPECT_EQ(h.field->text(), "ab") << "not entered yet";
+    EXPECT_TRUE(h.changes.empty());
+    EXPECT_EQ(h.field->caretBounds(4).left(), kLeft + 40.0F) << "it shows after the text";
+    const std::vector<coil::foundation::Rect> lines = underlines(h, 1.0F);
+    ASSERT_EQ(lines.size(), 1U);
+    EXPECT_EQ(lines.front().left(), kLeft + 20.0F);
+    EXPECT_EQ(lines.front().size.width, 20.0F);
+
+    EXPECT_TRUE(h.go(NavigationDirection::Left)) << "the input method's keys";
+    EXPECT_TRUE(h.edit(EditAction::DeleteLeft));
+    EXPECT_EQ(h.field->text(), "ab");
+    EXPECT_EQ(h.field->composition(), "ka");
+
+    EXPECT_TRUE(h.type("\u304B"));
+    EXPECT_EQ(h.field->composition(), "");
+    EXPECT_EQ(h.field->text(), "ab\u304B");
+    EXPECT_EQ(h.changes, std::vector<std::string>{"ab\u304B"});
+    EXPECT_TRUE(underlines(h, 1.0F).empty());
+}
+
+TEST(TextField, ThePartBeingConvertedIsUnderlinedMoreThickly) {
+    Harness h;
+    h.focus();
+    EXPECT_TRUE(h.compose("kana", 2, 2));
+    const std::vector<coil::foundation::Rect> thick = underlines(h, 2.0F);
+    ASSERT_EQ(thick.size(), 1U);
+    EXPECT_EQ(thick.front().left(), kLeft + 20.0F);
+    EXPECT_EQ(thick.front().size.width, 20.0F);
+}
+
+TEST(TextField, ACompositionReplacesTheSelectionOnlyOnceEntered) {
+    Harness h{"old"};
+    h.focus();
+    EXPECT_TRUE(h.draws(h.style.selection));
+    EXPECT_TRUE(h.compose("x", 1));
+    EXPECT_FALSE(h.draws(h.style.selection)) << "the composition shows in its place";
+    EXPECT_EQ(h.field->text(), "old");
+    EXPECT_TRUE(h.compose("", 0)) << "dropped, as with Escape in the input method";
+    EXPECT_EQ(h.field->composition(), "");
+    EXPECT_EQ(h.selected(), "old");
+    EXPECT_TRUE(h.draws(h.style.selection));
+}
+
+TEST(TextField, LosingFocusDropsTheComposition) {
+    Harness h{"ab"};
+    h.focus();
+    EXPECT_TRUE(h.compose("ka", 2));
+    h.blur();
+    EXPECT_EQ(h.field->composition(), "");
+    EXPECT_EQ(h.field->text(), "ab");
+    EXPECT_TRUE(h.commits.empty());
+}
+
+TEST(TextField, ACompositionThatCannotBeShownIsDropped) {
+    Harness h;
+    h.focus();
+    EXPECT_TRUE(h.compose("ka", 2));
+    EXPECT_TRUE(h.compose("\xFF", 1));
+    EXPECT_EQ(h.field->composition(), "ka");
+}
+
+TEST(TextField, TheInputAreaIsTheCaretOrWhereTheCompositionStarts) {
+    Harness h{"ab"};
+    EXPECT_EQ(h.field->textInputArea(), std::nullopt) << "not focused";
+    h.focus();
+    h.go(NavigationDirection::Right);
+    EXPECT_EQ(h.field->textInputArea(), h.field->caretBounds(2));
+    EXPECT_TRUE(h.compose("kana", 4));
+    EXPECT_EQ(h.field->textInputArea().value_or(coil::foundation::Rect{}).left(), kLeft + 20.0F);
 }
 
 TEST(TextField, AnEditThatCannotBeShownIsDropped) {

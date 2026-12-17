@@ -4,6 +4,7 @@
 #include <coil/platform/input_source.hpp>
 #include <coil/platform/window_system.hpp>
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <variant>
@@ -190,10 +191,23 @@ struct Edit {
     friend constexpr bool operator==(Edit, Edit) = default;
 };
 
+/// Text being composed with an input method, not entered yet (platform::TextComposing): the focused
+/// widget shows it at its caret, in place of its selection, until a TextInput enters it or an empty
+/// ComposeText drops it. Each replaces the one before. `cursor` and `selected` are byte offsets in
+/// `text`: where its caret is, and how much after that the input method is converting.
+struct ComposeText {
+    platform::WindowId window;
+    std::string text;
+    std::size_t cursor = 0;
+    std::size_t selected = 0;
+
+    friend bool operator==(const ComposeText&, const ComposeText&) = default;
+};
+
 /// What widgets receive instead of device input (ADR-0007). New alternatives are appended, so
 /// existing ones keep their indices.
 using Intent = std::variant<Activate, Cancel, Navigate, Scroll, PointerMove, PointerDown, PointerUp,
                             TextInput, PointerEnter, PointerLeave, FocusGained, FocusLost,
-                            OpenContextMenu, DropFiles, Edit>;
+                            OpenContextMenu, DropFiles, Edit, ComposeText>;
 
 } // namespace coil::core

@@ -159,6 +159,8 @@ std::string describe(const coil::platform::RawInputEvent& event) {
                                    modifiersText(input.modifiers));
             } else if constexpr (std::is_same_v<T, coil::platform::TextEntered>) {
                 return std::format("text entered \"{}\"", input.text);
+            } else if constexpr (std::is_same_v<T, coil::platform::TextComposing>) {
+                return std::format("text composing \"{}\"", input.text);
             } else {
                 return std::format("{} file{} dropped at ({:.0f}, {:.0f})", input.paths.size(),
                                    input.paths.size() == 1 ? "" : "s", input.position.x,

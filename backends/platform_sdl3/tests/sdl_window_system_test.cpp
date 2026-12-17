@@ -10,10 +10,12 @@
 
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_events.h>
+#include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_init.h>
 #include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_keycode.h>
 #include <SDL3/SDL_mouse.h>
+#include <SDL3/SDL_rect.h>
 #include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_surface.h>
 #include <SDL3/SDL_video.h>
@@ -607,6 +609,52 @@ TEST(SdlInputSource, SK2_TextInputIsStarted) {
     SDL_Window* window = SDL_GetWindowFromID(sdlIdOf(**system, *id));
     ASSERT_NE(window, nullptr) << SDL_GetError();
     EXPECT_TRUE(SDL_TextInputActive(window));
+}
+
+TEST(SdlInputSource, CompositionCountsInBytes) {
+    auto system = createSdlWindowSystem(headless());
+    ASSERT_TRUE(system.has_value()) << std::format("{}", system.error());
+    const auto id = (*system)->createWindow({.title = "A", .size = {.width = 100, .height = 80}});
+    ASSERT_TRUE(succeeds(id));
+    const auto source = platform_sdl3::inputSourceOf(**system);
+    ASSERT_TRUE(succeeds(source));
+    EXPECT_STREQ(SDL_GetHint(SDL_HINT_IME_IMPLEMENTED_UI), "composition");
+
+    SDL_Event event{};
+    event.type = SDL_EVENT_TEXT_EDITING;
+    event.edit.windowID = sdlIdOf(**system, *id);
+    event.edit.text = "a\u65E5\u672C\u8A9E"; // a, then three characters of three bytes
+    event.edit.start = 2;                    // after the first of those
+    event.edit.length = 1;
+    push(event);
+    event.edit.text = "";
+    event.edit.start = -1;
+    event.edit.length = -1;
+    push(event);
+    EXPECT_EQ(
+        withoutTimeOrDevice(source->get().pollInput()),
+        (std::vector<RawInputEvent>{
+            TextComposing{.window = *id, .text = "a\u65E5\u672C\u8A9E", .cursor = 4, .selected = 3},
+            TextComposing{.window = *id, .text = "", .cursor = 0, .selected = 0}}));
+}
+
+TEST(SdlWindowSystem, TellsSdlWhereTextIsTyped) {
+    auto system = createSdlWindowSystem(headless());
+    ASSERT_TRUE(system.has_value()) << std::format("{}", system.error());
+    const auto id = (*system)->createWindow({.title = "A", .size = {.width = 100, .height = 80}});
+    ASSERT_TRUE(succeeds(id));
+    EXPECT_TRUE(succeeds((*system)->setTextInputArea(
+        *id, Rect{.origin = {.x = 10.4F, .y = 20.0F}, .size = {.width = 1.5F, .height = 18.0F}})));
+    SDL_Rect area{};
+    int cursor = -1;
+    ASSERT_TRUE(SDL_GetTextInputArea(SDL_GetWindowFromID(sdlIdOf(**system, *id)), &area, &cursor));
+    EXPECT_EQ(area.x, 10);
+    EXPECT_EQ(area.y, 20);
+    EXPECT_EQ(area.w, 2);
+    EXPECT_EQ(area.h, 18);
+    EXPECT_EQ(cursor, 0);
+    EXPECT_TRUE(succeeds((*system)->cancelComposition(*id)));
+    EXPECT_FALSE(succeeds((*system)->cancelComposition(WindowId{.value = 99})));
 }
 
 } // namespace

@@ -156,9 +156,10 @@ TEST(RecordingWidget, AC4_IgnoredTypesAreInvisible) {
 
 TEST(RecordingWidget, AC5_EveryIntentHasAName) {
     const std::vector<Intent> intents{
-        Activate{},    Cancel{},    Navigate{},        Scroll{},       PointerMove{},
-        PointerDown{}, PointerUp{}, TextInput{},       PointerEnter{}, PointerLeave{},
-        FocusGained{}, FocusLost{}, OpenContextMenu{}, DropFiles{},    coil::core::Edit{}};
+        Activate{},        Cancel{},       Navigate{},         Scroll{},
+        PointerMove{},     PointerDown{},  PointerUp{},        TextInput{},
+        PointerEnter{},    PointerLeave{}, FocusGained{},      FocusLost{},
+        OpenContextMenu{}, DropFiles{},    coil::core::Edit{}, coil::core::ComposeText{}};
     ASSERT_EQ(intents.size(), kIntentCount);
 
     std::set<std::string_view> names;

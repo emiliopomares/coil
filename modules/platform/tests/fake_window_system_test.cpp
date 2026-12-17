@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -341,6 +342,23 @@ TEST(FakeWindowSystem, AM1_PendingInputEndsTheWait) {
         EXPECT_EQ(clock.now(), start);
         EXPECT_EQ(hookCalls, 1);
     }
+}
+
+TEST(FakeWindowSystem, RecordsTheTextInputAreaAndCancelledCompositions) {
+    testing::FakeWindowSystem windows;
+    const Expected<WindowId> id = windows.createWindow(windowDesc());
+    ASSERT_TRUE(id.has_value());
+    EXPECT_EQ(windows.textInputArea(*id).value_or(Rect{}), std::nullopt);
+    const Rect area{.origin = {.x = 4.0F, .y = 5.0F}, .size = {.width = 1.0F, .height = 9.0F}};
+    EXPECT_TRUE(windows.setTextInputArea(*id, area).has_value());
+    EXPECT_EQ(windows.textInputArea(*id).value_or(std::nullopt), area);
+    EXPECT_TRUE(windows.cancelComposition(*id).has_value());
+    EXPECT_EQ(windows.cancelledCompositions(*id).value_or(-1), 1);
+
+    const WindowId unknown{.value = 99};
+    EXPECT_FALSE(windows.setTextInputArea(unknown, area).has_value());
+    EXPECT_FALSE(windows.cancelComposition(unknown).has_value());
+    EXPECT_FALSE(windows.textInputArea(unknown).has_value());
 }
 
 TEST(FakeWindowSystem, CU2_RecordsTheLastCursorPerWindow) {

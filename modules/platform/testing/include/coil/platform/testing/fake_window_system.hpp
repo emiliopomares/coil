@@ -1,6 +1,7 @@
 #pragma once
 
 #include <coil/foundation/error.hpp>
+#include <coil/foundation/geometry.hpp>
 #include <coil/foundation/image.hpp>
 #include <coil/platform/clock.hpp>
 #include <coil/platform/input_source.hpp>
@@ -10,6 +11,7 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -47,6 +49,8 @@ public:
     [[nodiscard]] Expected<void> setCursor(WindowId id, CursorShape shape) override;
     [[nodiscard]] Expected<ScreenPoint> position(WindowId id) const override;
     [[nodiscard]] Expected<void> setPosition(WindowId id, ScreenPoint point) override;
+    [[nodiscard]] Expected<void> setTextInputArea(WindowId id, Rect area) override;
+    [[nodiscard]] Expected<void> cancelComposition(WindowId id) override;
     [[nodiscard]] std::vector<WindowEvent> pollEvents() override;
     [[nodiscard]] std::vector<WindowEvent> waitEvents(Clock::Duration timeout) override;
 
@@ -88,6 +92,12 @@ public:
     [[nodiscard]] Expected<CursorShape> cursor(WindowId id) const;
     [[nodiscard]] Expected<int> cursorChanges(WindowId id) const;
 
+    /// Test control: the text input area last set for the window (nullopt until one is set), and
+    /// how many times cancelComposition was called for it. Fail with NotFound for an unknown
+    /// window.
+    [[nodiscard]] Expected<std::optional<Rect>> textInputArea(WindowId id) const;
+    [[nodiscard]] Expected<int> cancelledCompositions(WindowId id) const;
+
     /// Test control: runs each time waitEvents would block (no pending events or input, timeout >
     /// 0), before time advances. If it queues events or injects input, waitEvents returns (the
     /// events, if any) without advancing time (SPEC-0046 fake rule F1).
@@ -108,6 +118,8 @@ private:
         CursorShape cursor = CursorShape::Arrow; ///< As last set (SPEC-0051).
         int cursorChanges = 0;                   ///< Successful setCursor calls.
         ScreenPoint position;                    ///< Content top-left on the desktop.
+        std::optional<Rect> textInputArea;       ///< As last set.
+        int cancelledCompositions = 0;           ///< cancelComposition calls.
     };
 
     /// The live window with `id`, or nullptr.

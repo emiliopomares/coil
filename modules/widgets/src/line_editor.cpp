@@ -40,6 +40,9 @@ using foundation::Size;
 namespace {
 
 constexpr float kCaretWidth = 1.5F;
+/// Under text being composed, and under the part being converted.
+constexpr float kComposeUnderline = 1.0F;
+constexpr float kConvertUnderline = 2.0F;
 
 /// `text` on one line: line breaks and tabs become spaces, other control characters go.
 std::string onOneLine(std::string_view text) {
@@ -100,6 +103,7 @@ std::vector<LineEditor::Stop> LineEditor::stopsOf(const render::MeasuredText& li
 }
 
 Expected<void> LineEditor::showText(std::string_view text) {
+    m_composing.clear();
     TextBuffer buffer{onOneLine(text)};
     Expected<render::MeasuredText> line = measured(buffer.text());
     if (!line) {
@@ -200,6 +204,62 @@ void LineEditor::insert(std::string_view text) {
     }
 }
 
+std::string LineEditor::shownText(std::string_view composing) const {
+    const std::string_view text = m_buffer.text();
+    std::string shown{text.substr(0, m_buffer.selectionStart())};
+    shown += composing;
+    shown += text.substr(m_buffer.selectionEnd());
+    return shown;
+}
+
+bool LineEditor::showComposed(std::string_view composing) {
+    // Without a composition the selection shows, not what would replace it.
+    const TextBuffer shown{composing.empty() ? m_buffer.text() : shownText(composing)};
+    Expected<render::MeasuredText> line = measured(shown.text());
+    if (!line) {
+        return false;
+    }
+    m_line = std::move(*line);
+    m_stops = stopsOf(m_line, shown);
+    return true;
+}
+
+std::size_t LineEditor::shownCaret() const {
+    return m_composing.empty() ? m_buffer.caret() : m_buffer.selectionStart() + m_composeCursor;
+}
+
+void LineEditor::dropComposition() {
+    if (!m_composing.empty() && showComposed({})) {
+        m_composing.clear();
+        touch();
+    }
+}
+
+core::Reply LineEditor::onCompose(const core::ComposeText& compose) {
+    std::string text = onOneLine(compose.text);
+    if (text.empty()) {
+        dropComposition();
+        return core::Reply::handled();
+    }
+    // Offsets into text that lost characters on the way to one line no longer say where they are.
+    const bool kept = text.size() == compose.text.size();
+    const std::size_t cursor = kept ? std::min(compose.cursor, text.size()) : text.size();
+    if (showComposed(text)) {
+        m_composeCursor = cursor;
+        m_composeSelected = kept ? std::min(compose.selected, text.size() - cursor) : 0;
+        m_composing = std::move(text);
+        touch();
+    }
+    return core::Reply::handled();
+}
+
+std::optional<Rect> LineEditor::textInputArea() const {
+    if (!m_focused || !isEnabled()) {
+        return std::nullopt;
+    }
+    return caretBounds(m_composing.empty() ? m_buffer.caret() : m_buffer.selectionStart());
+}
+
 void LineEditor::commit() {
     if (m_buffer.text() == m_committed) {
         return;
@@ -251,8 +311,15 @@ core::Reply LineEditor::onPointerDown(const core::PointerDown& down) {
 
 core::Reply LineEditor::onKey(const core::Intent& intent) {
     if (const auto* typed = std::get_if<core::TextInput>(&intent)) {
+        dropComposition(); // The text entered is what was composed.
         insert(typed->text);
         return core::Reply::handled();
+    }
+    if (const auto* compose = std::get_if<core::ComposeText>(&intent)) {
+        return onCompose(*compose);
+    }
+    if (!m_composing.empty()) {
+        return core::Reply::handled(); // The input method's.
     }
     if (const auto* edit = std::get_if<core::Edit>(&intent)) {
         return onEdit(edit->action);
@@ -297,6 +364,7 @@ core::Reply LineEditor::onIntent(const core::RoutedIntent& event) {
         return core::Reply::handled();
     }
     if (std::holds_alternative<core::FocusLost>(intent)) {
+        dropComposition();
         m_focused = false;
         m_selecting = false;
         touch();
@@ -304,7 +372,7 @@ core::Reply LineEditor::onIntent(const core::RoutedIntent& event) {
         return core::Reply::handled();
     }
     if (const auto* down = std::get_if<core::PointerDown>(&intent)) {
-        return onPointerDown(*down);
+        return m_composing.empty() ? onPointerDown(*down) : core::Reply::handled();
     }
     if (const auto* move = std::get_if<core::PointerMove>(&intent);
         move != nullptr && m_selecting) {
@@ -335,7 +403,7 @@ void LineEditor::arrangeContent(Rect /*contentBounds*/) {
         requestFrameAfter(m_style.blink - (*since % m_style.blink));
     }
     const float view = textArea().size.width;
-    const float caret = caretX(m_buffer.caret());
+    const float caret = caretX(shownCaret());
     const float most = std::max(m_line.size.width + kCaretWidth - view, 0.0F);
     if (!m_focused) {
         m_scroll = 0.0F; // At rest the start of the text shows.
@@ -356,15 +424,15 @@ void LineEditor::paint(render::Painter& painter) const {
     painter.strokeBorder(box, radii, 1.0F, border);
     const Rect area = textArea();
     painter.pushClip(area);
-    const Rect caret = caretBounds(m_buffer.caret());
-    if (m_focused && m_buffer.hasSelection()) {
+    const Rect caret = caretBounds(shownCaret());
+    if (m_focused && m_buffer.hasSelection() && m_composing.empty()) {
         const Rect from = caretBounds(m_buffer.selectionStart());
         const float to = caretBounds(m_buffer.selectionEnd()).left();
         painter.fillRect(Rect{.origin = from.origin,
                               .size = {.width = to - from.left(), .height = from.size.height}},
                          m_style.selection);
     }
-    const bool empty = m_buffer.text().empty();
+    const bool empty = m_buffer.text().empty() && m_composing.empty();
     const render::MeasuredText& line = empty ? m_placeholder : m_line;
     render::Color ink = empty ? m_style.placeholder : m_style.text.color;
     if (!isEnabled()) {
@@ -372,11 +440,30 @@ void LineEditor::paint(render::Painter& painter) const {
     }
     painter.drawGlyphRun(Point{.x = area.left() - m_scroll, .y = caret.top() + line.baseline},
                          line.run, ink);
+    if (!m_composing.empty()) {
+        paintComposition(painter, caret.bottom(), ink);
+    }
     const auto since = sinceTouched();
     if (m_focused && isEnabled() && (!since || (*since / m_style.blink) % 2 == 0)) {
         painter.fillRect(caret, m_style.text.color);
     }
     painter.popClip();
+}
+
+void LineEditor::paintComposition(render::Painter& painter, float bottom, render::Color ink) const {
+    const auto underline = [&](std::size_t from, std::size_t to, float thickness) {
+        const float left = caretBounds(from).left();
+        const float right = caretBounds(to).left();
+        painter.fillRect(Rect{.origin = {.x = left, .y = bottom - thickness},
+                              .size = {.width = right - left, .height = thickness}},
+                         ink);
+    };
+    const std::size_t start = m_buffer.selectionStart();
+    underline(start, start + m_composing.size(), kComposeUnderline);
+    if (m_composeSelected > 0) {
+        const std::size_t from = start + m_composeCursor;
+        underline(from, from + m_composeSelected, kConvertUnderline);
+    }
 }
 
 core::AutomationInfo LineEditor::automationInfo() const {

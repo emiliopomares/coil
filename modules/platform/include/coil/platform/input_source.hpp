@@ -4,6 +4,7 @@
 #include <coil/platform/window_system.hpp>
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <variant>
@@ -131,6 +132,21 @@ struct TextEntered {
     friend bool operator==(const TextEntered&, const TextEntered&) = default;
 };
 
+/// Text the user is composing with an input method (accents, Chinese, Japanese and so on) and has
+/// not entered yet: shown at the caret, in place of any selection, until it comes as TextEntered or
+/// goes. Each replaces the one before; empty `text` ends the composition. `cursor` is where the
+/// caret is in `text`, and `selected` how many bytes after it the input method is converting (0 for
+/// none), both byte offsets at character boundaries.
+struct TextComposing {
+    WindowId window;
+    std::string text;
+    std::size_t cursor = 0;
+    std::size_t selected = 0;
+    InputTimestamp time{};
+
+    friend bool operator==(const TextComposing&, const TextComposing&) = default;
+};
+
 /// Files dragged from another application (e.g. the file manager) were dropped on the window at
 /// `position` (DIPs). `paths` are the files in the order the platform listed them, as it spelled
 /// them (UTF-8 on every platform Coil supports); never empty. One drop of several files is one
@@ -145,8 +161,9 @@ struct FilesDropped {
 };
 
 /// A raw input event, typed per device class (ADR-0007 Amendment 1). New classes add alternatives.
-using RawInputEvent = std::variant<PointerMoved, PointerPressed, PointerReleased, PointerScrolled,
-                                   KeyPressed, KeyReleased, TextEntered, FilesDropped>;
+using RawInputEvent =
+    std::variant<PointerMoved, PointerPressed, PointerReleased, PointerScrolled, KeyPressed,
+                 KeyReleased, TextEntered, FilesDropped, TextComposing>;
 
 /// Port: raw input from the user's devices (ADR-0007). Implemented by adapters in backends/. Used
 /// from the UI thread.
