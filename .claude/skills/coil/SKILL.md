@@ -39,6 +39,7 @@ Most of what an editor needs is in `modules/widgets` already. Look there before 
 | Clips over time | `TimelineView`, in the same way; see `video_editor/timeline_view.cpp` |
 | A value along a line (animation, falloff, tone) | `Curve` + `CurveEditor`; without background and grid it lies over something else, as over the histogram in `video_editor` |
 | Other scripts and emoji | `text_freetype::useSystemFallbacks(engine)` and `engine.setPngDecoder(image_spng::decodePng)` in `main`; nothing else changes |
+| Text in several styles (key hints, names in another colour) | `widgets::RichLabel::create(context, shaper, baseStyle, {{"key", keyStyle}}, "Press <key>Cmd+E</> to export")`; it wraps at its width like a wrapped Label |
 | Text on several lines (notes, descriptions) | `TextField::createMultiLine(context, shaper, clipboard, style, rows, text)`: same callbacks as a one-line field; it commits when focus leaves, not on Enter |
 | Input methods in a widget of your own that takes text | Handle `core::ComposeText` (show `text` at the caret, replacing the selection, until a `TextInput` enters it or an empty one drops it), and return the caret from `textInputArea()`. `LineEditor` does both |
 | Short texts in your own `paint` | `TextCache` |

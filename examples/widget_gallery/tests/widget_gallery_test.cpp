@@ -188,6 +188,15 @@ TEST(WidgetGallery, ClicksReachTheirWidgetsAndAreReported) {
                 {.report = "Plain was clicked", .text = {}, .typed = {}, .key = {}}});
 }
 
+TEST(WidgetGallery, RichTextShowsEachStyleAsItsOwnRun) {
+    const AppRun run{{[](const AppRun& app) {
+        EXPECT_TRUE(app.shows("Cmd+E"));
+        EXPECT_TRUE(app.shows("selected node"));
+    }}};
+    EXPECT_EQ(run.result, 0);
+    EXPECT_EQ(run.next, 1U);
+}
+
 TEST(WidgetGallery, NotesTakeSeveralLines) {
     expectRuns(
         {{.report = {}, .text = "Notes about the material", .typed = "Grain", .key = Key::Enter},

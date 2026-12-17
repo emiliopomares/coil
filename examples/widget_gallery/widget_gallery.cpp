@@ -27,6 +27,7 @@
 #include <coil/widgets/number_field.hpp>
 #include <coil/widgets/number_range.hpp>
 #include <coil/widgets/panels.hpp>
+#include <coil/widgets/rich_label.hpp>
 #include <coil/widgets/scroll_view.hpp>
 #include <coil/widgets/slider.hpp>
 #include <coil/widgets/table_view.hpp>
@@ -177,6 +178,12 @@ public:
                                             std::move(text));
     }
 
+    [[nodiscard]] Expected<std::unique_ptr<coil::widgets::RichLabel>>
+    richLabel(std::string_view markup, coil::widgets::RichStyles styles) const {
+        return coil::widgets::RichLabel::create(*m_context, *m_services->shaper,
+                                                m_theme.textStyle(), std::move(styles), markup);
+    }
+
     [[nodiscard]] Expected<std::unique_ptr<coil::widgets::Button>>
     button(std::string text, const coil::widgets::ButtonStyle& style) const {
         return coil::widgets::Button::create(*m_context, *m_services->shaper, style,
@@ -324,6 +331,18 @@ void addLabels(Builder& build, coil::widgets::GridPanel& grid) {
                       build.fill(label);
                   });
     }
+    coil::widgets::TextStyle key = build.theme().textStyle();
+    key.color = coil::render::Color::fromHex(0xF2C230FFU);
+    coil::widgets::TextStyle node = build.theme().textStyle();
+    node.color = coil::render::Color::fromHex(0x8AB4F8FFU);
+    constexpr float kLarger = 1.3F;
+    node.size *= kLarger;
+    build.add(
+        build.row(grid, "Rich text"),
+        build.richLabel("Press <key>Cmd+E</> to export the <node>selected node</> as a "
+                        "picture, or <dim>drag it onto the desktop</>.",
+                        {{"key", key}, {"node", node}, {"dim", build.theme().dimTextStyle()}}),
+        [&build](coil::widgets::RichLabel& label) { build.fill(label); });
 }
 
 void addText(Builder& build, coil::widgets::GridPanel& grid, const Report& report) {
