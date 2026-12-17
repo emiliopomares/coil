@@ -532,19 +532,15 @@ Expected<std::unique_ptr<Panel>> buildStatusBar(coil::core::UiContext& context,
 Expected<std::unique_ptr<coil::core::Widget>>
 buildNodeEditor(coil::core::UiContext& context, const coil::render::TextShaper& shaper,
                 coil::render::FontId font, GraphReport report, NodeCanvas*& made) {
-    Expected<std::unique_ptr<NodeCanvas>> canvas =
-        NodeCanvas::create(context, shaper, font, kFontSize, std::move(report));
-    if (!canvas) {
-        return std::unexpected{canvas.error()};
-    }
-    made = canvas->get();
+    auto canvas = std::make_unique<NodeCanvas>(context, shaper, font, kFontSize, std::move(report));
+    made = canvas.get();
     Expected<std::unique_ptr<NodePalette>> palette =
-        NodePalette::create(context, shaper, font, kFontSize, **canvas);
+        NodePalette::create(context, shaper, font, kFontSize, *canvas);
     if (!palette) {
         return std::unexpected{palette.error()};
     }
     std::unique_ptr<coil::widgets::Splitter> split = coil::widgets::Splitter::create(
-        context, coil::widgets::SplitAxis::Horizontal, std::move(*canvas), std::move(*palette));
+        context, coil::widgets::SplitAxis::Horizontal, std::move(canvas), std::move(*palette));
     split->setFraction(kNodeCanvasFraction);
     split->setMinimums({.first = kMinView, .second = kMinPanel});
     return split;
@@ -1378,7 +1374,7 @@ std::vector<coil::widgets::MenuItem> canvasMenu(const CanvasMenuTarget& target,
     }
     items.push_back({.label = "Select all",
                      .onChoose = [&canvas] { canvas.selectAll(); },
-                     .enabled = !canvas.graph().nodes().empty(),
+                     .enabled = !canvas.nodes().nodes().empty(),
                      .separatorAbove = true});
     items.push_back({.label = "Frame all", .onChoose = [&canvas] { canvas.frameAll(); }});
     return items;

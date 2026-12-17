@@ -10,6 +10,7 @@
 #include <coil/widgets/drag_layer.hpp>
 #include <coil/widgets/dropdown.hpp>
 #include <coil/widgets/expander.hpp>
+#include <coil/widgets/graph_canvas.hpp>
 #include <coil/widgets/item_view.hpp>
 #include <coil/widgets/label.hpp>
 #include <coil/widgets/line_editor.hpp>
@@ -20,6 +21,7 @@
 #include <coil/widgets/slider.hpp>
 #include <coil/widgets/table_view.hpp>
 #include <coil/widgets/theme.hpp>
+#include <coil/widgets/timeline_view.hpp>
 #include <coil/widgets/toolbar.hpp>
 #include <coil/widgets/tooltip_layer.hpp>
 #include <coil/widgets/tree_view.hpp>
@@ -302,6 +304,36 @@ TreeViewStyle Theme::treeStyle() const {
     style.guide = control;
     style.rename = textFieldStyle();
     style.rowHeight = rowHeight;
+    return style;
+}
+
+GraphCanvasStyle Theme::graphCanvasStyle() const {
+    GraphCanvasStyle style;
+    style.text = textStyle();
+    style.text.color = dimText;
+    style.title = text;
+    style.background = canvas;
+    style.node = control;
+    style.border = border;
+    style.selected = focusRing;
+    style.freePort = field;
+    style.pendingWire = warning;
+    style.target = success;
+    style.minimap = panel;
+    style.minimapView = text;
+    return style;
+}
+
+TimelineStyle Theme::timelineStyle() const {
+    TimelineStyle style;
+    style.text = textStyle();
+    style.dimText = dimText;
+    style.lane = canvas;
+    style.otherLane = field;
+    style.header = control;
+    style.border = border;
+    style.playhead = warning;
+    style.selected = onAccent;
     return style;
 }
 

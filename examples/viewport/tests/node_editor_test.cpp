@@ -23,6 +23,7 @@
 #include <coil/render/path.hpp>
 #include <coil/render/tessellate.hpp>
 #include <coil/render/testing/fake_text_engine.hpp>
+#include <coil/widgets/graph_canvas.hpp>
 
 #include <gtest/gtest.h>
 
@@ -62,6 +63,7 @@ using viewport_demo::NodePalette;
 constexpr coil::platform::WindowId kWindow{.value = 1};
 constexpr coil::platform::PointerId kMouse{.value = 1};
 constexpr float kPaletteWidth = 160.0F;
+constexpr float kWireWidth = 3.0F;
 
 class Box final : public Widget {
 public:
@@ -77,17 +79,12 @@ Point centre(Rect rect) {
 /// A 600 x 400 window: the canvas on the left, the palette (kPaletteWidth wide) on the right.
 struct Harness {
     Harness() {
-        Expected<std::unique_ptr<NodeCanvas>> madeCanvas =
-            NodeCanvas::create(context, engine, font, 10.0F,
-                               [this](const std::string& line) { lines.push_back(line); });
-        EXPECT_TRUE(madeCanvas.has_value());
-        if (!madeCanvas) {
-            return;
-        }
-        EXPECT_TRUE((*madeCanvas)
-                        ->setModifiers(ModifierChain{}.then(
-                            coil::layout::padding(Insets{.right = kPaletteWidth}))));
-        canvas = &root.addChild(std::move(*madeCanvas));
+        auto madeCanvas = std::make_unique<NodeCanvas>(
+            context, engine, font, 10.0F,
+            [this](const std::string& line) { lines.push_back(line); });
+        EXPECT_TRUE(madeCanvas->setModifiers(
+            ModifierChain{}.then(coil::layout::padding(Insets{.right = kPaletteWidth}))));
+        canvas = &root.addChild(std::move(madeCanvas));
         Expected<std::unique_ptr<NodePalette>> madePalette =
             NodePalette::create(context, engine, font, 10.0F, *canvas);
         EXPECT_TRUE(madePalette.has_value());
@@ -173,13 +170,43 @@ struct Harness {
 
     /// Drags palette row `kind` to `at`; the id of the node it added (0, and a failure, if none).
     NodeId dropNode(NodeKind kind, Point at) {
-        const std::size_t before = canvas->graph().nodes().size();
+        const std::size_t before = canvas->nodes().nodes().size();
         drag(centre(palette->rowBounds(static_cast<std::size_t>(kind))), at);
-        if (canvas->graph().nodes().size() != before + 1) {
+        if (canvas->nodes().nodes().size() != before + 1) {
             ADD_FAILURE() << "no node added";
             return 0;
         }
-        return canvas->graph().nodes().back().id;
+        return canvas->nodes().nodes().back().id;
+    }
+
+    [[nodiscard]] Rect nodeBounds(NodeId id) const {
+        const std::optional<Rect> found = canvas->nodeBounds(id);
+        EXPECT_TRUE(found.has_value());
+        return found.value_or(Rect{});
+    }
+
+    [[nodiscard]] Point portAt(coil::widgets::GraphPort port) const {
+        const std::optional<Point> found = canvas->portPoint(port);
+        EXPECT_TRUE(found.has_value());
+        return found.value_or(Point{});
+    }
+
+    [[nodiscard]] Point inletAt(NodeId id, std::size_t index) const {
+        return portAt({.node = id, .index = index, .isOutlet = false});
+    }
+
+    [[nodiscard]] Point outletAt(NodeId id, std::size_t index) const {
+        return portAt({.node = id, .index = index, .isOutlet = true});
+    }
+
+    /// Where the node that a drop would add is shown, if it is.
+    [[nodiscard]] std::optional<Rect> previewBounds() const {
+        const std::optional<coil::widgets::GraphNode>& ghost = canvas->ghost();
+        if (!ghost) {
+            return std::nullopt;
+        }
+        return canvas->view().toWindow(
+            Rect{.origin = ghost->position, .size = canvas->nodeSize(*ghost)});
     }
 
     UiContext context;
@@ -194,7 +221,7 @@ struct Harness {
 
 /// A header point of node `id`.
 Point header(const Harness& h, NodeId id) {
-    const Rect bounds = h.canvas->nodeBounds(id);
+    const Rect bounds = h.nodeBounds(id);
     return Point{.x = bounds.left() + 30, .y = bounds.top() + 10};
 }
 
@@ -213,12 +240,12 @@ TEST(NodeEditor, DraggingARowOntoTheCanvasAddsANodeCentredThere) {
     Harness h;
     ASSERT_NE(h.palette, nullptr);
     const NodeId add = h.dropNode(NodeKind::Add, {.x = 200, .y = 150});
-    ASSERT_EQ(h.canvas->graph().nodes().size(), 1U);
-    const viewport_demo::Node& node = *h.canvas->graph().find(add);
+    ASSERT_EQ(h.canvas->nodes().nodes().size(), 1U);
+    const viewport_demo::Node& node = *h.canvas->nodes().find(add);
     EXPECT_EQ(node.kind, NodeKind::Add);
-    EXPECT_EQ(centre(h.canvas->nodeBounds(add)), (Point{.x = 200, .y = 150}));
+    EXPECT_EQ(centre(h.nodeBounds(add)), (Point{.x = 200, .y = 150}));
     EXPECT_EQ(h.lines, std::vector<std::string>{"node added: Add #1 at (125, 109)"});
-    EXPECT_FALSE(h.canvas->previewBounds().has_value());
+    EXPECT_FALSE(h.previewBounds().has_value());
     EXPECT_FALSE(h.palette->dragging().has_value());
 }
 
@@ -231,12 +258,12 @@ TEST(NodeEditor, ADragShowsAPreviewOnlyOverTheCanvas) {
     EXPECT_FALSE(h.palette->dragging().has_value());
     h.move({.x = 100, .y = 100});
     EXPECT_EQ(h.palette->dragging(), NodeKind::Source);
-    ASSERT_TRUE(h.canvas->previewBounds().has_value());
-    EXPECT_EQ(centre(h.canvas->previewBounds().value_or(Rect{})), (Point{.x = 100, .y = 100}));
+    ASSERT_TRUE(h.previewBounds().has_value());
+    EXPECT_EQ(centre(h.previewBounds().value_or(Rect{})), (Point{.x = 100, .y = 100}));
     h.move(row); // back over the palette
-    EXPECT_FALSE(h.canvas->previewBounds().has_value());
+    EXPECT_FALSE(h.previewBounds().has_value());
     h.release(row);
-    EXPECT_TRUE(h.canvas->graph().nodes().empty());
+    EXPECT_TRUE(h.canvas->nodes().nodes().empty());
     EXPECT_TRUE(h.lines.empty());
 }
 
@@ -246,7 +273,7 @@ TEST(NodeEditor, AClickOnARowAddsNothing) {
     const Point row = centre(h.palette->rowBounds(1));
     h.press(row);
     h.release(row);
-    EXPECT_TRUE(h.canvas->graph().nodes().empty());
+    EXPECT_TRUE(h.canvas->nodes().nodes().empty());
 }
 
 TEST(NodeEditor, DraggingANodeMovesItAndPutsItOnTop) {
@@ -254,14 +281,13 @@ TEST(NodeEditor, DraggingANodeMovesItAndPutsItOnTop) {
     ASSERT_NE(h.palette, nullptr);
     const NodeId first = h.dropNode(NodeKind::Source, {.x = 100, .y = 100});
     const NodeId second = h.dropNode(NodeKind::Result, {.x = 300, .y = 300});
-    ASSERT_EQ(h.canvas->graph().nodes().size(), 2U);
-    const Rect before = h.canvas->nodeBounds(first);
+    ASSERT_EQ(h.canvas->nodes().nodes().size(), 2U);
+    const Rect before = h.nodeBounds(first);
     const Point grab{.x = before.left() + 30, .y = before.top() + 10}; // on the header
     h.drag(grab, {.x = grab.x + 50, .y = grab.y + 70});
-    EXPECT_EQ(h.canvas->nodeBounds(first).origin,
-              (Point{.x = before.left() + 50, .y = before.top() + 70}));
-    EXPECT_EQ(h.canvas->graph().nodes().back().id, first);
-    EXPECT_EQ(h.canvas->graph().nodes().front().id, second);
+    EXPECT_EQ(h.nodeBounds(first).origin, (Point{.x = before.left() + 50, .y = before.top() + 70}));
+    EXPECT_EQ(h.canvas->nodes().nodes().back().id, first);
+    EXPECT_EQ(h.canvas->nodes().nodes().front().id, second);
     EXPECT_EQ(h.lines.back(), "node moved: Source #1 to (75, 141)");
 }
 
@@ -270,17 +296,17 @@ TEST(NodeEditor, DraggingFromAnOutletToAnInletConnectsThem) {
     ASSERT_NE(h.palette, nullptr);
     const NodeId source = h.dropNode(NodeKind::Source, {.x = 90, .y = 80});
     const NodeId add = h.dropNode(NodeKind::Add, {.x = 300, .y = 150});
-    ASSERT_EQ(h.canvas->graph().nodes().size(), 2U);
-    const Point outlet = h.canvas->outletAt(source, 0);
-    const Point inlet = h.canvas->inletAt(add, 1);
+    ASSERT_EQ(h.canvas->nodes().nodes().size(), 2U);
+    const Point outlet = h.outletAt(source, 0);
+    const Point inlet = h.inletAt(add, 1);
     h.press(outlet);
     h.move({.x = 200, .y = 120});
-    EXPECT_TRUE(h.canvas->wiring());
+    EXPECT_TRUE(h.canvas->isWiring());
     h.move({.x = inlet.x + 4, .y = inlet.y - 3}); // within the port's reach
     h.release({.x = inlet.x + 4, .y = inlet.y - 3});
-    EXPECT_FALSE(h.canvas->wiring());
-    ASSERT_EQ(h.canvas->graph().links().size(), 1U);
-    EXPECT_EQ(h.canvas->graph().links().front(),
+    EXPECT_FALSE(h.canvas->isWiring());
+    ASSERT_EQ(h.canvas->nodes().links().size(), 1U);
+    EXPECT_EQ(h.canvas->nodes().links().front(),
               (Link{.from = {.node = source}, .to = {.node = add, .port = 1}}));
     EXPECT_EQ(h.lines.back(), "link made: Source #1.value -> Add #2.b");
 }
@@ -290,9 +316,9 @@ TEST(NodeEditor, DraggingFromAnInletToAnOutletConnectsThemToo) {
     ASSERT_NE(h.palette, nullptr);
     const NodeId add = h.dropNode(NodeKind::Add, {.x = 100, .y = 100});
     const NodeId result = h.dropNode(NodeKind::Result, {.x = 330, .y = 200});
-    ASSERT_EQ(h.canvas->graph().nodes().size(), 2U);
-    h.drag(h.canvas->inletAt(result, 0), h.canvas->outletAt(add, 0));
-    ASSERT_EQ(h.canvas->graph().links().size(), 1U);
+    ASSERT_EQ(h.canvas->nodes().nodes().size(), 2U);
+    h.drag(h.inletAt(result, 0), h.outletAt(add, 0));
+    ASSERT_EQ(h.canvas->nodes().links().size(), 1U);
     EXPECT_EQ(h.lines.back(), "link made: Add #1.sum -> Result #2.value");
 }
 
@@ -302,11 +328,11 @@ TEST(NodeEditor, AWireDroppedOnNothingOrTheSameSideMakesNoLink) {
     const NodeId one = h.dropNode(NodeKind::Source, {.x = 100, .y = 100});
     // An Add, so a wire wrongly taken from an outlet to an outlet would find an inlet 0 there.
     const NodeId two = h.dropNode(NodeKind::Add, {.x = 330, .y = 250});
-    ASSERT_EQ(h.canvas->graph().nodes().size(), 2U);
+    ASSERT_EQ(h.canvas->nodes().nodes().size(), 2U);
     const std::size_t logged = h.lines.size();
-    h.drag(h.canvas->outletAt(one, 0), {.x = 350, .y = 50});
-    h.drag(h.canvas->outletAt(one, 0), h.canvas->outletAt(two, 0));
-    EXPECT_TRUE(h.canvas->graph().links().empty());
+    h.drag(h.outletAt(one, 0), {.x = 350, .y = 50});
+    h.drag(h.outletAt(one, 0), h.outletAt(two, 0));
+    EXPECT_TRUE(h.canvas->nodes().links().empty());
     EXPECT_EQ(h.lines.size(), logged);
 }
 
@@ -315,21 +341,21 @@ TEST(NodeEditor, AConnectedInletGivesUpItsWireToBeDroppedElsewhereOrNowhere) {
     ASSERT_NE(h.palette, nullptr);
     const NodeId source = h.dropNode(NodeKind::Source, {.x = 90, .y = 80});
     const NodeId add = h.dropNode(NodeKind::Add, {.x = 300, .y = 150});
-    ASSERT_EQ(h.canvas->graph().nodes().size(), 2U);
-    h.drag(h.canvas->outletAt(source, 0), h.canvas->inletAt(add, 0));
-    ASSERT_EQ(h.canvas->graph().links().size(), 1U);
+    ASSERT_EQ(h.canvas->nodes().nodes().size(), 2U);
+    h.drag(h.outletAt(source, 0), h.inletAt(add, 0));
+    ASSERT_EQ(h.canvas->nodes().links().size(), 1U);
 
     // From inlet a to inlet b: the wire moves.
-    h.drag(h.canvas->inletAt(add, 0), h.canvas->inletAt(add, 1));
-    ASSERT_EQ(h.canvas->graph().links().size(), 1U);
-    EXPECT_EQ(h.canvas->graph().links().front().to,
+    h.drag(h.inletAt(add, 0), h.inletAt(add, 1));
+    ASSERT_EQ(h.canvas->nodes().links().size(), 1U);
+    EXPECT_EQ(h.canvas->nodes().links().front().to,
               (viewport_demo::PortRef{.node = add, .port = 1}));
     EXPECT_EQ(h.lines.at(h.lines.size() - 2), "link removed: Source #1.value -> Add #2.a");
     EXPECT_EQ(h.lines.back(), "link made: Source #1.value -> Add #2.b");
 
     // From inlet b to empty canvas: the wire is gone.
-    h.drag(h.canvas->inletAt(add, 1), {.x = 400, .y = 380});
-    EXPECT_TRUE(h.canvas->graph().links().empty());
+    h.drag(h.inletAt(add, 1), {.x = 400, .y = 380});
+    EXPECT_TRUE(h.canvas->nodes().links().empty());
     EXPECT_EQ(h.lines.back(), "link removed: Source #1.value -> Add #2.b");
 }
 
@@ -338,10 +364,10 @@ TEST(NodeEditor, ALinkThatWouldCloseALoopIsRefused) {
     ASSERT_NE(h.palette, nullptr);
     const NodeId first = h.dropNode(NodeKind::Add, {.x = 100, .y = 100});
     const NodeId second = h.dropNode(NodeKind::Add, {.x = 330, .y = 250});
-    ASSERT_EQ(h.canvas->graph().nodes().size(), 2U);
-    h.drag(h.canvas->outletAt(first, 0), h.canvas->inletAt(second, 0));
-    h.drag(h.canvas->outletAt(second, 0), h.canvas->inletAt(first, 0));
-    EXPECT_EQ(h.canvas->graph().links().size(), 1U);
+    ASSERT_EQ(h.canvas->nodes().nodes().size(), 2U);
+    h.drag(h.outletAt(first, 0), h.inletAt(second, 0));
+    h.drag(h.outletAt(second, 0), h.inletAt(first, 0));
+    EXPECT_EQ(h.canvas->nodes().links().size(), 1U);
     EXPECT_EQ(h.lines.back(), "link refused: Add #2.sum -> Add #1.a would close a loop");
 }
 
@@ -352,7 +378,7 @@ std::vector<coil::render::Mesh> wireMeshes(const viewport_demo::NodeCanvas& canv
     std::vector<coil::render::Mesh> found;
     for (const auto& command : list.commands()) {
         if (const auto* mesh = std::get_if<coil::render::FillMesh>(&command);
-            mesh != nullptr && mesh->mesh.halfWidth == viewport_demo::kWireWidth / 2.0F) {
+            mesh != nullptr && mesh->mesh.halfWidth == kWireWidth / 2.0F) {
             found.push_back(mesh->mesh);
         }
     }
@@ -364,16 +390,16 @@ TEST(NodeEditor, PaintsEachWireAsOneStrokedCurveBetweenThePorts) {
     ASSERT_NE(h.palette, nullptr);
     const NodeId source = h.dropNode(NodeKind::Source, {.x = 90, .y = 80});
     const NodeId result = h.dropNode(NodeKind::Result, {.x = 330, .y = 200});
-    ASSERT_EQ(h.canvas->graph().nodes().size(), 2U);
+    ASSERT_EQ(h.canvas->nodes().nodes().size(), 2U);
     EXPECT_TRUE(wireMeshes(*h.canvas).empty());
-    h.drag(h.canvas->outletAt(source, 0), h.canvas->inletAt(result, 0));
-    const Point from = h.canvas->outletAt(source, 0);
-    const Point to = h.canvas->inletAt(result, 0);
-    const std::array<Point, 4> curve = viewport_demo::wireCurve(from, to);
+    h.drag(h.outletAt(source, 0), h.inletAt(result, 0));
+    const Point from = h.outletAt(source, 0);
+    const Point to = h.inletAt(result, 0);
+    const std::array<Point, 4> curve = coil::widgets::wireCurve(from, to);
     coil::render::Path path;
     path.moveTo(curve.at(0)).cubicTo(curve.at(1), curve.at(2), curve.at(3));
     const coil::render::Mesh expected = coil::render::tessellateStroke(
-        path, coil::render::StrokeStyle{.width = viewport_demo::kWireWidth,
+        path, coil::render::StrokeStyle{.width = kWireWidth,
                                         .cap = coil::render::LineCap::Round,
                                         .join = coil::render::LineJoin::Round});
     const auto painted = wireMeshes(*h.canvas);
@@ -440,37 +466,30 @@ TEST(NodeEditor, DraggingASelectedNodeMovesTheWholeSelection) {
     const NodeId c = h.dropNode(NodeKind::Add, {.x = 300, .y = 100});
     h.canvas->selectAll();
     h.click(header(h, c), true); // deselects c
-    const Rect beforeA = h.canvas->nodeBounds(a);
-    const Rect beforeB = h.canvas->nodeBounds(b);
-    const Rect beforeC = h.canvas->nodeBounds(c);
+    const Rect beforeA = h.nodeBounds(a);
+    const Rect beforeB = h.nodeBounds(b);
+    const Rect beforeC = h.nodeBounds(c);
     const Point grab = header(h, b);
     h.drag(grab, {.x = grab.x + 50, .y = grab.y - 70});
-    EXPECT_EQ(h.canvas->nodeBounds(a).origin,
-              (Point{.x = beforeA.left() + 50, .y = beforeA.top() - 70}));
-    EXPECT_EQ(h.canvas->nodeBounds(b).origin,
-              (Point{.x = beforeB.left() + 50, .y = beforeB.top() - 70}));
-    EXPECT_EQ(h.canvas->nodeBounds(c).origin, beforeC.origin);
+    EXPECT_EQ(h.nodeBounds(a).origin, (Point{.x = beforeA.left() + 50, .y = beforeA.top() - 70}));
+    EXPECT_EQ(h.nodeBounds(b).origin, (Point{.x = beforeB.left() + 50, .y = beforeB.top() - 70}));
+    EXPECT_EQ(h.nodeBounds(c).origin, beforeC.origin);
     EXPECT_EQ(h.lines.back(), "nodes moved: 2 by (50, -70)");
 }
 
-TEST(NodeEditor, TheWheelAndAMiddleDragScrollTheView) {
+TEST(NodeEditor, NodesDropUnderThePointerWhereverTheViewIs) {
     Harness h;
     ASSERT_NE(h.palette, nullptr);
     const NodeId a = h.dropNode(NodeKind::Source, {.x = 100, .y = 100});
-    const Rect before = h.canvas->nodeBounds(a);
-    h.wheel({.x = 200, .y = 200}, 0.0F, -1.0F); // content down, i.e. the view moves down
-    EXPECT_EQ(h.canvas->scrollOffset(), (Point{.x = 0, .y = viewport_demo::kCanvasScrollStep}));
-    EXPECT_EQ(h.canvas->nodeBounds(a).top(), before.top() - viewport_demo::kCanvasScrollStep);
-    h.wheel({.x = 200, .y = 200}, 0.5F, 1.0F);
-    EXPECT_EQ(h.canvas->scrollOffset(), (Point{.x = 20, .y = 0}));
-
+    const Rect before = h.nodeBounds(a);
     h.drag({.x = 300, .y = 300}, {.x = 340, .y = 250}, PointerButton::Middle);
-    EXPECT_EQ(h.canvas->scrollOffset(), (Point{.x = -20, .y = 50}));
-    EXPECT_EQ(h.canvas->nodeBounds(a).origin,
-              (Point{.x = before.left() + 20, .y = before.top() - 50}));
-    // Dropped nodes land under the pointer whatever the scroll.
+    EXPECT_EQ(h.canvas->scrollOffset(), (Point{.x = -40, .y = 50}));
+    EXPECT_EQ(h.nodeBounds(a).origin, (Point{.x = before.left() + 40, .y = before.top() - 50}));
+    h.wheel({.x = 200, .y = 200}, 0.0F, -3.0F);
+    EXPECT_LT(h.canvas->zoom(), 1.0F);
     const NodeId b = h.dropNode(NodeKind::Result, {.x = 200, .y = 200});
-    EXPECT_EQ(centre(h.canvas->nodeBounds(b)), (Point{.x = 200, .y = 200}));
+    EXPECT_NEAR(centre(h.nodeBounds(b)).x, 200.0F, 0.5F);
+    EXPECT_NEAR(centre(h.nodeBounds(b)).y, 200.0F, 0.5F);
 }
 
 TEST(NodeEditor, ASecondaryClickOnTheEmptyCanvasAsksForAMenuThere) {
@@ -587,31 +606,31 @@ TEST(NodeEditor, MenuActionsDeleteDuplicateAndDisconnectTheSelection) {
     const NodeId source = h.dropNode(NodeKind::Source, {.x = 90, .y = 80});
     const NodeId add = h.dropNode(NodeKind::Add, {.x = 260, .y = 120});
     const NodeId result = h.dropNode(NodeKind::Result, {.x = 330, .y = 300});
-    h.drag(h.canvas->outletAt(source, 0), h.canvas->inletAt(add, 0));
-    h.drag(h.canvas->outletAt(add, 0), h.canvas->inletAt(result, 0));
-    ASSERT_EQ(h.canvas->graph().links().size(), 2U);
+    h.drag(h.outletAt(source, 0), h.inletAt(add, 0));
+    h.drag(h.outletAt(add, 0), h.inletAt(result, 0));
+    ASSERT_EQ(h.canvas->nodes().links().size(), 2U);
 
     h.click(header(h, add));
     EXPECT_EQ(h.canvas->disconnectSelection(), 2U);
     EXPECT_EQ(h.lines.back(), "links removed: 2 from Add #2");
-    EXPECT_TRUE(h.canvas->graph().links().empty());
+    EXPECT_TRUE(h.canvas->nodes().links().empty());
     EXPECT_EQ(h.canvas->disconnectSelection(), 0U);
 
-    const Rect addBounds = h.canvas->nodeBounds(add);
+    const Rect addBounds = h.nodeBounds(add);
     EXPECT_EQ(h.canvas->duplicateSelection(), 1U);
     EXPECT_EQ(h.lines.back(), "duplicated: Add #2 as Add #4");
     EXPECT_EQ(h.canvas->selection(), std::vector<NodeId>{4});
-    EXPECT_EQ(h.canvas->nodeBounds(4).origin,
+    EXPECT_EQ(h.nodeBounds(4).origin,
               (Point{.x = addBounds.left() + viewport_demo::kDuplicateOffset.x,
                      .y = addBounds.top() + viewport_demo::kDuplicateOffset.y}));
 
-    h.drag(h.canvas->outletAt(source, 0), h.canvas->inletAt(add, 0));
+    h.drag(h.outletAt(source, 0), h.inletAt(add, 0));
     h.click(header(h, add));
     h.click(header(h, result), true);
     EXPECT_EQ(h.canvas->deleteSelection(), 2U);
     EXPECT_EQ(h.lines.back(), "deleted: Add #2, Result #3");
-    EXPECT_EQ(h.canvas->graph().nodes().size(), 2U);
-    EXPECT_TRUE(h.canvas->graph().links().empty());
+    EXPECT_EQ(h.canvas->nodes().nodes().size(), 2U);
+    EXPECT_TRUE(h.canvas->nodes().links().empty());
     EXPECT_TRUE(h.canvas->selection().empty());
     EXPECT_EQ(h.canvas->deleteSelection(), 0U);
 }
@@ -625,7 +644,6 @@ TEST(NodeEditor, FrameAllCentresTheNodesInTheView) {
     h.canvas->frameAll();
     // Nodes span (25, 71) to (375, 329): centre (200, 200), the view's centre is (220, 200).
     EXPECT_EQ(h.canvas->scrollOffset(), (Point{.x = -20, .y = 0}));
-    EXPECT_EQ(h.lines.back(), "view framed on 2 nodes");
     EXPECT_EQ(h.canvas->minimapBounds(), std::nullopt);
     static_cast<void>(a);
     static_cast<void>(b);

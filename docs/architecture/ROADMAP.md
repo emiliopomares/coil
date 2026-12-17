@@ -101,3 +101,4 @@ A step is listed here once its commit is on `main`, so the list and the gates ag
 | 3.3 | Done: drags run by `IntentRouter` (`Widget::startDrag`, `dragOver`, `takeDrop`), in lists and trees through `ItemDragging`, shown by `DragLayer`. Within one window; views do not scroll by themselves near an edge yet |
 | 4.1 | Done: `Expander`; `DetailsPanel`, built from a description of the properties; it shows the object selected in `viewport` |
 | 4.2 | Done: `ColorPicker`, and `ColorField` that opens it in the new `Popup`; `SearchBox` and a filter for `TreeView`; `Breadcrumbs`; `NotificationLayer` |
+| 4.3 | Done: `GraphCanvas`, which both node editors now use, and `TimelineView`, used by `video_editor`; an application derives from them and keeps its own data |

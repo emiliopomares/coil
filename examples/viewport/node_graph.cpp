@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstddef>
 #include <format>
 #include <iterator>
@@ -24,7 +23,6 @@ constexpr std::array<std::string_view, 2> kOperands{"a", "b"};
 constexpr std::array<std::string_view, 1> kSum{"sum"};
 
 /// The least horizontal reach of a wire's control points.
-constexpr float kMinWireReach = 40.0F;
 
 } // namespace
 
@@ -156,37 +154,6 @@ bool NodeGraph::reaches(NodeId from, NodeId to) const {
         }
     }
     return false;
-}
-
-coil::foundation::Size nodeSize(NodeKind kind) noexcept {
-    const NodeSpec spec = nodeSpec(kind);
-    const std::size_t rows = std::max(spec.inlets.size(), spec.outlets.size());
-    return coil::foundation::Size{.width = kNodeWidth,
-                                  .height = kNodeHeader + (static_cast<float>(rows) * kPortRow) +
-                                            kNodeBottomPadding};
-}
-
-coil::foundation::Rect nodeRect(const Node& node, Point origin) noexcept {
-    return coil::foundation::Rect{
-        .origin = {.x = origin.x + node.position.x, .y = origin.y + node.position.y},
-        .size = nodeSize(node.kind)};
-}
-
-Point inletPoint(const Node& node, std::size_t index, Point origin) noexcept {
-    const coil::foundation::Rect rect = nodeRect(node, origin);
-    return Point{.x = rect.left(),
-                 .y = rect.top() + kNodeHeader + ((static_cast<float>(index) + 0.5F) * kPortRow)};
-}
-
-Point outletPoint(const Node& node, std::size_t index, Point origin) noexcept {
-    const coil::foundation::Rect rect = nodeRect(node, origin);
-    return Point{.x = rect.right(),
-                 .y = rect.top() + kNodeHeader + ((static_cast<float>(index) + 0.5F) * kPortRow)};
-}
-
-std::array<Point, 4> wireCurve(Point from, Point to) noexcept {
-    const float reach = std::max(kMinWireReach, std::abs(to.x - from.x) * 0.5F);
-    return {from, Point{.x = from.x + reach, .y = from.y}, Point{.x = to.x - reach, .y = to.y}, to};
 }
 
 std::string nodeName(const Node& node) {

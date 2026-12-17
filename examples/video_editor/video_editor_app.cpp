@@ -206,7 +206,7 @@ private:
 /// The views the editor keeps up to date.
 struct Views {
     PreviewView* preview = nullptr;
-    TimelineView* timeline = nullptr;
+    ClipTimeline* timeline = nullptr;
     HistogramView* histogram = nullptr;
     ModeSwitch* mode = nullptr;
     IconButton* play = nullptr;
@@ -381,7 +381,7 @@ public:
             line(std::format("imported: {} at {} on {}", name, timecode(start), track));
             start = std::min(start + kStillLength, last);
         }
-        m_views.timeline->invalidate();
+        m_views.timeline->refresh();
         refresh();
     }
 
@@ -541,7 +541,8 @@ Expected<Tree> buildTree(coil::core::UiContext& context, const TextCache& text,
     if (!color) {
         return std::unexpected{color.error()};
     }
-    auto timelineView = std::make_unique<TimelineView>(context, text, timeline, media);
+    auto timelineView =
+        std::make_unique<ClipTimeline>(context, shaper, font, kFontSize, timeline, media);
     tree.views.timeline = timelineView.get();
     std::unique_ptr<coil::widgets::Splitter> top = coil::widgets::Splitter::create(
         context, coil::widgets::SplitAxis::Horizontal, std::move(*preview), std::move(*color));

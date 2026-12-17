@@ -17,6 +17,7 @@
 #include <coil/render/draw_list.hpp>
 #include <coil/render/surface.hpp>
 #include <coil/render/testing/fake_text_engine.hpp>
+#include <coil/widgets/graph_canvas.hpp>
 
 #include <gtest/gtest.h>
 
@@ -105,12 +106,18 @@ struct Harness {
         return found != nullptr ? *found : kNone;
     }
 
+    [[nodiscard]] Point portAt(coil::widgets::GraphPort port) const {
+        const std::optional<Point> at = canvas->portPoint(port);
+        EXPECT_TRUE(at.has_value());
+        return at.value_or(Point{});
+    }
+
     [[nodiscard]] Point outlet(NodeId id) const {
-        return canvas->view().toWindow(outletPoint(node(id)));
+        return portAt({.node = id, .index = 0, .isOutlet = true});
     }
 
     [[nodiscard]] Point inlet(NodeId id, std::size_t index) const {
-        return canvas->view().toWindow(inletPoint(node(id), index));
+        return portAt({.node = id, .index = index, .isOutlet = false});
     }
 
     [[nodiscard]] Point title(NodeId id) const {

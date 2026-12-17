@@ -1,13 +1,7 @@
 #pragma once
 
 #include <coil/render/color.hpp>
-#include <coil/render/text.hpp>
-#include <coil/render/text_measure.hpp>
-#include <coil/render/text_shaper.hpp>
-
-#include <map>
-#include <string>
-#include <string_view>
+#include <coil/widgets/text_cache.hpp>
 
 namespace material_editor {
 
@@ -37,33 +31,6 @@ inline constexpr Color kUvPort = Color::fromHex(0xC58AF9FFU);
 inline constexpr Color kMinimap = Color::fromHex(0x1A1A20E6U);
 } // namespace theme
 
-/// Shaped and measured texts at one font and size, made on first use and kept (UI thread only).
-class TextCache {
-public:
-    TextCache(const coil::render::TextShaper& shaper, coil::render::FontId font, float size)
-        : m_shaper(&shaper)
-        , m_font(font)
-        , m_size(size) {}
-
-    /// `text` measured, or nullptr if it cannot be shaped (it is then not drawn).
-    [[nodiscard]] const coil::render::MeasuredText* text(std::string_view text) const {
-        const auto found = m_texts.find(text);
-        if (found != m_texts.end()) {
-            return &found->second;
-        }
-        coil::foundation::Expected<coil::render::MeasuredText> measured =
-            coil::render::measureText(*m_shaper, m_font, m_size, text);
-        if (!measured) {
-            return nullptr;
-        }
-        return &m_texts.emplace(std::string{text}, std::move(*measured)).first->second;
-    }
-
-private:
-    const coil::render::TextShaper* m_shaper;
-    coil::render::FontId m_font;
-    float m_size;
-    mutable std::map<std::string, coil::render::MeasuredText, std::less<>> m_texts;
-};
+using coil::widgets::TextCache;
 
 } // namespace material_editor

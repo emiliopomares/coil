@@ -9,7 +9,7 @@ The reference implementations are in `examples/viewport/` (and, for paths, gradi
 
 | What | Files |
 |---|---|
-| Node editor canvas (nodes, ports, wires, ghost preview) | `node_canvas.hpp/.cpp`, `node_graph.hpp/.cpp` |
+| Node editor (a `coil::widgets::GraphCanvas` over its own graph, ghost preview) | `node_canvas.hpp/.cpp`, `node_graph.hpp/.cpp` |
 | Node palette (drag a node type into the canvas) | `node_palette.hpp/.cpp` |
 | Scene outliner (a `coil::widgets::TreeView` of the scene, kind swatches) | `scene_outline.hpp/.cpp`, `connectOutliner` in `viewport_app.cpp` |
 | Icons pinned over the 3D view (projected per frame, shared selection with the outliner) | `scene_icons.hpp/.cpp` |
@@ -35,6 +35,9 @@ Most of what an editor needs is in `modules/widgets` already. Look there before 
 | Commands in menus, tool bars and shortcuts | `ActionSet` + `Toolbar`, `ContextMenu`, `platform::MenuBar`: describe each action once |
 | Many items | `ListView`, `TileView`, `TableView` (only items in view have a widget), `TreeView` |
 | Choosing items | `ItemSelection`, with `SelectionMode::Multiple` for Shift and the command modifier |
+| Nodes and wires | `GraphCanvas`: derive from it, give it the graph with `setGraph`, and take its hooks (connect, move, menu, a node's body); see `node_canvas.cpp` (small) and `material_editor/canvas.cpp` (sliders and previews in nodes) |
+| Clips over time | `TimelineView`, in the same way; see `video_editor/timeline_view.cpp` |
+| Short texts in your own `paint` | `TextCache` |
 | Dragging | `ItemDragging` on lists and trees; else `Widget::startDrag`, `dragOver`, `dragLeft`, `takeDrop`, with a `DragLayer` at the root |
 | Pictures and icons | `ImageView`; the view of `Painter::drawSurface` for tint, smoothing, a part of the picture and nine-slice |
 | Scrolling, splitting, tabs | `ScrollView`, `Splitter`, `docking::DockSpace` |
@@ -93,7 +96,7 @@ Every paint can be a solid `Color` or a linear, radial or sweep gradient. Prefer
   - Corner radius 6 for cards and nodes, 4 for list rows.
 - **List row with a kind swatch:** a rounded row with radius 4. Over its left edge, fill a 4-DIP-wide strip rounded only on the left (`.topLeft`, `.bottomLeft`) in the kind colour. Start the text at 2× padding.
 - **Disc:** `fillRoundedRect` of a `2r × 2r` square with `CornerRadii::all(r)`. Use it for ports (r = 6, hit radius 10). A `Path::addCircle` filled with `fillPath` works too, for example with a sweep gradient for a colour wheel.
-- **Curve (wire):** one `Path` per wire, `moveTo(from).cubicTo(c1, c2, to)` with the control points from `wireCurve(from, to)` in `node_graph.cpp`, stroked 3 DIPs wide with round caps and joins.
+- **Curve (wire):** one `Path` per wire, `moveTo(from).cubicTo(c1, c2, to)` with the control points from `coil::widgets::wireCurve(from, to)`, stroked 3 DIPs wide with round caps and joins.
   - The control points sit horizontally at ±max(40, |dx| · 0.5). A wire therefore always leaves an outlet to the right and enters an inlet from the left, even when it runs backwards.
 - **Selection and guides:** stroke with `dashes = {6, 4}`, for example a selected clip's outline in `video_editor` or the preview's thirds.
 - **Charts:** build the outline once per data change and `fillPath` it under a gradient, then `strokePath` the same path for a crisp edge (`video_editor`'s histogram).
@@ -146,11 +149,11 @@ Hit-testing respects z-order: test the topmost item first, and an item on top hi
 
 **Files from the OS.** Files dragged in from Finder or Explorer arrive as one `DropFiles` intent: the paths, plus the drop position. It goes to the widget under the drop, never to a pointer captor.
 - Handle it like a release over a target: work out what is under `position` and report what happened with one log line per file, for example `"imported: a.png at 00:05:00 on V2"` or `"not imported: <why>"`.
-- Inject file reading, such as an `ImageLoader`, so tests can use a fake. See `TimelineView` and `Editor::importStills` in `examples/video_editor/`.
+- Inject file reading, such as an `ImageLoader`, so tests can use a fake. See `ClipTimeline` and `Editor::importStills` in `examples/video_editor/`.
 
 ## 6. Structure and tests
 
-- Keep the model pure and separate from the widget, so the rules can be unit-tested without UI. For example, `NodeGraph` holds the connect/replace/cycle rules plus the geometry functions, and `NodeCanvas` holds the gestures and paint.
+- Keep the model pure and separate from the widget, so the rules can be unit-tested without UI. For example, `NodeGraph` holds the connect/replace/cycle rules, and `NodeCanvas` shows it and reports the edits.
 - Widgets are created with `static Expected<std::unique_ptr<T>> create(...)`, which measures text up front. Gesture state is a `std::variant<std::monostate, ...>`.
 - Pass the report callback and other collaborators in. Never use globals.
 - Tests drive real intents (`PointerDown/Move/Up`) on a sized root, and assert on the model plus the recorded draw list. For example, each wire is one `FillMesh` equal to `tessellateStroke` of its `wireCurve()`.

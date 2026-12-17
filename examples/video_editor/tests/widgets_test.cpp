@@ -25,6 +25,7 @@
 #include <coil/render/path.hpp>
 #include <coil/render/testing/fake_text_engine.hpp>
 #include <coil/render/text.hpp>
+#include <coil/widgets/timeline_view.hpp>
 
 #include <gtest/gtest.h>
 
@@ -278,14 +279,18 @@ TEST(IconButton, ClicksWhenReleasedOnItAndNamesItsAction) {
     EXPECT_EQ(h.root.automationSnapshot().children.at(0).info.name, "Pause");
 }
 
-// ---- TimelineView
+// ---- ClipTimeline
 // ---------------------------------------------------------------------------------
+
+const float kPixelsPerSecond = coil::widgets::TimelineStyle{}.pixelsPerSecond;
+const float kScrollStep = coil::widgets::TimelineStyle{}.scrollStep;
 
 struct TimelineHarness {
     TimelineHarness()
         : timeline(demoTimeline())
-        , h(Size{.width = 800, .height = 200}, [this](UiContext& context, const TextCache& text) {
-            return std::make_unique<TimelineView>(context, text, timeline, media);
+        , h(Size{.width = 800, .height = 200}, [this](UiContext& context,
+                                                      const TextCache& /*text*/) {
+            return std::make_unique<ClipTimeline>(context, engine, font, 10.0F, timeline, media);
         }) {}
 
     [[nodiscard]] ClipId clip(Footage footage) const {
@@ -311,15 +316,17 @@ struct TimelineHarness {
     }
 
     [[nodiscard]] Rect bounds(Footage footage) const {
-        return h.widget->clipBounds(clip(footage)).value_or(Rect{});
+        return h.widget->clipBounds(clip(footage).value).value_or(Rect{});
     }
 
     Timeline timeline;
     MediaBin media;
-    Harness<TimelineView> h;
+    coil::render::testing::FakeTextEngine engine;
+    coil::render::FontId font = engine.addFont({});
+    Harness<ClipTimeline> h;
 };
 
-TEST(TimelineView, PressingAndDraggingOnTheRulerScrubs) {
+TEST(ClipTimeline, PressingAndDraggingOnTheRulerScrubs) {
     TimelineHarness t;
     std::vector<double> scrubs;
     t.h.widget->setOnScrub([&scrubs](double seconds) { scrubs.push_back(seconds); });
@@ -333,7 +340,7 @@ TEST(TimelineView, PressingAndDraggingOnTheRulerScrubs) {
     EXPECT_DOUBLE_EQ(t.h.widget->playhead(), 24.0) << "clamped to the end";
 }
 
-TEST(TimelineView, DraggingAClipSelectsItAndMovesItByWholeFrames) {
+TEST(ClipTimeline, DraggingAClipSelectsItAndMovesItByWholeFrames) {
     TimelineHarness t;
     std::vector<std::optional<ClipId>> selections;
     std::vector<ClipId> moved;
@@ -343,14 +350,14 @@ TEST(TimelineView, DraggingAClipSelectsItAndMovesItByWholeFrames) {
     const ClipId neon = t.clip(Footage::Neon); // V2, 9 s to 12 s
     const Point grab = centre(t.bounds(Footage::Neon));
     // 2.51 seconds to the right snaps to 2.5 (75 frames).
-    t.h.drag(grab, {.x = grab.x + (2.51F * TimelineView::kPixelsPerSecond), .y = grab.y});
-    EXPECT_EQ(t.h.widget->selected(), neon);
+    t.h.drag(grab, {.x = grab.x + (2.51F * kPixelsPerSecond), .y = grab.y});
+    EXPECT_EQ(t.h.widget->selectedClip(), neon);
     EXPECT_EQ(selections, (std::vector<std::optional<ClipId>>{neon}));
     EXPECT_EQ(moved, std::vector<ClipId>{neon});
     EXPECT_DOUBLE_EQ(t.startOf(neon), 11.5);
 }
 
-TEST(TimelineView, AClipMovesIntoAnotherLaneOfItsKindOnly) {
+TEST(ClipTimeline, AClipMovesIntoAnotherLaneOfItsKindOnly) {
     TimelineHarness t;
     const ClipId neon = t.clip(Footage::Neon);
     const Point grab = centre(t.bounds(Footage::Neon));
@@ -368,22 +375,22 @@ TEST(TimelineView, AClipMovesIntoAnotherLaneOfItsKindOnly) {
     EXPECT_DOUBLE_EQ(t.startOf(neon), 21.0) << "clamped to end - length";
 }
 
-TEST(TimelineView, PressingAnEmptyLaneClearsTheSelectionAndTheWheelScrolls) {
+TEST(ClipTimeline, PressingAnEmptyLaneClearsTheSelectionAndTheWheelScrolls) {
     TimelineHarness t;
-    t.h.widget->select(t.clip(Footage::Ocean));
+    t.h.widget->select(t.clip(Footage::Ocean).value);
     std::vector<std::optional<ClipId>> selections;
     t.h.widget->setOnSelect(
         [&selections](std::optional<ClipId> clip) { selections.push_back(clip); });
     const Rect v2 = t.h.widget->laneBounds(0);
     t.h.press({.x = t.h.widget->xOf(1.0), .y = centre(v2).y}); // V2 is empty before 9 s
     t.h.release({.x = t.h.widget->xOf(1.0), .y = centre(v2).y});
-    EXPECT_EQ(t.h.widget->selected(), std::nullopt);
+    EXPECT_EQ(t.h.widget->selectedClip(), std::nullopt);
     EXPECT_EQ(selections, (std::vector<std::optional<ClipId>>{std::nullopt}));
     const float before = t.h.widget->xOf(0.0);
     t.h.send(
         coil::core::Scroll{.window = kWindow, .position = centre(v2), .deltaX = 0, .deltaY = -2});
-    EXPECT_FLOAT_EQ(t.h.widget->scrollOffset(), 2.0F * TimelineView::kScrollStep);
-    EXPECT_FLOAT_EQ(t.h.widget->xOf(0.0), before - (2.0F * TimelineView::kScrollStep));
+    EXPECT_FLOAT_EQ(t.h.widget->scrollOffset(), 2.0F * kScrollStep);
+    EXPECT_FLOAT_EQ(t.h.widget->xOf(0.0), before - (2.0F * kScrollStep));
     t.h.send(
         coil::core::Scroll{.window = kWindow, .position = centre(v2), .deltaX = 0, .deltaY = 50});
     EXPECT_FLOAT_EQ(t.h.widget->scrollOffset(), 0.0F) << "never before the start";
@@ -398,7 +405,7 @@ struct Drop {
     friend bool operator==(const Drop&, const Drop&) = default;
 };
 
-TEST(TimelineView, DroppedFilesAreReportedWithTheLaneAndTimeUnderThem) {
+TEST(ClipTimeline, DroppedFilesAreReportedWithTheLaneAndTimeUnderThem) {
     TimelineHarness t;
     std::vector<Drop> drops;
     t.h.widget->setOnFilesDropped([&drops](const std::vector<std::string>& paths,
@@ -444,13 +451,14 @@ bool hasGradientBar(const coil::render::DrawList& list, Color from, Color to) {
         });
 }
 
-TEST(TimelineView, AStillClipShowsItsPicturesNameAndColours) {
+TEST(ClipTimeline, AStillClipShowsItsPicturesNameAndColours) {
     TimelineHarness t;
     coil::Image picture{2, 1};
     put(picture, 0, coil::Pixel{.r = 255, .g = 0, .b = 0, .a = 255});
     put(picture, 1, coil::Pixel{.r = 0, .g = 0, .b = 255, .a = 255});
     const StillId still = t.media.add("red.png", picture, {.width = 16, .height = 9});
     ASSERT_TRUE(t.timeline.addClip(0, Footage::Still, 0.0, 5.0, still).has_value());
+    t.h.widget->refresh();
     const coil::render::DrawList painted = t.h.painted();
     EXPECT_TRUE(std::ranges::contains(textsIn(painted), std::string{"red.png"}));
     EXPECT_TRUE(hasGradientBar(painted, Color{.r = 1, .g = 0, .b = 0, .a = 1},
@@ -458,10 +466,10 @@ TEST(TimelineView, AStillClipShowsItsPicturesNameAndColours) {
         << "red on the left, blue on the right";
 }
 
-TEST(TimelineView, PaintsClipsWaveformsTheDashedSelectionAndThePlayhead) {
+TEST(ClipTimeline, PaintsClipsWaveformsTheDashedSelectionAndThePlayhead) {
     const TimelineHarness t;
     const std::size_t unselected = meshesIn(t.h.painted());
-    t.h.widget->select(t.clip(Footage::Forest));
+    t.h.widget->select(t.clip(Footage::Forest).value);
     EXPECT_EQ(meshesIn(t.h.painted()), unselected + 1) << "the dashed outline";
     std::size_t gradients = 0;
     for (const coil::render::DrawCommand& command : t.h.painted().commands()) {

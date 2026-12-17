@@ -5,7 +5,6 @@
 
 #include <gtest/gtest.h>
 
-#include <array>
 #include <cstddef>
 #include <optional>
 #include <vector>
@@ -88,40 +87,6 @@ TEST(NodeGraph, RefusesBadPortsTheSameNodeAndLoops) {
     EXPECT_EQ(graph.connect({.node = second}, {.node = first, .port = 1}), Connection::Cycle);
     EXPECT_EQ(graph.links().size(), 2U);
     EXPECT_EQ(graph.connect({.node = second}, {.node = result}), Connection::Made);
-}
-
-TEST(NodeGeometry, PortsSitOnTheEdgesOneRowEach) {
-    const viewport_demo::Node add{.id = 1, .kind = NodeKind::Add, .position = {.x = 10, .y = 20}};
-    const Point origin{.x = 100, .y = 200};
-    const coil::foundation::Rect rect = viewport_demo::nodeRect(add, origin);
-    EXPECT_EQ(rect.origin, (Point{.x = 110, .y = 220}));
-    EXPECT_FLOAT_EQ(rect.size.width, viewport_demo::kNodeWidth);
-    EXPECT_FLOAT_EQ(rect.size.height, viewport_demo::kNodeHeader + (2 * viewport_demo::kPortRow) +
-                                          viewport_demo::kNodeBottomPadding);
-    EXPECT_EQ(viewport_demo::inletPoint(add, 1, origin),
-              (Point{.x = 110,
-                     .y = 220 + viewport_demo::kNodeHeader + (1.5F * viewport_demo::kPortRow)}));
-    EXPECT_EQ(viewport_demo::outletPoint(add, 0, origin),
-              (Point{.x = 260,
-                     .y = 220 + viewport_demo::kNodeHeader + (0.5F * viewport_demo::kPortRow)}));
-}
-
-TEST(NodeGeometry, AWireLeavesItsOutletRightAndEntersItsInletFromTheLeft) {
-    const Point from{.x = 0, .y = 0};
-    const Point to{.x = 200, .y = 100};
-    const std::array<Point, 4> curve = viewport_demo::wireCurve(from, to);
-    EXPECT_EQ(curve.at(0), from);
-    EXPECT_EQ(curve.at(1), (Point{.x = 100, .y = 0})) << "half the horizontal distance, level";
-    EXPECT_EQ(curve.at(2), (Point{.x = 100, .y = 100}));
-    EXPECT_EQ(curve.at(3), to);
-}
-
-TEST(NodeGeometry, AWireToAnInletOnTheLeftStillReachesOutAtLeastFortyDips) {
-    const Point from{.x = 200, .y = 0};
-    const Point to{.x = 190, .y = 50};
-    const std::array<Point, 4> curve = viewport_demo::wireCurve(from, to);
-    EXPECT_EQ(curve.at(1), (Point{.x = 240, .y = 0}));
-    EXPECT_EQ(curve.at(2), (Point{.x = 150, .y = 50}));
 }
 
 TEST(NodeGraph, RemovingANodeTakesItsLinksButKeepsTheOthersAndNeverReusesItsId) {

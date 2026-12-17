@@ -12,6 +12,7 @@
 #include <coil/widgets/drag_layer.hpp>
 #include <coil/widgets/dropdown.hpp>
 #include <coil/widgets/expander.hpp>
+#include <coil/widgets/graph_canvas.hpp>
 #include <coil/widgets/item_view.hpp>
 #include <coil/widgets/label.hpp>
 #include <coil/widgets/line_editor.hpp>
@@ -21,6 +22,7 @@
 #include <coil/widgets/scroll_view.hpp>
 #include <coil/widgets/slider.hpp>
 #include <coil/widgets/table_view.hpp>
+#include <coil/widgets/timeline_view.hpp>
 #include <coil/widgets/toolbar.hpp>
 #include <coil/widgets/tooltip_layer.hpp>
 #include <coil/widgets/tree_view.hpp>
@@ -94,6 +96,8 @@ struct Theme {
     [[nodiscard]] ColorFieldStyle colorFieldStyle() const;
     [[nodiscard]] ExpanderStyle expanderStyle() const;
     [[nodiscard]] DetailsStyle detailsStyle() const;
+    [[nodiscard]] GraphCanvasStyle graphCanvasStyle() const;
+    [[nodiscard]] TimelineStyle timelineStyle() const;
 };
 
 } // namespace coil::widgets

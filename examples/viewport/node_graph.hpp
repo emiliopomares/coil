@@ -110,34 +110,9 @@ private:
     NodeId m_next = 1;
 };
 
-/// Node geometry, in DIPs.
+/// The canvas's nodes: how wide they are, and how high the row of a port is.
 inline constexpr float kNodeWidth = 150.0F;
-inline constexpr float kNodeHeader = 26.0F;
 inline constexpr float kPortRow = 24.0F;
-inline constexpr float kNodeBottomPadding = 8.0F;
-inline constexpr float kPortRadius = 6.0F;
-/// How far from a port's centre a press or release still counts as on it.
-inline constexpr float kPortHitRadius = 10.0F;
-
-/// The size of a node of `kind`: one row per inlet or outlet, whichever side has more.
-[[nodiscard]] coil::foundation::Size nodeSize(NodeKind kind) noexcept;
-
-/// `node`'s rectangle, offset by `origin` (the canvas's top-left corner).
-[[nodiscard]] coil::foundation::Rect nodeRect(const Node& node,
-                                              coil::foundation::Point origin = {}) noexcept;
-
-/// The centre of inlet `index` (on the left edge) and outlet `index` (on the right edge) of
-/// `node`, offset by `origin`.
-[[nodiscard]] coil::foundation::Point inletPoint(const Node& node, std::size_t index,
-                                                 coil::foundation::Point origin = {}) noexcept;
-[[nodiscard]] coil::foundation::Point outletPoint(const Node& node, std::size_t index,
-                                                  coil::foundation::Point origin = {}) noexcept;
-
-/// The wire from an outlet at `from` to an inlet at `to`: the control points of a cubic bezier
-/// (from, two handles, to) leaving `from` to the right and entering `to` from the left. The handles
-/// reach half the horizontal distance, and at least 40 DIPs.
-[[nodiscard]] std::array<coil::foundation::Point, 4> wireCurve(coil::foundation::Point from,
-                                                               coil::foundation::Point to) noexcept;
 
 /// "Add #2".
 [[nodiscard]] std::string nodeName(const Node& node);

@@ -20,11 +20,14 @@ TEST(Theme, EveryStyleUsesItsFontSizeAndTextColour) {
     for (const TextStyle& style :
          std::array{theme.textStyle(), theme.buttonStyle().text, theme.dropdownStyle().text,
                     theme.menuStyle().text, theme.tooltipStyle().text, theme.treeStyle().text,
-                    theme.dialogStyle().button.text, theme.textFieldStyle().text}) {
+                    theme.dialogStyle().button.text, theme.textFieldStyle().text,
+                    theme.timelineStyle().text}) {
         EXPECT_EQ(style, expected);
     }
     EXPECT_EQ(theme.dialogStyle().message, theme.dimTextStyle());
     EXPECT_EQ(theme.primaryButtonStyle().text.color, theme.onAccent);
+    EXPECT_EQ(theme.graphCanvasStyle().text, theme.dimTextStyle());
+    EXPECT_EQ(theme.graphCanvasStyle().title, ink);
 }
 
 TEST(Theme, OneAccentReachesButtonsAndMenus) {
