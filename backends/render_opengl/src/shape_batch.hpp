@@ -36,7 +36,9 @@ enum class ShapeKind : std::uint8_t {
     /// One-pixel ramp across the rounded outline of `box`, or one longer by `inner.x` pixels.
     RoundedRect = 1,
     Border = 2, ///< Rounded `box` minus rounded `inner`.
-    Glyph = 3,  ///< Atlas coverage: `box` is the bitmap's pixels, `inner.xy` its texel.
+    /// Atlas coverage: `box` is the bitmap's pixels, `inner.xy` its texel; `inner.z` is 1 for a
+    /// glyph with colours of its own.
+    Glyph = 3,
     /// A GPU surface over `box` (area coverage): `inner.zw` is its size in texels, `params.y` its
     /// GL texture.
     Surface = 4,

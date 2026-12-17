@@ -193,7 +193,19 @@ void main() {
         coverage = max(0.0, roundedCoverage(vBox, vRadii, p) - roundedCoverage(vInner, vInnerRadii, p));
     } else if (vKind < 3.5) {
         // Glyph: the bitmap's texel for this pixel (SPEC-0033 rule 5).
-        coverage = texelFetch(atlas, ivec2(vInner.xy + (p - vBox.xy)), 0).r;
+        vec2 at = p - vBox.xy;
+        if (vInner.z > 0.5) {
+            // Colours of its own, a component per texel, at the alpha of the text's colour.
+            ivec2 first = ivec2(vInner.xy + vec2(at.x * 4.0, at.y));
+            vec4 own = vec4(0.0);
+            for (int i = 0; i < 4; ++i) {
+                own[i] = texelFetch(atlas, first + ivec2(i, 0), 0).r;
+            }
+            coverage = 1.0;
+            color = vec4(own.rgb * own.a, own.a) * color.a;
+        } else {
+            coverage = texelFetch(atlas, ivec2(vInner.xy + at), 0).r;
+        }
     } else {
         // Surface: the texel the pixel's centre maps to, or a mix of four (DrawSurface), tinted.
         coverage = areaCoverage(vBox, p);

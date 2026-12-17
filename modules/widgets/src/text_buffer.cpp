@@ -73,13 +73,27 @@ Kind kindAt(std::string_view text, std::size_t position) {
     return word ? Kind::Word : Kind::Sign;
 }
 
+/// Whether the code point at `position` is the second of the two letters that make a flag.
+bool endsFlag(std::string_view text, std::size_t position) {
+    const auto isLetter = [text](std::size_t at) {
+        const std::uint32_t code = codePointAt(text, at);
+        return code >= 0x1F1E6U && code <= 0x1F1FFU;
+    };
+    std::size_t before = 0;
+    while (position > 0 && isLetter(position)) {
+        position = codePointBefore(text, position);
+        before += isLetter(position) ? 1U : 0U;
+    }
+    return before % 2 == 1;
+}
+
 } // namespace
 
 bool extendsCharacter(std::string_view utf8, std::size_t position) {
     if (position == 0 || position >= utf8.size()) {
         return false;
     }
-    constexpr std::array<std::pair<std::uint32_t, std::uint32_t>, 8> kExtending{{
+    constexpr std::array<std::pair<std::uint32_t, std::uint32_t>, 9> kExtending{{
         {0x0300U, 0x036FU},
         {0x1AB0U, 0x1AFFU},
         {0x1DC0U, 0x1DFFU},
@@ -88,12 +102,14 @@ bool extendsCharacter(std::string_view utf8, std::size_t position) {
         {0xFE00U, 0xFE0FU},
         {0xFE20U, 0xFE2FU},
         {0x1F3FBU, 0x1F3FFU},
+        {0xE0020U, 0xE007FU},
     }};
     const std::uint32_t code = codePointAt(utf8, position);
     return std::ranges::any_of(
                kExtending,
                [code](const auto& range) { return code >= range.first && code <= range.second; }) ||
-           codePointAt(utf8, codePointBefore(utf8, position)) == kJoiner;
+           codePointAt(utf8, codePointBefore(utf8, position)) == kJoiner ||
+           endsFlag(utf8, position);
 }
 
 TextBuffer::TextBuffer(std::string text) {

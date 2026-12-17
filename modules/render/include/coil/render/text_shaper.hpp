@@ -26,7 +26,8 @@ public:
     /// The font's vertical metrics at `size` DIPs. Fails with NotFound for an unknown font, then
     /// InvalidArgument for a size that is not finite and > 0.
     [[nodiscard]] virtual Expected<FontMetrics> metrics(FontId font, float size) const = 0;
-    /// Shapes `utf8` as one left-to-right run with `font` at `size` DIPs. Positions and advances
+    /// Shapes `utf8` as one left-to-right run with `font` at `size` DIPs; the shaper may use other
+    /// fonts for characters that this one lacks. Positions and advances
     /// are unhinted, so they don't depend on display scale. Fails with NotFound for an unknown
     /// font, then InvalidArgument for an invalid size or text that is not valid UTF-8.
     [[nodiscard]] virtual Expected<ShapedRun> shape(FontId font, float size,

@@ -198,7 +198,7 @@ private:
         const float pixelSize = command.run.size * m_scale;
         for (const render::ShapedGlyph& glyph : command.run.glyphs) {
             Expected<std::optional<PlacedGlyph>> placed = m_glyphs.atlas->place(
-                *m_glyphs.rasterizer, command.run.font, glyph.glyph, pixelSize);
+                *m_glyphs.rasterizer, render::fontOf(command.run, glyph), glyph.glyph, pixelSize);
             if (!placed) {
                 m_error = placed.error();
                 return;
@@ -224,7 +224,7 @@ private:
             ShapeInstance shape;
             shape.box = toArray(box);
             shape.inner = {static_cast<float>(bitmap.atlasX), static_cast<float>(bitmap.atlasY),
-                           0.0F, 0.0F};
+                           bitmap.colored ? 1.0F : 0.0F, 0.0F};
             shape.params = {static_cast<float>(ShapeKind::Glyph), 0.0F, 0.0F, 0.0F};
             pushColored(color, box, box, shape);
         }

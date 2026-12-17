@@ -2,6 +2,7 @@
 
 #include <coil/core/ui_window.hpp>
 #include <coil/foundation/error.hpp>
+#include <coil/image_spng/png.hpp>
 #include <coil/platform/system_clock.hpp>
 #include <coil/platform/window_system.hpp>
 #include <coil/platform_sdl3/sdl_gl_context.hpp>
@@ -118,6 +119,9 @@ int main(int argc, char** argv) {
         reportError(font.error());
         return 1;
     }
+    // Other scripts, symbols and emoji, as far as the system has fonts for them.
+    coil::text_freetype::useSystemFallbacks(**text);
+    (*text)->setPngDecoder(coil::image_spng::decodePng);
     const coil::render::FontRasterizer& glyphs = **text;
     coil::platform::WindowSystem& system = **windows;
     const widget_gallery::RenderingFactory rendering = [software, &glyphs,

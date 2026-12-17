@@ -2,6 +2,7 @@
 #include "../src/glyph_atlas.hpp"
 
 #include <coil/foundation/error.hpp>
+#include <coil/render/font_rasterizer.hpp>
 #include <coil/render/testing/fake_text_engine.hpp>
 #include <coil/render/text.hpp>
 
@@ -13,8 +14,10 @@
 
 namespace {
 
+using coil::Expected;
 using coil::foundation::ErrorCode;
 using coil::render::FontId;
+using coil::render::GlyphBitmap;
 using coil::render::GlyphId;
 using coil::render::testing::FakeTextEngine;
 using coil::render_opengl::detail::GlyphAtlas;
@@ -107,6 +110,41 @@ TEST(GlyphAtlas, RasterizerErrorsPassThrough) {
     const auto placed = atlas.place(h.engine, FontId{.value = 99}, GlyphId{.value = 'a'}, 10.0F);
     ASSERT_FALSE(placed.has_value());
     EXPECT_EQ(placed.error().code(), ErrorCode::NotFound);
+}
+
+/// A rasterizer whose only glyph is three pixels in a row: red, half-transparent green and nothing.
+class ColorGlyph final : public coil::render::FontRasterizer {
+public:
+    [[nodiscard]] Expected<GlyphBitmap> rasterize(FontId /*font*/, GlyphId /*glyph*/,
+                                                  float /*pixelSize*/) const override {
+        return GlyphBitmap{.width = 3,
+                           .height = 1,
+                           .left = 1,
+                           .top = 1,
+                           .coverage = {},
+                           .colors = {{.r = 255, .g = 0, .b = 0, .a = 255},
+                                      {.r = 0, .g = 255, .b = 0, .a = 128},
+                                      {}}};
+    }
+};
+
+TEST(GlyphAtlas, ColorsTakeATexelPerComponent) {
+    const ColorGlyph glyphs;
+    GlyphAtlas atlas{64};
+    const auto placed = atlas.place(glyphs, FontId{.value = 1}, GlyphId{.value = 1}, 10.0F);
+    ASSERT_TRUE(placed.has_value() && placed->has_value());
+    EXPECT_EQ(placed->value_or(PlacedGlyph{}),
+              (PlacedGlyph{.left = 1, .top = 1, .width = 3, .height = 1, .colored = true}));
+    const auto uploads = atlas.takeUploads();
+    ASSERT_EQ(uploads.size(), 1U);
+    EXPECT_EQ(uploads.front().width, 12U);
+    EXPECT_EQ(uploads.front().coverage,
+              (std::vector<std::uint8_t>{255, 0, 0, 255, 0, 255, 0, 128, 0, 0, 0, 0}));
+    EXPECT_EQ(atlas.place(glyphs, FontId{.value = 1}, GlyphId{.value = 2}, 10.0F)
+                  .value_or(std::nullopt)
+                  .value_or(PlacedGlyph{})
+                  .atlasX,
+              12U);
 }
 
 } // namespace

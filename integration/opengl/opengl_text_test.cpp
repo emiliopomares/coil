@@ -2,6 +2,7 @@
 // shaped by HarfBuzz, at several sizes and scales, over shapes, under clips.
 #include "gl_harness.hpp"
 
+#include <coil/foundation/error.hpp>
 #include <coil/foundation/geometry.hpp>
 #include <coil/foundation/image.hpp>
 #include <coil/render/color.hpp>
@@ -14,11 +15,15 @@
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <format>
 #include <memory>
+#include <span>
+#include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -109,7 +114,7 @@ struct TextHarness {
     /// `text` shaped at `size`, drawn with its baseline origin at `origin`.
     [[nodiscard]] DrawGlyphRun run(std::string_view text, float size, coil::Point origin,
                                    Color color) const {
-        auto shaped = engine->shape(font, size, text);
+        const auto shaped = engine->shape(font, size, text);
         EXPECT_TRUE(shaped.has_value());
         return DrawGlyphRun{
             .origin = origin, .run = shaped.value_or(coil::render::ShapedRun{}), .color = color};
@@ -149,6 +154,35 @@ TEST(OpenGlText, ClippedTextAtDisplayScale) {
                    {FillRect{.rect = rect(0.0F, 0.0F, 120.0F, 40.0F), .paint = kBackground},
                     PushClip{.rect = rect(10.25F, 5.0F, 60.5F, 30.0F)},
                     h.run("Viewport 1920x1080", 14.0F, {.x = 4.0F, .y = 24.0F}, kText), PopClip{}});
+}
+
+/// A picture whose colours and alpha all differ.
+coil::Expected<Image> gradient(std::span<const std::byte> /*png*/) {
+    Image image{16, 16};
+    std::uint32_t index = 0;
+    for (Pixel& pixel : image.pixels()) {
+        const auto x = static_cast<std::uint8_t>((index % 16U) * 17U);
+        const auto y = static_cast<std::uint8_t>((index / 16U) * 17U);
+        pixel = {.r = x, .g = y, .b = 90, .a = static_cast<std::uint8_t>(255U - (y / 2U))};
+        ++index;
+    }
+    return image;
+}
+
+TEST(OpenGlText, GlyphsInTheirOwnColors) {
+    const TextHarness h;
+    const auto pictures =
+        h.engine->loadFontFile(std::string{COIL_TEXT_FREETYPE_TEST_DATA} + "/pictures.ttf");
+    ASSERT_TRUE(pictures.has_value());
+    h.engine->setFallbacks({*pictures});
+    h.engine->setPngDecoder(gradient);
+    const std::string_view text = "a\xF0\x9F\x98\x81 b\xF0\x9F\x98\x81"; // U+1F601, twice
+    h.expectParity(120.0F, 40.0F, 1.0F,
+                   {FillRect{.rect = rect(0.0F, 0.0F, 120.0F, 40.0F), .paint = kBackground},
+                    h.run(text, 20.0F, {.x = 4.0F, .y = 28.0F}, kText)});
+    h.expectParity(120.0F, 40.0F, 2.0F,
+                   {PushClip{.rect = rect(10.25F, 5.0F, 60.5F, 30.0F)},
+                    h.run(text, 20.0F, {.x = 4.0F, .y = 28.0F}, kHalfGreen), PopClip{}});
 }
 
 } // namespace

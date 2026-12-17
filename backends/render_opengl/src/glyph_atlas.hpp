@@ -19,11 +19,13 @@ struct PlacedGlyph {
     std::uint32_t height = 0;
     std::uint32_t atlasX = 0; ///< The bitmap's top-left texel.
     std::uint32_t atlasY = 0;
+    bool colored = false; ///< It takes four texels per pixel: r, g, b and a, side by side.
 
     friend constexpr bool operator==(PlacedGlyph, PlacedGlyph) = default;
 };
 
-/// Coverage to copy into the atlas texture: `width` x `height` values at (x, y), row-major.
+/// Coverage, or colours by component, to copy into the atlas texture: `width` x `height` values at
+/// (x, y), row-major.
 struct AtlasUpload {
     std::uint32_t x = 0;
     std::uint32_t y = 0;
@@ -33,8 +35,9 @@ struct AtlasUpload {
 };
 
 /// A square single-channel atlas of glyph bitmaps, packed in shelves (rows of glyphs), texel for
-/// pixel: glyphs are drawn without filtering, so they need no padding. CPU bookkeeping only; the
-/// renderer copies takeUploads() into its texture before drawing.
+/// pixel, or four in a row for a glyph with colours of its own: glyphs are drawn without filtering,
+/// so they need no padding. CPU bookkeeping only; the renderer copies takeUploads() into its
+/// texture before drawing.
 class GlyphAtlas {
 public:
     explicit GlyphAtlas(std::uint32_t size) noexcept

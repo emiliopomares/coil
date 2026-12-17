@@ -1,6 +1,7 @@
 #pragma once
 
 #include <coil/foundation/geometry.hpp>
+#include <coil/foundation/image.hpp>
 
 #include <cstdint>
 #include <vector>
@@ -39,11 +40,12 @@ struct ShapedGlyph {
     Point position;
     float advance = 0.0F;      ///< How far the pen moves after this glyph, in DIPs.
     std::uint32_t cluster = 0; ///< Byte offset, in the shaped text, of the cluster's first byte.
+    FontId font;               ///< The font it is from, if that is not the run's; else 0.
 
     friend constexpr bool operator==(ShapedGlyph, ShapedGlyph) = default;
 };
 
-/// A string shaped with one font at one size.
+/// A string shaped at one size with one font, or with others for what that one lacks.
 struct ShapedRun {
     FontId font;
     float size = 0.0F;               ///< Font size (em height) in DIPs.
@@ -52,6 +54,11 @@ struct ShapedRun {
 
     friend bool operator==(const ShapedRun&, const ShapedRun&) = default;
 };
+
+/// The font that `glyph` of `run` is from.
+[[nodiscard]] constexpr FontId fontOf(const ShapedRun& run, const ShapedGlyph& glyph) noexcept {
+    return glyph.font == FontId{} ? run.font : glyph.font;
+}
 
 /// 8-bit coverage of one glyph at one pixel size. Row 0 is the top; 0 is empty, 255 is full.
 struct GlyphBitmap {
@@ -62,6 +69,9 @@ struct GlyphBitmap {
     /// From the baseline up to the bitmap's top row, in pixels (FreeType's bitmap_top).
     std::int32_t top = 0;
     std::vector<std::uint8_t> coverage; ///< width * height values, row-major.
+    /// For a glyph in colours of its own, such as an emoji: width * height pixels in place of
+    /// `coverage`, which is then empty. Of the text's colour only the alpha counts.
+    std::vector<Pixel> colors;
 
     friend bool operator==(const GlyphBitmap&, const GlyphBitmap&) = default;
 };

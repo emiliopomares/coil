@@ -154,4 +154,14 @@ TEST(TextBuffer, UndoBringsBackWhatWasSelected) {
     EXPECT_FALSE(buffer.apply(EditAction::Undo)) << "a new text has no past";
 }
 
+TEST(TextBuffer, AFlagIsOneCharacterAndTwoFlagsAreTwo) {
+    // Spain and Japan: two letters of 4 bytes each.
+    TextBuffer buffer{"a\xF0\x9F\x87\xAA\xF0\x9F\x87\xB8\xF0\x9F\x87\xAF\xF0\x9F\x87\xB5"};
+    EXPECT_EQ(buffer.after(0), 1U);
+    EXPECT_EQ(buffer.after(1), 9U);
+    EXPECT_EQ(buffer.after(9), 17U);
+    EXPECT_EQ(buffer.before(17), 9U);
+    EXPECT_EQ(buffer.before(9), 1U);
+}
+
 } // namespace

@@ -147,6 +147,9 @@ int main(int argc, char** argv) {
         reportError(font.error());
         return 1;
     }
+    // Other scripts, symbols and emoji, as far as the system has fonts for them.
+    coil::text_freetype::useSystemFallbacks(**text);
+    (*text)->setPngDecoder(coil::image_spng::decodePng);
     const coil::render::FontRasterizer& glyphs = **text;
     coil::platform::WindowSystem& system = **windows;
     const viewport_demo::RenderingFactory rendering = [&glyphs,

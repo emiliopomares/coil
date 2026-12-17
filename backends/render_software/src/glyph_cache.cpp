@@ -1,6 +1,7 @@
 #include "glyph_cache.hpp"
 
 #include <coil/foundation/error.hpp>
+#include <coil/foundation/image.hpp>
 #include <coil/render/font_rasterizer.hpp>
 #include <coil/render/text.hpp>
 
@@ -13,9 +14,9 @@ namespace coil::render_software::detail {
 
 namespace {
 
-/// Bytes of coverage a bitmap holds.
+/// Bytes of coverage or colours a bitmap holds.
 std::size_t sizeOf(const render::GlyphBitmap& bitmap) {
-    return static_cast<std::size_t>(bitmap.width) * bitmap.height;
+    return bitmap.coverage.size() + (bitmap.colors.size() * sizeof(Pixel));
 }
 
 } // namespace

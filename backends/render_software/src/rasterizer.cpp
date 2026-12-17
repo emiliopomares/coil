@@ -279,7 +279,7 @@ private:
                                    .a = alpha};
         for (const render::ShapedGlyph& glyph : command.run.glyphs) {
             const Expected<const render::GlyphBitmap*> bitmap = m_glyphs.cache->lookup(
-                *m_glyphs.rasterizer, command.run.font, glyph.glyph, pixelSize);
+                *m_glyphs.rasterizer, render::fontOf(command.run, glyph), glyph.glyph, pixelSize);
             if (!bitmap) {
                 m_error = bitmap.error();
                 return;
@@ -459,8 +459,8 @@ private:
         }
     }
 
-    /// Blends `source` through `bitmap`'s coverage with its top-left pixel at (left, top), within
-    /// the target and the clip (SPEC-0033 rule 5).
+    /// Blends `source` through `bitmap`'s coverage, or `bitmap`'s own colours at `source`'s alpha,
+    /// with its top-left pixel at (left, top), within the target and the clip (SPEC-0033 rule 5).
     void drawBitmap(const render::GlyphBitmap& bitmap, long left, long top, Premultiplied source) {
         const Box clip = m_clips.back();
         for (std::uint32_t row = 0; row < bitmap.height; ++row) {
@@ -474,12 +474,15 @@ private:
                     continue;
                 }
                 const std::size_t index = (static_cast<std::size_t>(row) * bitmap.width) + column;
-                const float amount =
-                    (static_cast<float>(bitmap.coverage.at(index)) / 255.0F) *
+                const float inside =
                     areaCoverage(clip, static_cast<float>(x), static_cast<float>(y));
+                const bool colored = !bitmap.colors.empty();
+                const float amount =
+                    inside *
+                    (colored ? source.a : static_cast<float>(bitmap.coverage.at(index)) / 255.0F);
                 if (amount > 0.0F) {
                     blend(pixelAt(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y)),
-                          source, amount);
+                          colored ? premultiplied(bitmap.colors.at(index)) : source, amount);
                 }
             }
         }

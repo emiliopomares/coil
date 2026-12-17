@@ -311,4 +311,40 @@ TEST(SoftwareText, AC8_NoRasterizerFailsGlyphFrames) {
     EXPECT_TRUE(hasPixels(shapes, whiteIn({})));
 }
 
+/// A rasterizer whose only glyph is three pixels in a row: red, half-transparent green and nothing.
+class ColorGlyph final : public FontRasterizer {
+public:
+    [[nodiscard]] Expected<GlyphBitmap> rasterize(FontId /*font*/, GlyphId /*glyph*/,
+                                                  float /*pixelSize*/) const override {
+        return GlyphBitmap{.width = 3,
+                           .height = 1,
+                           .left = 1,
+                           .top = 1,
+                           .coverage = {},
+                           .colors = {{.r = 255, .g = 0, .b = 0, .a = 255},
+                                      {.r = 0, .g = 255, .b = 0, .a = 128},
+                                      {}}};
+    }
+};
+
+TEST(SoftwareText, GlyphsWithColorsKeepThemAndTakeTheTextsAlpha) {
+    const ColorGlyph glyphs;
+    SoftwareRenderBackend backend{glyphs};
+    const RenderTargetId id = target(backend, 1.0F);
+    const ShapedRun run{.font = FontId{.value = 1},
+                        .size = 10.0F,
+                        .glyphs = {{.glyph = {.value = 1}, .position = {}, .font = {.value = 2}}},
+                        .advance = 4.0F};
+    const Image image = drawn(
+        backend, id,
+        textFrame(
+            {DrawGlyphRun{.origin = {.x = 4.0F, .y = 5.0F}, .run = run, .color = kWhite},
+             DrawGlyphRun{.origin = {.x = 4.0F, .y = 15.0F}, .run = run, .color = kHalfRed}}));
+    EXPECT_EQ(image.pixel(5, 4), (Pixel{.r = 255, .g = 0, .b = 0, .a = 255}));
+    EXPECT_EQ(image.pixel(6, 4), (Pixel{.r = 0, .g = 128, .b = 0, .a = 255}));
+    EXPECT_EQ(image.pixel(7, 4), kBlackPixel);
+    EXPECT_EQ(image.pixel(5, 14), kHalfRedOnBlack) << "half of it";
+    EXPECT_EQ(image.pixel(6, 14), (Pixel{.r = 0, .g = 64, .b = 0, .a = 255})) << "no red";
+}
+
 } // namespace

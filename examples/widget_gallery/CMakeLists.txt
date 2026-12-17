@@ -11,7 +11,7 @@ coil_set_warnings(coil_example_widget_gallery)
 add_executable(widget_gallery main.cpp)
 target_link_libraries(widget_gallery
     PRIVATE coil::example_widget_gallery coil::platform_sdl3 coil::render_opengl
-            coil::render_software coil::text_freetype)
+            coil::render_software coil::text_freetype coil::image_spng)
 coil_set_warnings(widget_gallery)
 
 add_subdirectory(tests)

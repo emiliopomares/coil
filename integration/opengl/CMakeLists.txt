@@ -12,6 +12,8 @@ add_executable(coil_integration_opengl_tests
 target_link_libraries(coil_integration_opengl_tests PRIVATE
     coil::core coil::platform_sdl3 coil::render_opengl coil::render_software coil::text_freetype coil::render_contract
     GTest::gtest_main)
+target_compile_definitions(coil_integration_opengl_tests PRIVATE
+    COIL_TEXT_FREETYPE_TEST_DATA="${PROJECT_SOURCE_DIR}/backends/text_freetype/tests/data")
 coil_set_warnings(coil_integration_opengl_tests)
 if(APPLE)
     target_link_options(coil_integration_opengl_tests PRIVATE LINKER:-no_warn_duplicate_libraries)

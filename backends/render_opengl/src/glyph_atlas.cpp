@@ -1,6 +1,7 @@
 #include "glyph_atlas.hpp"
 
 #include <coil/foundation/error.hpp>
+#include <coil/foundation/image.hpp>
 #include <coil/render/font_rasterizer.hpp>
 #include <coil/render/text.hpp>
 
@@ -15,6 +16,20 @@
 #include <vector>
 
 namespace coil::render_opengl::detail {
+
+namespace {
+
+/// The components of `pixels`: r, g, b and a of the first, then of the next.
+std::vector<std::uint8_t> componentsOf(const std::vector<Pixel>& pixels) {
+    std::vector<std::uint8_t> components;
+    components.reserve(pixels.size() * 4);
+    for (const Pixel pixel : pixels) {
+        components.insert(components.end(), {pixel.r, pixel.g, pixel.b, pixel.a});
+    }
+    return components;
+}
+
+} // namespace
 
 std::size_t GlyphAtlas::KeyHash::operator()(const Key& key) const noexcept {
     std::size_t hash = std::hash<std::uint64_t>{}(key.font);
@@ -37,10 +52,14 @@ Expected<std::optional<PlacedGlyph>> GlyphAtlas::place(const render::FontRasteri
     if (!bitmap) {
         return std::unexpected{bitmap.error()};
     }
-    PlacedGlyph placed{
-        .left = bitmap->left, .top = bitmap->top, .width = bitmap->width, .height = bitmap->height};
+    PlacedGlyph placed{.left = bitmap->left,
+                       .top = bitmap->top,
+                       .width = bitmap->width,
+                       .height = bitmap->height,
+                       .colored = !bitmap->colors.empty()};
     if (placed.width > 0 && placed.height > 0) {
-        const auto spot = allocate(placed.width, placed.height);
+        const std::uint32_t texels = placed.width * (placed.colored ? 4U : 1U);
+        const auto spot = allocate(texels, placed.height);
         if (!spot) {
             return std::optional<PlacedGlyph>{};
         }
@@ -48,9 +67,10 @@ Expected<std::optional<PlacedGlyph>> GlyphAtlas::place(const render::FontRasteri
         placed.atlasY = spot->second;
         m_uploads.push_back(AtlasUpload{.x = placed.atlasX,
                                         .y = placed.atlasY,
-                                        .width = placed.width,
+                                        .width = texels,
                                         .height = placed.height,
-                                        .coverage = std::move(bitmap->coverage)});
+                                        .coverage = placed.colored ? componentsOf(bitmap->colors)
+                                                                   : std::move(bitmap->coverage)});
     }
     m_glyphs.emplace(key, placed);
     return placed;
