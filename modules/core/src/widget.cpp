@@ -8,6 +8,7 @@
 #include <coil/foundation/error.hpp>
 #include <coil/foundation/geometry.hpp>
 #include <coil/layout/box_constraints.hpp>
+#include <coil/platform/clock.hpp>
 #include <coil/platform/frame_scheduler.hpp>
 #include <coil/platform/window_system.hpp>
 #include <coil/render/draw_list.hpp>
@@ -83,6 +84,23 @@ void Widget::invalidate() {
     COIL_EXPECTS(m_context->isUiThread());
     if (platform::FrameScheduler* scheduler = m_context->frameScheduler(); scheduler != nullptr) {
         scheduler->requestFrame();
+    }
+}
+
+std::optional<platform::Clock::TimePoint> Widget::frameTime() const {
+    const platform::FrameScheduler* const scheduler = m_context->frameScheduler();
+    return scheduler != nullptr ? std::optional{scheduler->now()} : std::nullopt;
+}
+
+void Widget::requestNextFrame() const {
+    if (platform::FrameScheduler* const scheduler = m_context->frameScheduler()) {
+        scheduler->requestNextFrame();
+    }
+}
+
+void Widget::requestFrameAfter(platform::Clock::Duration delay) const {
+    if (platform::FrameScheduler* const scheduler = m_context->frameScheduler()) {
+        scheduler->requestFrameAfter(delay);
     }
 }
 

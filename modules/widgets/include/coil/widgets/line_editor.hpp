@@ -9,6 +9,7 @@
 #include <coil/foundation/geometry.hpp>
 #include <coil/layout/box_constraints.hpp>
 #include <coil/platform/clipboard.hpp>
+#include <coil/platform/clock.hpp>
 #include <coil/platform/window_system.hpp>
 #include <coil/render/color.hpp>
 #include <coil/render/painter.hpp>
@@ -17,6 +18,7 @@
 #include <coil/widgets/label.hpp>
 #include <coil/widgets/text_buffer.hpp>
 
+#include <chrono>
 #include <cstddef>
 #include <optional>
 #include <string>
@@ -39,6 +41,8 @@ struct TextFieldStyle {
     foundation::Insets padding{.left = 8.0F, .top = 4.0F, .right = 8.0F, .bottom = 4.0F};
     /// How wide it is where nothing else decides.
     float width = 160.0F;
+    /// How long the caret shows, and then hides, while nothing is typed. 0: it always shows.
+    platform::Clock::Duration blink = std::chrono::milliseconds{500};
 };
 
 /// The base of widgets with one line of text the user can edit: typing, the keys of EditAction, a
@@ -105,6 +109,11 @@ protected:
     [[nodiscard]] core::AutomationInfo automationInfo() const override;
 
 private:
+    /// Something changed: repaints, with the caret showing.
+    void touch();
+    /// How long ago that was; nullopt if the caret does not blink.
+    [[nodiscard]] std::optional<platform::Clock::Duration> sinceTouched() const;
+
     /// Where a caret may be: a byte offset, and its x in the line.
     struct Stop {
         std::size_t position = 0;
@@ -134,6 +143,7 @@ private:
     render::MeasuredText m_placeholder;
     std::string m_committed;
     float m_scroll = 0.0F;
+    platform::Clock::TimePoint m_touched;
     bool m_valid = true;
     bool m_focused = false;
     bool m_selecting = false; ///< The pointer drags the selection's end.

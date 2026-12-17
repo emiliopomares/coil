@@ -43,6 +43,7 @@ Most of what an editor needs is in `modules/widgets` already. Look there before 
 | Pictures and icons | `ImageView`; the view of `Painter::drawSurface` for tint, smoothing, a part of the picture and nine-slice |
 | Scrolling, splitting, tabs | `ScrollView`, `Splitter`, `docking::DockSpace` |
 | Questions and hints | `AlertDialog`, `Widget::setTooltip` + `TooltipLayer` |
+| Something that moves by itself | a `Transition`, read with `frameTime()` while measuring or painting; ask for the next frame with `requestNextFrame()` (an `invalidate()` made there is lost). See `Expander` |
 | Finding out what is on the screen | `WidgetInspector`: F12 in `widget_gallery` and `material_editor` |
 
 Examples that use them: `examples/widget_gallery/` (every value widget and a table), `examples/material_editor/` (actions, menus, toolbar, files, dialogs) and `examples/viewport/` (outliner with rename and dragging).

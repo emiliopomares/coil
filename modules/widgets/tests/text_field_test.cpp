@@ -7,8 +7,10 @@
 #include <coil/foundation/error.hpp>
 #include <coil/foundation/geometry.hpp>
 #include <coil/layout/layout_element.hpp>
+#include <coil/platform/frame_scheduler.hpp>
 #include <coil/platform/input_source.hpp>
 #include <coil/platform/testing/fake_clipboard.hpp>
+#include <coil/platform/testing/fake_clock.hpp>
 #include <coil/platform/window_system.hpp>
 #include <coil/render/color.hpp>
 #include <coil/render/draw_list.hpp>
@@ -19,6 +21,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -155,6 +158,60 @@ TEST(TextField, TypingReplacesTheSelectionAndReportsEachChange) {
     EXPECT_EQ(h.field->text(), "ab");
     EXPECT_EQ(h.changes, (std::vector<std::string>{"a", "ab"}));
     EXPECT_EQ(h.commits, std::vector<std::string>{});
+}
+
+/// Whether the caret is drawn.
+bool showsCaret(const Harness& h) {
+    DrawList list;
+    h.field->paintTree(list);
+    const auto caret = h.field->caretBounds(h.field->buffer().caret());
+    return std::ranges::any_of(list.commands(), [&caret](const auto& command) {
+        const auto* const fill = std::get_if<coil::render::FillRect>(&command);
+        return fill != nullptr && fill->rect == caret;
+    });
+}
+
+/// A focused, empty field with a clock, whose caret changes every 500 ms.
+struct BlinkingField {
+    BlinkingField() {
+        h.context.setFrameScheduler(&frames);
+        h.focus();
+    }
+
+    /// Renders a frame after `time`. Returns whether it shows the caret.
+    bool after(std::chrono::milliseconds time) {
+        EXPECT_TRUE(clock.advance(time).has_value());
+        frames.frameBegins();
+        h.layOut();
+        const bool shown = showsCaret(h);
+        frames.frameRendered();
+        return shown;
+    }
+
+    coil::platform::testing::FakeClock clock;
+    coil::platform::FrameScheduler frames{clock, std::chrono::milliseconds{16}};
+    Harness h;
+};
+
+TEST(TextField, TheCaretBlinksUntilSomethingIsTyped) {
+    using std::chrono::milliseconds;
+    BlinkingField f;
+    EXPECT_TRUE(f.after(milliseconds{499}));
+    EXPECT_FALSE(f.after(milliseconds{1}));
+    EXPECT_EQ(f.frames.waitBudget(), milliseconds{500}) << "a frame for it to come back";
+    EXPECT_TRUE(f.after(milliseconds{500}));
+    EXPECT_FALSE(f.after(milliseconds{600}));
+    f.h.type("a");
+    EXPECT_TRUE(f.after(milliseconds{20}));
+}
+
+TEST(TextField, AFieldWithoutTheFocusAsksForNoFrames) {
+    using std::chrono::milliseconds;
+    BlinkingField f;
+    EXPECT_TRUE(f.after(milliseconds{0}));
+    f.h.blur();
+    EXPECT_FALSE(f.after(milliseconds{500}));
+    EXPECT_EQ(f.frames.waitBudget(), std::nullopt);
 }
 
 TEST(TextField, EnterAndLosingFocusCommitWhatChanged) {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <coil/platform/clock.hpp>
 #include <coil/render/color.hpp>
 #include <coil/render/text.hpp>
 #include <coil/widgets/alert_dialog.hpp>
@@ -29,6 +30,8 @@
 #include <coil/widgets/tooltip_layer.hpp>
 #include <coil/widgets/tree_view.hpp>
 #include <coil/widgets/widget_inspector.hpp>
+
+#include <chrono>
 
 namespace coil::widgets {
 
@@ -67,6 +70,8 @@ struct Theme {
     float rowHeight = 24.0F;
     /// Between neighbours, e.g. the fields of a panel.
     float spacing = 8.0F;
+    /// How long things take to move; 0 for a user who wants no motion.
+    platform::Clock::Duration motion = std::chrono::milliseconds{120};
 
     [[nodiscard]] TextStyle textStyle() const;
     [[nodiscard]] TextStyle dimTextStyle() const;

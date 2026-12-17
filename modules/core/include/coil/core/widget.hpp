@@ -9,6 +9,7 @@
 #include <coil/foundation/geometry.hpp>
 #include <coil/layout/box_constraints.hpp>
 #include <coil/layout/layout_element.hpp>
+#include <coil/platform/clock.hpp>
 #include <coil/platform/window_system.hpp>
 #include <coil/render/draw_list.hpp>
 #include <coil/render/painter.hpp>
@@ -183,6 +184,18 @@ public:
 protected:
     /// Registers this widget in `context`. Precondition: called on `context`'s UI thread.
     explicit Widget(UiContext& context);
+
+    /// The time of the context's frame scheduler, for what changes by itself; nullopt without one,
+    /// and then there is nothing to wait for.
+    [[nodiscard]] std::optional<platform::Clock::TimePoint> frameTime() const;
+
+    /// Asks for a frame after the one being laid out or painted, e.g. while something moves.
+    /// invalidate() asks only for the current one then. Nothing without a frame scheduler.
+    void requestNextFrame() const;
+
+    /// Asks for a frame once `delay` has passed, e.g. to blink. Nothing without a frame scheduler.
+    /// Precondition: `delay` >= 0.
+    void requestFrameAfter(platform::Clock::Duration delay) const;
 
     /// Default: stack. Measures every child with `constraints` and returns the largest width and
     /// height among them, constrained; with no children, the smallest size `constraints` allow.

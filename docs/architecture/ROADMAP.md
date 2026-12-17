@@ -91,7 +91,7 @@ A step is listed here once its commit is on `main`, so the list and the gates ag
 | 1.2, 1.3 | Done; used by `material_editor` and the content browser in `viewport` |
 | 1.4 | Done: tooltips, nested menus, dialogs with any buttons. Menus still stay inside their window; popup windows move to stage 5 |
 | 1.5, 1.6 | Done: `Theme`; `ImageView`; tinted, smooth, partial and nine-slice images in both renderers |
-| 2.1, 2.2 | Done: `Clipboard` port, `Edit` intents, `TextField`. The caret does not blink yet (5.2) |
+| 2.1, 2.2 | Done: `Clipboard` port, `Edit` intents, `TextField` |
 | 2.3 | Done: `Checkbox`, `RadioGroup`, `Slider`, `ProgressBar`, `NumberField`, `VectorField`; shown in the new `widget_gallery` example |
 | 2.4 | Done: `render::layoutText`; labels wrap, end in an ellipsis and take several lines; dialogs and tooltips wrap |
 | 2.5 | Done: `ActionSet` (one description for menus, tool buttons and shortcuts) and `Toolbar` |
@@ -105,4 +105,5 @@ A step is listed here once its commit is on `main`, so the list and the gates ag
 | 4.4 | Done: `Curve` and `CurveEditor`; a tone curve over the histogram in `video_editor`, and a row in `widget_gallery`. One key is selected at a time |
 | 4.5 | Done: `WidgetInspector`, in `widget_gallery` and `material_editor` (F12): the tree of widgets, a picker, and what each widget says about itself |
 | 4.6 | Done: `MenuStrip`, a `platform::MenuBar` inside the window. `material_editor` uses it where the platform has none, and everywhere with `--window-menus` |
-| 5.1 | Done: what is clipped away is no longer painted, and `frame_cost` prints what large interfaces cost. With OpenGL (release build, Apple silicon, 1600 x 1000) painting and drawing take under 2 ms in every scene, a graph of 2,000 nodes included. So partial layout and paint caching are left out until something needs them: laying out 10,000 rows outside a list, 6 ms, is the only cost they would save |
+| 5.1 | Done: what is clipped away is no longer painted, and `frame_cost` prints what large interfaces cost. With OpenGL (release build, Apple silicon, 1600 x 1000) painting and drawing take about 2 ms or less in every scene, a graph of 2,000 nodes included. So partial layout and paint caching are left out until something needs them: laying out 10,000 rows outside a list, 6 ms, is the only cost they would save |
+| 5.2 | Done: `Transition` (an eased value), `Widget::frameTime()`, `requestNextFrame()` and `requestFrameAfter()`. The caret blinks and an `Expander` folds smoothly; `Theme::motion` sets how fast, zero for not at all |

@@ -7,6 +7,7 @@
 #include <coil/foundation/geometry.hpp>
 #include <coil/layout/box_constraints.hpp>
 #include <coil/platform/clipboard.hpp>
+#include <coil/platform/clock.hpp>
 #include <coil/platform/input_source.hpp>
 #include <coil/platform/window_system.hpp>
 #include <coil/render/color.hpp>
@@ -108,7 +109,7 @@ Expected<void> LineEditor::showText(std::string_view text) {
     m_buffer = std::move(buffer);
     m_stops = stopsOf(m_line, m_buffer);
     m_committed = m_buffer.text();
-    invalidate();
+    touch();
     return {};
 }
 
@@ -118,20 +119,20 @@ Expected<void> LineEditor::showPlaceholder(std::string_view placeholder) {
         return std::unexpected{line.error()};
     }
     m_placeholder = std::move(*line);
-    invalidate();
+    touch();
     return {};
 }
 
 void LineEditor::setValid(bool valid) {
     if (valid != m_valid) {
         m_valid = valid;
-        invalidate();
+        touch();
     }
 }
 
 void LineEditor::selectAll() {
     static_cast<void>(m_buffer.apply(core::EditAction::SelectAll));
-    invalidate();
+    touch();
 }
 
 Rect LineEditor::textArea() const {
@@ -140,6 +141,18 @@ Rect LineEditor::textArea() const {
     return Rect{.origin = {.x = content.left() + pad.left, .y = content.top()},
                 .size = {.width = std::max(content.size.width - pad.left - pad.right, 0.0F),
                          .height = content.size.height}};
+}
+
+void LineEditor::touch() {
+    m_touched = frameTime().value_or(platform::Clock::TimePoint{});
+    invalidate();
+}
+
+std::optional<platform::Clock::Duration> LineEditor::sinceTouched() const {
+    const auto now = frameTime();
+    return now && m_focused && isEnabled() && m_style.blink > platform::Clock::Duration::zero()
+               ? std::optional{*now - m_touched}
+               : std::nullopt;
 }
 
 float LineEditor::caretX(std::size_t position) const {
@@ -173,7 +186,7 @@ void LineEditor::take(TextBuffer edited) {
         m_stops = stopsOf(m_line, edited);
     }
     m_buffer = std::move(edited);
-    invalidate();
+    touch();
     if (changed) {
         textChanged();
     }
@@ -232,7 +245,7 @@ core::Reply LineEditor::onPointerDown(const core::PointerDown& down) {
     } else {
         m_buffer.moveTo(at, down.modifiers.shift);
     }
-    invalidate();
+    touch();
     return core::Reply::handled().capturePointer();
 }
 
@@ -270,7 +283,7 @@ core::Reply LineEditor::onKey(const core::Intent& intent) {
             to = left ? m_buffer.selectionStart() : m_buffer.selectionEnd();
         }
         m_buffer.moveTo(to, false);
-        invalidate();
+        touch();
         return core::Reply::handled();
     }
     return core::Reply::unhandled();
@@ -286,7 +299,7 @@ core::Reply LineEditor::onIntent(const core::RoutedIntent& event) {
     if (std::holds_alternative<core::FocusLost>(intent)) {
         m_focused = false;
         m_selecting = false;
-        invalidate();
+        touch();
         commit();
         return core::Reply::handled();
     }
@@ -296,7 +309,7 @@ core::Reply LineEditor::onIntent(const core::RoutedIntent& event) {
     if (const auto* move = std::get_if<core::PointerMove>(&intent);
         move != nullptr && m_selecting) {
         m_buffer.moveTo(positionAt(move->position.x), true);
-        invalidate();
+        touch();
         return core::Reply::handled();
     }
     if (const auto* up = std::get_if<core::PointerUp>(&intent);
@@ -318,6 +331,9 @@ Size LineEditor::measureContent(const layout::BoxConstraints& constraints) {
 }
 
 void LineEditor::arrangeContent(Rect /*contentBounds*/) {
+    if (const auto since = sinceTouched()) {
+        requestFrameAfter(m_style.blink - (*since % m_style.blink));
+    }
     const float view = textArea().size.width;
     const float caret = caretX(m_buffer.caret());
     const float most = std::max(m_line.size.width + kCaretWidth - view, 0.0F);
@@ -356,7 +372,8 @@ void LineEditor::paint(render::Painter& painter) const {
     }
     painter.drawGlyphRun(Point{.x = area.left() - m_scroll, .y = caret.top() + line.baseline},
                          line.run, ink);
-    if (m_focused && isEnabled()) {
+    const auto since = sinceTouched();
+    if (m_focused && isEnabled() && (!since || (*since / m_style.blink) % 2 == 0)) {
         painter.fillRect(caret, m_style.text.color);
     }
     painter.popClip();

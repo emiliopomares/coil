@@ -343,7 +343,7 @@ void WidgetInspector::arrangeContent(Rect area) {
              .size = size});
     if (const core::Widget* const widget = context().resolve(m_selected);
         widget != nullptr && widget->bounds() != m_saidBounds) {
-        invalidate(); // This layout moved it: the next follow() says where.
+        requestNextFrame(); // This layout moved it: follow() says where before that.
     }
 }
 

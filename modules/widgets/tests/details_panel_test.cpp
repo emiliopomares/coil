@@ -8,6 +8,8 @@
 #include <coil/foundation/geometry.hpp>
 #include <coil/layout/box_constraints.hpp>
 #include <coil/layout/layout_element.hpp>
+#include <coil/platform/frame_scheduler.hpp>
+#include <coil/platform/testing/fake_clock.hpp>
 #include <coil/render/color.hpp>
 #include <coil/render/testing/fake_text_engine.hpp>
 #include <coil/widgets/color_model.hpp>
@@ -21,10 +23,13 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <cstddef>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -74,6 +79,63 @@ TEST(Expander, AClickOnItsHeaderFoldsItsContentAway) {
     expander.setExpanded(true);
     EXPECT_EQ(expander.measure(constraints).height, open);
     EXPECT_EQ(toggles, (std::vector<bool>{false})) << "not for the app's own change";
+}
+
+/// "Transform" over a label, with the theme's motion of 120 ms and a frame every 10 ms.
+struct MovingExpander {
+    MovingExpander() {
+        context.setFrameScheduler(&frames);
+        auto made = Expander::create(context, engine, theme.expanderStyle(), "Transform");
+        EXPECT_TRUE(made.has_value());
+        expander = std::move(made).value_or(nullptr);
+        content = &expander->setContent(
+            coil::widgets::Label::create(context, engine, theme.textStyle(), "Inside")
+                .value_or(nullptr));
+        router = std::make_unique<IntentRouter>(context, expander->handle());
+    }
+
+    /// Its height after `time`, having rendered a frame.
+    float after(std::chrono::milliseconds time) {
+        EXPECT_TRUE(clock.advance(time).has_value());
+        const float height = expander
+                                 ->measure(coil::layout::BoxConstraints::create(0, 200, 0, 500)
+                                               .value_or(coil::layout::BoxConstraints{}))
+                                 .height;
+        EXPECT_TRUE(coil::layout::layoutRoot(*expander, {.width = 200.0F, .height = height}));
+        frames.frameRendered();
+        return height;
+    }
+
+    coil::platform::testing::FakeClock clock;
+    coil::platform::FrameScheduler frames{clock, std::chrono::milliseconds{10}};
+    UiContext context;
+    FakeTextEngine engine;
+    Theme theme{.font = engine.addFont({})};
+    std::unique_ptr<Expander> expander;
+    Widget* content = nullptr;
+    std::unique_ptr<IntentRouter> router;
+};
+
+TEST(Expander, FoldsOverSomeTimeAndCanTurnBackOnTheWay) {
+    using std::chrono::milliseconds;
+    MovingExpander m;
+    const float open = m.after(milliseconds{0});
+    EXPECT_EQ(m.frames.waitBudget(), std::nullopt) << "at rest";
+    click(*m.router, centre(m.expander->headerBounds()));
+    EXPECT_FALSE(m.expander->isExpanded());
+    const float half = m.after(milliseconds{60});
+    EXPECT_LT(half, open);
+    EXPECT_GT(half, m.theme.rowHeight);
+    EXPECT_EQ(m.frames.waitBudget(), milliseconds{10}) << "it goes on";
+    EXPECT_FLOAT_EQ(m.after(milliseconds{60}), m.theme.rowHeight);
+    EXPECT_FALSE(m.content->isVisible());
+    EXPECT_EQ(m.frames.waitBudget(), std::nullopt);
+    click(*m.router, centre(m.expander->headerBounds()));
+    EXPECT_TRUE(m.content->isVisible());
+    const float back = m.after(milliseconds{60});
+    click(*m.router, centre(m.expander->headerBounds()));
+    EXPECT_FLOAT_EQ(m.after(milliseconds{0}), back) << "from where it was";
+    EXPECT_FLOAT_EQ(m.after(milliseconds{120}), m.theme.rowHeight);
 }
 
 /// What the panel edits.

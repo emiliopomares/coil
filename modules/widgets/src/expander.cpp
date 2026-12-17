@@ -128,6 +128,7 @@ void Expander::setExpanded(bool expanded) {
         return;
     }
     m_expanded = expanded;
+    m_open.jumpTo(expanded ? 1.0F : 0.0F);
     if (m_content != nullptr) {
         m_content->setVisibility(expanded ? core::Visibility::Visible
                                           : core::Visibility::Collapsed);
@@ -136,10 +137,21 @@ void Expander::setExpanded(bool expanded) {
 }
 
 void Expander::toggle() {
+    const Transition before = m_open;
     setExpanded(!m_expanded);
+    if (const auto now = frameTime(); now && m_content != nullptr) {
+        m_open = before;
+        m_open.moveTo(m_expanded ? 1.0F : 0.0F, *now, m_style.duration);
+        m_content->setVisibility(core::Visibility::Visible); // Until it is folded.
+    }
     if (m_onToggle) {
         m_onToggle(m_expanded);
     }
+}
+
+float Expander::openShare() const {
+    const auto now = frameTime();
+    return now ? m_open.at(*now) : m_open.target();
 }
 
 Rect Expander::headerBounds() const {
@@ -152,10 +164,12 @@ Size Expander::measureContent(const BoxConstraints& constraints) {
             .value_or(BoxConstraints{});
     Size size = m_header->measure(loose);
     size.height = m_style.headerHeight;
-    if (m_content != nullptr && m_expanded) {
+    const float share = openShare();
+    if (m_content != nullptr && share > 0.0F) {
         const Size content = m_content->measure(loose);
+        m_contentHeight = content.height;
         size.width = std::max(size.width, content.width);
-        size.height += content.height;
+        size.height += content.height * share;
     }
     return constraints.constrain(size);
 }
@@ -165,10 +179,21 @@ void Expander::arrangeContent(Rect contentBounds) {
     const float header = std::min(m_style.headerHeight, size.height);
     place(*m_header,
           Rect{.origin = contentBounds.origin, .size = {.width = size.width, .height = header}});
-    if (m_content != nullptr && m_expanded) {
+    if (m_content == nullptr) {
+        return;
+    }
+    const float share = openShare();
+    if (share != m_open.target()) {
+        requestNextFrame();
+    }
+    if (share > 0.0F) {
+        // While it moves, its end is cut off by this widget's.
+        const float height = share < 1.0F ? m_contentHeight : size.height - header;
         place(*m_content,
               Rect{.origin = {.x = contentBounds.left(), .y = contentBounds.top() + header},
-                   .size = {.width = size.width, .height = size.height - header}});
+                   .size = {.width = size.width, .height = height}});
+    } else {
+        m_content->setVisibility(core::Visibility::Collapsed);
     }
 }
 

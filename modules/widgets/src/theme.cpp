@@ -238,6 +238,7 @@ ExpanderStyle Theme::expanderStyle() const {
     style.arrow = dimText;
     style.focusRing = focusRing;
     style.headerHeight = rowHeight;
+    style.duration = motion;
     return style;
 }
 

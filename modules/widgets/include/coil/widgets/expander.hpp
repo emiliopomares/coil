@@ -5,9 +5,11 @@
 #include <coil/foundation/error.hpp>
 #include <coil/foundation/geometry.hpp>
 #include <coil/layout/box_constraints.hpp>
+#include <coil/platform/clock.hpp>
 #include <coil/render/color.hpp>
 #include <coil/render/text_shaper.hpp>
 #include <coil/widgets/label.hpp>
+#include <coil/widgets/transition.hpp>
 
 #include <concepts>
 #include <functional>
@@ -26,6 +28,8 @@ struct ExpanderStyle {
     float headerHeight = 24.0F;
     /// Left of the arrow, and between it and the title.
     float padding = 8.0F;
+    /// How long its content takes to fold or unfold when the user asks for it.
+    platform::Clock::Duration duration{};
 };
 
 /// A header with a title over some content, which a click on the header folds away and shows
@@ -80,7 +84,12 @@ private:
     ExpanderStyle m_style;
     Header* m_header = nullptr;        ///< A child.
     core::Widget* m_content = nullptr; ///< A child, if there is one.
+    /// How much of the content shows now, from 0 to 1.
+    [[nodiscard]] float openShare() const;
+
     bool m_expanded = true;
+    Transition m_open{1.0F};
+    float m_contentHeight = 0.0F; ///< Unfolded.
     std::function<void(bool)> m_onToggle;
 };
 

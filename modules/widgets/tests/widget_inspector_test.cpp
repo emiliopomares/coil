@@ -8,7 +8,9 @@
 #include <coil/foundation/geometry.hpp>
 #include <coil/layout/box_constraints.hpp>
 #include <coil/layout/layout_element.hpp>
+#include <coil/platform/frame_scheduler.hpp>
 #include <coil/platform/input_source.hpp>
+#include <coil/platform/testing/fake_clock.hpp>
 #include <coil/platform/window_system.hpp>
 #include <coil/render/draw_list.hpp>
 #include <coil/render/testing/fake_text_engine.hpp>
@@ -18,8 +20,10 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <variant>
@@ -226,6 +230,27 @@ TEST(WidgetInspector, ItFollowsWhatChangesAndForgetsWidgetsThatAreGone) {
     EXPECT_FALSE(h.shows("button \"Store\""));
     EXPECT_TRUE(h.inspector->selected().isNull());
     EXPECT_EQ(h.inspector->details(), "");
+}
+
+TEST(WidgetInspector, AWidgetThatALayoutMovesGetsAnotherFrameForItsDetails) {
+    const coil::platform::testing::FakeClock clock;
+    coil::platform::FrameScheduler frames{clock, std::chrono::milliseconds{10}};
+    Harness h;
+    h.context.setFrameScheduler(&frames);
+    h.inspector->setOpen(true);
+    h.inspector->select(h.button->handle());
+    h.update();
+    frames.frameRendered();
+    EXPECT_EQ(frames.waitBudget(), std::nullopt);
+    h.button->place.origin.x = 50.0F;
+    h.layOut();
+    frames.frameRendered();
+    EXPECT_NE(frames.waitBudget(), std::nullopt);
+    h.update();
+    EXPECT_TRUE(h.inspector->details().contains("Place: 50.0, 10.0"));
+    frames.frameRendered();
+    EXPECT_EQ(frames.waitBudget(), std::nullopt);
+    h.context.setFrameScheduler(nullptr);
 }
 
 TEST(WidgetInspector, ItsButtonsMoveAndCloseIt) {

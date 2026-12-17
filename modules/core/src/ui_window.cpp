@@ -166,6 +166,7 @@ IntentRouter& UiWindow::router() noexcept {
 
 Expected<void> UiWindow::renderFrame() {
     COIL_EXPECTS(m_context->isUiThread());
+    m_context->frameScheduler()->frameBegins();
     if (Expected<void> synced = syncTarget(); !synced) {
         return synced;
     }

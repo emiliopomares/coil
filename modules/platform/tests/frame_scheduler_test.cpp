@@ -216,6 +216,48 @@ TEST(FrameScheduler, ADelayedRequestIsDueWhenItsTimeComes) {
     EXPECT_EQ(scheduler.waitBudget(), ms(16)) << "frames keep their distance";
 }
 
+TEST(FrameScheduler, ANextFrameOutlivesTheOneBeingRendered) {
+    FakeClock clock;
+    FrameScheduler scheduler(clock, kInterval);
+    scheduler.frameBegins();
+    scheduler.requestFrame();
+    scheduler.frameRendered();
+    EXPECT_EQ(scheduler.waitBudget(), std::nullopt) << "that one was for the frame itself";
+    scheduler.frameBegins();
+    scheduler.requestNextFrame();
+    scheduler.frameRendered();
+    EXPECT_EQ(scheduler.waitBudget(), kInterval);
+    advance(clock, kInterval);
+    scheduler.frameRendered();
+    EXPECT_EQ(scheduler.waitBudget(), std::nullopt) << "just once";
+}
+
+TEST(FrameScheduler, ADelayThatEndsWhileAFrameIsRenderedGetsAnotherFrame) {
+    FakeClock clock;
+    FrameScheduler scheduler(clock, kInterval);
+    scheduler.frameBegins();
+    scheduler.requestFrameAfter(ms(2));
+    advance(clock, ms(5));
+    EXPECT_EQ(scheduler.now(), clock.now());
+    scheduler.frameRendered();
+    EXPECT_EQ(scheduler.waitBudget(), kInterval);
+}
+
+TEST(FrameScheduler, AFrameForADelayCanAskForTheNextDelay) {
+    FakeClock clock;
+    FrameScheduler scheduler(clock, kInterval);
+    scheduler.requestFrameAfter(ms(500));
+    for (int blink = 0; blink < 3; ++blink) {
+        advance(clock, ms(500));
+        EXPECT_TRUE(scheduler.frameDue());
+        scheduler.frameBegins();
+        EXPECT_TRUE(scheduler.frameDue()) << "until it is rendered";
+        scheduler.requestFrameAfter(ms(500));
+        scheduler.frameRendered();
+        EXPECT_EQ(scheduler.waitBudget(), ms(500));
+    }
+}
+
 TEST(FrameSchedulerDeathTest, AC7_Preconditions) {
     GTEST_FLAG_SET(death_test_style, "threadsafe");
     EXPECT_DEATH(

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <optional>
+#include <utility>
 
 namespace coil::platform {
 
@@ -51,6 +52,10 @@ void FrameScheduler::requestFrame() {
     m_requested = true; // Rule 2.
 }
 
+void FrameScheduler::requestNextFrame() {
+    m_nextRequested = true;
+}
+
 void FrameScheduler::requestFrameAfter(Clock::Duration delay) {
     COIL_EXPECTS(delay >= Clock::Duration::zero());
     const Clock::TimePoint at = m_clock->now() + delay;
@@ -69,16 +74,29 @@ bool FrameScheduler::frameDue() const {
     return waitBudget() == Clock::Duration::zero(); // Rule 3.
 }
 
+Clock::TimePoint FrameScheduler::now() const {
+    return m_clock->now();
+}
+
+void FrameScheduler::frameBegins() {
+    if (m_wakeAt && *m_wakeAt <= m_clock->now()) {
+        m_wakeAt.reset(); // This is its frame. What is asked for from here on is for a later one.
+        m_requested = true;
+    }
+    m_rendering = true;
+}
+
 void FrameScheduler::frameRendered() {
     m_lastFrame = m_clock->now(); // Rule 5.
-    m_requested = false;
-    if (m_wakeAt && *m_wakeAt <= *m_lastFrame) {
+    m_requested = std::exchange(m_nextRequested, false);
+    const bool begun = std::exchange(m_rendering, false);
+    if (!begun && m_wakeAt && *m_wakeAt <= *m_lastFrame) {
         m_wakeAt.reset();
     }
 }
 
 std::optional<Clock::Duration> FrameScheduler::waitBudget() const {
-    const bool wanted = m_requested || m_tokens > 0;
+    const bool wanted = m_requested || m_nextRequested || m_tokens > 0;
     if (!wanted && !m_wakeAt) {
         return std::nullopt; // Rule 6: no frame wanted.
     }
