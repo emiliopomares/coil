@@ -34,6 +34,10 @@ struct TextLayoutOptions {
 struct TextLayout {
     Size size;                       ///< The widest line by the height of all. DIPs.
     std::vector<MeasuredText> lines; ///< At least one; empty lines have no glyphs.
+    /// Where each line starts in the text laid out, a byte offset; one per line. A line holds the
+    /// text up to the next one's start, with the spaces it ends in and its line break, which it
+    /// does not show.
+    std::vector<std::size_t> starts;
 
     friend bool operator==(const TextLayout&, const TextLayout&) = default;
 };

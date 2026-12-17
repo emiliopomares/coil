@@ -6,6 +6,7 @@
 #include <coil/render/text_shaper.hpp>
 #include <coil/widgets/line_editor.hpp>
 
+#include <cstddef>
 #include <functional>
 #include <memory>
 #include <string>
@@ -13,7 +14,8 @@
 
 namespace coil::widgets {
 
-/// A LineEditor for text of any kind: every edit calls onChange, and each commit onCommit.
+/// A LineEditor for text of any kind, on one line or several: every edit calls onChange, and each
+/// commit onCommit.
 class TextField : public LineEditor {
     struct ConstructionKey {
         explicit ConstructionKey() = default;
@@ -25,9 +27,16 @@ public:
     create(core::UiContext& context, const render::TextShaper& shaper,
            platform::Clipboard* clipboard, TextFieldStyle style, std::string_view text = {});
 
-    /// For create() only (passkey).
+    /// A field of several lines, `rows` of which show, the text wrapped at its width. Fails as
+    /// create() does. Precondition: `rows` > 0.
+    [[nodiscard]] static Expected<std::unique_ptr<TextField>>
+    createMultiLine(core::UiContext& context, const render::TextShaper& shaper,
+                    platform::Clipboard* clipboard, TextFieldStyle style, std::size_t rows,
+                    std::string_view text = {});
+
+    /// For create() and createMultiLine() only (passkey). `rows` 0 for one line.
     TextField(ConstructionKey key, core::UiContext& context, const render::TextShaper& shaper,
-              platform::Clipboard* clipboard, TextFieldStyle style);
+              platform::Clipboard* clipboard, TextFieldStyle style, std::size_t rows = 0);
 
     /// Replaces the text, as if it had been committed, without calling back. Fails as create()
     /// does, changing nothing.

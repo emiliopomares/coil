@@ -195,6 +195,12 @@ public:
             *m_context, *m_services->shaper, m_services->clipboard, m_theme.textFieldStyle(), text);
     }
 
+    [[nodiscard]] Expected<std::unique_ptr<coil::widgets::TextField>>
+    notesField(std::size_t rows) const {
+        return coil::widgets::TextField::createMultiLine(
+            *m_context, *m_services->shaper, m_services->clipboard, m_theme.textFieldStyle(), rows);
+    }
+
     [[nodiscard]] Expected<std::unique_ptr<coil::widgets::NumberField>>
     numberField(const coil::widgets::NumberFieldOptions& options) const {
         return coil::widgets::NumberField::create(*m_context, *m_services->shaper,
@@ -336,6 +342,16 @@ void addText(Builder& build, coil::widgets::GridPanel& grid, const Report& repor
                   field.setTooltip("Spaces are not accepted");
                   field.setOnChange([&field](const std::string& text) {
                       field.setValid(!text.empty() && !text.contains(' '));
+                  });
+              });
+    constexpr std::size_t kNoteRows = 3;
+    build.add(build.row(grid, "Several lines"), build.notesField(kNoteRows),
+              [&build, &report](TextField& field) {
+                  build.check(field.setPlaceholder("Notes about the material"));
+                  build.fill(field);
+                  field.setOnCommit([report](const std::string& text) {
+                      const auto lines = std::ranges::count(text, '\n') + 1;
+                      report(std::format("Notes are {} line{}", lines, lines == 1 ? "" : "s"));
                   });
               });
 }
@@ -632,12 +648,12 @@ Expected<Tree> buildTree(coil::core::UiContext& context, const AppServices& serv
     build.check((*grid)->setModifiers(coil::layout::ModifierChain{}.then(coil::layout::padding(
         coil::foundation::Insets{.left = 20.0F, .top = 20.0F, .right = 20.0F, .bottom = 20.0F}))));
     addButtons(build, **grid, report);
+    addSize(build, **grid, *tree.root, layers);
     addChoices(build, **grid, report);
     addLabels(build, **grid);
     addText(build, **grid, report);
     addNumbers(build, **grid, report);
     addColors(build, **grid, layers, report);
-    addSize(build, **grid, *tree.root, layers);
     addCurve(build, **grid, report);
     auto notifications = std::make_unique<coil::widgets::NotificationLayer>(
         context, *services.shaper, *services.clock, theme.notificationStyle());

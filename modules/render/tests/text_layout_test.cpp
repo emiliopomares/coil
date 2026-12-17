@@ -73,6 +73,24 @@ TEST(TextLayout, WrapsAfterSpacesHyphensAndSlashes) {
     EXPECT_EQ(laidOut("ab cd\nef gh", TextFlow::Wrap, 3), (Lines{"ab", "cd", "ef", "gh"}));
 }
 
+/// Where each line of `text` starts, in lines of `characters` at most.
+std::vector<std::size_t> startsOf(std::string_view text, float characters) {
+    FakeTextEngine engine;
+    const Expected<TextLayout> layout =
+        layoutText(engine, engine.addFont({}), kSize, text,
+                   {.flow = TextFlow::Wrap, .maxWidth = characters * 10.0F});
+    return layout ? layout->starts : std::vector<std::size_t>{};
+}
+
+TEST(TextLayout, TellsWhereEachLineStarts) {
+    EXPECT_EQ(startsOf("one\n\ntwo", 9), (std::vector<std::size_t>{0, 4, 5}));
+    EXPECT_EQ(startsOf("ab cd\nef gh", 3), (std::vector<std::size_t>{0, 3, 6, 9}));
+    EXPECT_EQ(startsOf("the quick   brown", 9), (std::vector<std::size_t>{0, 12}))
+        << "the spaces belong to the line they end";
+    EXPECT_EQ(startsOf("abcdefg", 3), (std::vector<std::size_t>{0, 3, 6}));
+    EXPECT_EQ(startsOf("", 3), std::vector<std::size_t>{0});
+}
+
 TEST(TextLayout, BreaksAWordThatIsWiderThanALine) {
     EXPECT_EQ(laidOut("a abcdefg h", TextFlow::Wrap, 3), (Lines{"a", "abc", "def", "g h"}));
     EXPECT_EQ(laidOut("abc", TextFlow::Wrap, 0), (Lines{"a", "b", "c"})) << "one at least";

@@ -60,8 +60,10 @@ public:
         , m_size{size}
         , m_options{options} {}
 
-    /// Adds the lines of `paragraph`, which has no line breaks. `last` if nothing follows it.
-    [[nodiscard]] Expected<void> add(std::string_view paragraph, bool last) {
+    /// Adds the lines of `paragraph`, which has no line breaks and starts at byte `start` of the
+    /// text. `last` if nothing follows it.
+    [[nodiscard]] Expected<void> add(std::string_view paragraph, std::size_t start, bool last) {
+        m_start = start;
         while (!isFull()) {
             const bool lastLine = m_layout.lines.size() + 1 == m_options.maxLines;
             Expected<MeasuredText> whole = measured(paragraph);
@@ -86,6 +88,7 @@ public:
             }
             append(std::move(*line));
             paragraph.remove_prefix(end);
+            m_start += end;
             if (paragraph.empty()) {
                 break; // Only spaces were left.
             }
@@ -108,6 +111,7 @@ private:
         m_layout.size.width = std::max(m_layout.size.width, line.size.width);
         m_layout.size.height += line.size.height;
         m_layout.lines.push_back(std::move(line));
+        m_layout.starts.push_back(m_start);
     }
 
     /// Adds as much of `paragraph` as fits with an ellipsis after it.
@@ -160,6 +164,7 @@ private:
     float m_size;
     TextLayoutOptions m_options;
     TextLayout m_layout;
+    std::size_t m_start = 0; ///< Where the next line starts in the text.
 };
 
 } // namespace
@@ -168,16 +173,19 @@ Expected<TextLayout> layoutText(const TextShaper& shaper, FontId font, float siz
                                 std::string_view utf8, const TextLayoutOptions& options) {
     COIL_EXPECTS(!std::isnan(options.maxWidth));
     LineBreaker breaker{shaper, font, size, options};
+    std::size_t start = 0;
     while (true) {
-        const std::size_t end = utf8.find('\n');
+        const std::size_t end = utf8.find('\n', start);
         const bool last = end == std::string_view::npos;
-        if (const Expected<void> added = breaker.add(utf8.substr(0, end), last); !added) {
+        const std::string_view paragraph =
+            utf8.substr(start, last ? std::string_view::npos : end - start);
+        if (const Expected<void> added = breaker.add(paragraph, start, last); !added) {
             return std::unexpected{added.error()};
         }
         if (last || breaker.isFull()) {
             return breaker.take();
         }
-        utf8.remove_prefix(end + 1);
+        start = end + 1;
     }
 }
 

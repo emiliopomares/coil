@@ -188,6 +188,13 @@ TEST(WidgetGallery, ClicksReachTheirWidgetsAndAreReported) {
                 {.report = "Plain was clicked", .text = {}, .typed = {}, .key = {}}});
 }
 
+TEST(WidgetGallery, NotesTakeSeveralLines) {
+    expectRuns(
+        {{.report = {}, .text = "Notes about the material", .typed = "Grain", .key = Key::Enter},
+         {.report = {}, .text = {}, .typed = "Knots", .key = Key::Tab},
+         {.report = "Notes are 2 lines", .text = {}, .typed = {}, .key = {}}});
+}
+
 TEST(WidgetGallery, TextAndNumbersAreTyped) {
     expectRuns({{.report = {}, .text = "Name of the material", .typed = "Oak", .key = Key::Enter},
                 {.report = "Name is \"Oak\"", .text = "40.0", .typed = "75", .key = Key::Enter},

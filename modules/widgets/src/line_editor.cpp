@@ -14,6 +14,7 @@
 #include <coil/render/draw_list.hpp>
 #include <coil/render/painter.hpp>
 #include <coil/render/text.hpp>
+#include <coil/render/text_layout.hpp>
 #include <coil/render/text_measure.hpp>
 #include <coil/render/text_shaper.hpp>
 #include <coil/widgets/line_editor.hpp>
@@ -44,28 +45,55 @@ constexpr float kCaretWidth = 1.5F;
 constexpr float kComposeUnderline = 1.0F;
 constexpr float kConvertUnderline = 2.0F;
 
-/// `text` on one line: line breaks and tabs become spaces, other control characters go.
-std::string onOneLine(std::string_view text) {
-    std::string line;
+/// How far the wheel scrolls per step, in lines.
+constexpr float kLinesPerScroll = 3.0F;
+
+/// `text` as the widget takes it: tabs become spaces, and line breaks too unless `lines`; other
+/// control characters go.
+std::string cleaned(std::string_view text, bool lines) {
+    std::string kept;
     for (const char byte : text) {
         const auto code = static_cast<unsigned char>(byte);
-        if (byte == '\n' || byte == '\t') {
-            line += ' ';
+        if (byte == '\n') {
+            kept += lines ? '\n' : ' ';
+        } else if (byte == '\t') {
+            kept += ' ';
         } else if (code >= 0x20U && code != 0x7FU) {
-            line += byte;
+            kept += byte;
         }
     }
-    return line;
+    return kept;
+}
+
+/// The start of the code point after the one at `position` in UTF-8 `text`.
+std::size_t nextCodePoint(std::string_view text, std::size_t position) {
+    ++position;
+    while (position < text.size() &&
+           (static_cast<unsigned char>(text.at(position)) & 0xC0U) == 0x80U) {
+        ++position;
+    }
+    return position;
+}
+
+/// How many bytes of `line` (a line's text with its line break, if any) the line shows: all but
+/// the line break and the spaces it ends in.
+std::size_t shownLength(std::string_view line) {
+    if (line.ends_with('\n')) {
+        line.remove_suffix(1);
+    }
+    const std::size_t last = line.find_last_not_of(' ');
+    return last == std::string_view::npos ? 0 : last + 1;
 }
 
 } // namespace
 
 LineEditor::LineEditor(core::UiContext& context, const render::TextShaper& shaper,
-                       platform::Clipboard* clipboard, TextFieldStyle style)
+                       platform::Clipboard* clipboard, TextFieldStyle style, std::size_t rows)
     : Widget(context)
     , m_shaper{&shaper}
     , m_clipboard{clipboard}
-    , m_style{style} {
+    , m_style{style}
+    , m_rows{rows} {
     setFocusable(true);
 }
 
@@ -73,46 +101,96 @@ Expected<render::MeasuredText> LineEditor::measured(std::string_view text) const
     return render::measureText(*m_shaper, m_style.text.font, m_style.text.size, text);
 }
 
-std::vector<LineEditor::Stop> LineEditor::stopsOf(const render::MeasuredText& line,
-                                                  const TextBuffer& buffer) {
+Expected<render::TextLayout> LineEditor::layoutOf(std::string_view text) const {
+    render::TextLayoutOptions options;
+    if (isMultiLine()) {
+        options.flow = render::TextFlow::Wrap;
+        options.maxWidth = m_wrapWidth;
+    }
+    return render::layoutText(*m_shaper, m_style.text.font, m_style.text.size, text, options);
+}
+
+namespace {
+
+/// Appends to `stops` those of `measured`, line `line` of `text` from byte `start` to `end`,
+/// which it shows up to `shownEnd`.
+template <typename Stop>
+void addLineStops(std::vector<Stop>& stops, const render::MeasuredText& measured,
+                  std::string_view text, std::size_t line, std::size_t start, std::size_t end,
+                  std::size_t shownEnd) {
     // A cluster is what the font draws as one: usually a character, but a ligature holds several,
     // which then share its width evenly.
     std::vector<Stop> clusters;
-    for (const render::ShapedGlyph& glyph : line.run.glyphs) {
-        if (clusters.empty() || glyph.cluster > clusters.back().position) {
-            clusters.push_back({.position = glyph.cluster, .x = glyph.position.x});
+    for (const render::ShapedGlyph& glyph : measured.run.glyphs) {
+        const std::size_t at = start + glyph.cluster;
+        if (clusters.empty() || at > clusters.back().position) {
+            clusters.push_back({.position = at, .x = glyph.position.x, .line = line});
         }
     }
-    clusters.push_back({.position = buffer.text().size(), .x = line.run.advance});
-    std::vector<Stop> stops;
+    clusters.push_back({.position = shownEnd, .x = measured.run.advance, .line = line});
     for (auto from = clusters.begin(); std::next(from) != clusters.end(); ++from) {
         const Stop to = *std::next(from);
         std::vector<std::size_t> inside;
-        for (std::size_t at = from->position; at < to.position; at = buffer.after(at)) {
-            if (!extendsCharacter(buffer.text(), at)) { // Fonts may draw a mark on its own.
+        for (std::size_t at = from->position; at < to.position; at = nextCodePoint(text, at)) {
+            if (!extendsCharacter(text, at)) { // Fonts may draw a mark on its own.
                 inside.push_back(at);
             }
         }
         for (std::size_t index = 0; index < inside.size(); ++index) {
             const float share = static_cast<float>(index) / static_cast<float>(inside.size());
-            stops.push_back({.position = inside.at(index), .x = std::lerp(from->x, to.x, share)});
+            stops.push_back(
+                {.position = inside.at(index), .x = std::lerp(from->x, to.x, share), .line = line});
         }
     }
-    stops.push_back(clusters.back());
+    // The spaces it ends in and its line break stand at its end; the next line's start is its.
+    for (std::size_t at = shownEnd; at < end; at = nextCodePoint(text, at)) {
+        if (!extendsCharacter(text, at)) {
+            stops.push_back({.position = at, .x = measured.run.advance, .line = line});
+        }
+    }
+}
+
+} // namespace
+
+std::vector<LineEditor::Stop> LineEditor::stopsOf(const render::TextLayout& layout,
+                                                  std::string_view text) {
+    std::vector<Stop> stops;
+    for (std::size_t line = 0; line < layout.lines.size(); ++line) {
+        const render::MeasuredText& measured = layout.lines.at(line);
+        const std::size_t start = layout.starts.at(line);
+        const bool last = line + 1 == layout.lines.size();
+        const std::size_t end = last ? text.size() : layout.starts.at(line + 1);
+        const std::size_t shownEnd = start + shownLength(text.substr(start, end - start));
+        addLineStops(stops, measured, text, line, start, end, shownEnd);
+        if (last) {
+            stops.push_back({.position = text.size(), .x = measured.run.advance, .line = line});
+        }
+    }
     return stops;
 }
 
-Expected<void> LineEditor::showText(std::string_view text) {
-    m_composing.clear();
-    TextBuffer buffer{onOneLine(text)};
-    Expected<render::MeasuredText> line = measured(buffer.text());
-    if (!line) {
-        return std::unexpected{line.error()};
+bool LineEditor::relayout(std::string_view shown) {
+    Expected<render::TextLayout> laidOut = layoutOf(shown);
+    if (!laidOut) {
+        return false;
     }
-    m_line = std::move(*line);
+    m_layout = std::move(*laidOut);
+    m_stops = stopsOf(m_layout, shown);
+    return true;
+}
+
+Expected<void> LineEditor::showText(std::string_view text) {
+    TextBuffer buffer{cleaned(text, isMultiLine())};
+    Expected<render::TextLayout> laidOut = layoutOf(buffer.text());
+    if (!laidOut) {
+        return std::unexpected{laidOut.error()};
+    }
+    m_composing.clear();
+    m_layout = std::move(*laidOut);
+    m_stops = stopsOf(m_layout, buffer.text());
     m_buffer = std::move(buffer);
-    m_stops = stopsOf(m_line, m_buffer);
     m_committed = m_buffer.text();
+    m_scrollY = 0.0F;
     touch();
     return {};
 }
@@ -142,13 +220,21 @@ void LineEditor::selectAll() {
 Rect LineEditor::textArea() const {
     const Rect content = contentBounds();
     const foundation::Insets& pad = m_style.padding;
-    return Rect{.origin = {.x = content.left() + pad.left, .y = content.top()},
+    // One line is centred from top to bottom; several start below the padding.
+    const float top = isMultiLine() ? pad.top : 0.0F;
+    const float bottom = isMultiLine() ? pad.bottom : 0.0F;
+    return Rect{.origin = {.x = content.left() + pad.left, .y = content.top() + top},
                 .size = {.width = std::max(content.size.width - pad.left - pad.right, 0.0F),
-                         .height = content.size.height}};
+                         .height = std::max(content.size.height - top - bottom, 0.0F)}};
+}
+
+float LineEditor::lineHeight() const {
+    return m_layout.lines.empty() ? 0.0F : m_layout.lines.front().size.height;
 }
 
 void LineEditor::touch() {
     m_touched = frameTime().value_or(platform::Clock::TimePoint{});
+    m_followCaret = true;
     invalidate();
 }
 
@@ -159,35 +245,52 @@ std::optional<platform::Clock::Duration> LineEditor::sinceTouched() const {
                : std::nullopt;
 }
 
-float LineEditor::caretX(std::size_t position) const {
+LineEditor::Stop LineEditor::stopAt(std::size_t position) const {
     const auto stop = std::ranges::lower_bound(m_stops, position, {}, &Stop::position);
-    return stop != m_stops.end() ? stop->x : m_line.size.width;
+    if (stop != m_stops.end()) {
+        return *stop;
+    }
+    return m_stops.empty() ? Stop{} : m_stops.back();
 }
 
-std::size_t LineEditor::positionAt(float x) const {
-    const float inLine = x - textArea().left() + m_scroll;
-    const auto nearest = std::ranges::min_element(
-        m_stops, {}, [inLine](const Stop& stop) { return std::abs(stop.x - inLine); });
-    return nearest != m_stops.end() ? nearest->position : 0;
+std::size_t LineEditor::nearestOn(std::size_t line, float x) const {
+    std::optional<Stop> nearest;
+    for (const Stop& stop : m_stops) {
+        if (stop.line == line && (!nearest || std::abs(stop.x - x) < std::abs(nearest->x - x))) {
+            nearest = stop;
+        }
+    }
+    return nearest ? nearest->position : 0;
+}
+
+std::size_t LineEditor::positionAt(Point point) const {
+    const Rect area = textArea();
+    std::size_t line = 0;
+    if (const float height = lineHeight(); isMultiLine() && height > 0.0F) {
+        const float row = std::floor((point.y - area.top() + m_scrollY) / height);
+        const auto most = static_cast<float>(m_layout.lines.size() - 1);
+        line = static_cast<std::size_t>(std::clamp(row, 0.0F, most));
+    }
+    return nearestOn(line, point.x - area.left() + m_scroll);
+}
+
+float LineEditor::lineTop(std::size_t line) const {
+    const Rect area = textArea();
+    const float height = lineHeight();
+    return isMultiLine() ? area.top() + (static_cast<float>(line) * height) - m_scrollY
+                         : area.top() + ((area.size.height - height) / 2.0F);
 }
 
 Rect LineEditor::caretBounds(std::size_t position) const {
-    const Rect area = textArea();
-    const float height = m_line.size.height;
-    return Rect{.origin = {.x = area.left() + caretX(position) - m_scroll,
-                           .y = area.top() + ((area.size.height - height) / 2.0F)},
-                .size = {.width = kCaretWidth, .height = height}};
+    const Stop stop = stopAt(position);
+    return Rect{.origin = {.x = textArea().left() + stop.x - m_scroll, .y = lineTop(stop.line)},
+                .size = {.width = kCaretWidth, .height = lineHeight()}};
 }
 
 void LineEditor::take(TextBuffer edited) {
     const bool changed = edited.text() != m_buffer.text();
-    if (changed) {
-        Expected<render::MeasuredText> line = measured(edited.text());
-        if (!line) {
-            return;
-        }
-        m_line = std::move(*line);
-        m_stops = stopsOf(m_line, edited);
+    if (changed && !relayout(edited.text())) {
+        return;
     }
     m_buffer = std::move(edited);
     touch();
@@ -197,31 +300,22 @@ void LineEditor::take(TextBuffer edited) {
 }
 
 void LineEditor::insert(std::string_view text) {
-    if (const std::string line = onOneLine(text); !line.empty()) {
+    if (const std::string kept = cleaned(text, isMultiLine()); !kept.empty()) {
         TextBuffer edited = m_buffer;
-        edited.insert(line);
+        edited.insert(kept);
         take(std::move(edited));
     }
 }
 
 std::string LineEditor::shownText(std::string_view composing) const {
     const std::string_view text = m_buffer.text();
+    if (composing.empty()) {
+        return std::string{text}; // Without a composition the selection shows.
+    }
     std::string shown{text.substr(0, m_buffer.selectionStart())};
     shown += composing;
     shown += text.substr(m_buffer.selectionEnd());
     return shown;
-}
-
-bool LineEditor::showComposed(std::string_view composing) {
-    // Without a composition the selection shows, not what would replace it.
-    const TextBuffer shown{composing.empty() ? m_buffer.text() : shownText(composing)};
-    Expected<render::MeasuredText> line = measured(shown.text());
-    if (!line) {
-        return false;
-    }
-    m_line = std::move(*line);
-    m_stops = stopsOf(m_line, shown);
-    return true;
 }
 
 std::size_t LineEditor::shownCaret() const {
@@ -229,14 +323,14 @@ std::size_t LineEditor::shownCaret() const {
 }
 
 void LineEditor::dropComposition() {
-    if (!m_composing.empty() && showComposed({})) {
+    if (!m_composing.empty() && relayout(m_buffer.text())) {
         m_composing.clear();
         touch();
     }
 }
 
 core::Reply LineEditor::onCompose(const core::ComposeText& compose) {
-    std::string text = onOneLine(compose.text);
+    std::string text = cleaned(compose.text, isMultiLine());
     if (text.empty()) {
         dropComposition();
         return core::Reply::handled();
@@ -244,7 +338,7 @@ core::Reply LineEditor::onCompose(const core::ComposeText& compose) {
     // Offsets into text that lost characters on the way to one line no longer say where they are.
     const bool kept = text.size() == compose.text.size();
     const std::size_t cursor = kept ? std::min(compose.cursor, text.size()) : text.size();
-    if (showComposed(text)) {
+    if (relayout(shownText(text))) {
         m_composeCursor = cursor;
         m_composeSelected = kept ? std::min(compose.selected, text.size() - cursor) : 0;
         m_composing = std::move(text);
@@ -268,7 +362,69 @@ void LineEditor::commit() {
     textCommitted();
 }
 
+std::ptrdiff_t LineEditor::page() const {
+    const float height = lineHeight();
+    const float rows = height > 0.0F ? std::floor(textArea().size.height / height) : 1.0F;
+    return std::max<std::ptrdiff_t>(static_cast<std::ptrdiff_t>(rows), 1);
+}
+
+core::Reply LineEditor::moveLines(std::ptrdiff_t lines, bool select) {
+    const Stop now = stopAt(m_buffer.caret());
+    const float x = m_wantedX.value_or(now.x);
+    const std::ptrdiff_t line = static_cast<std::ptrdiff_t>(now.line) + lines;
+    std::size_t to = 0;
+    if (std::cmp_greater_equal(line, m_layout.lines.size())) {
+        to = m_buffer.text().size();
+    } else if (line >= 0) {
+        to = nearestOn(static_cast<std::size_t>(line), x);
+    }
+    m_buffer.moveTo(to, select);
+    touch();
+    m_wantedX = x;
+    return core::Reply::handled();
+}
+
+core::Reply LineEditor::moveToLineEdge(bool end, bool select) {
+    const std::size_t line = stopAt(m_buffer.caret()).line;
+    std::optional<std::size_t> to;
+    for (const Stop& stop : m_stops) {
+        if (stop.line == line && (!to || end)) {
+            to = stop.position;
+        }
+    }
+    m_buffer.moveTo(to.value_or(m_buffer.caret()), select);
+    touch();
+    return core::Reply::handled();
+}
+
+std::optional<core::Reply> LineEditor::onLineEdit(core::EditAction action) {
+    using core::EditAction;
+    switch (action) {
+    case EditAction::MoveLineStart:
+    case EditAction::SelectLineStart:
+        return moveToLineEdge(false, action == EditAction::SelectLineStart);
+    case EditAction::MoveLineEnd:
+    case EditAction::SelectLineEnd:
+        return moveToLineEdge(true, action == EditAction::SelectLineEnd);
+    case EditAction::MovePageUp:
+        return moveLines(-page(), false);
+    case EditAction::MovePageDown:
+        return moveLines(page(), false);
+    case EditAction::SelectUp:
+        return moveLines(-1, true);
+    case EditAction::SelectDown:
+        return moveLines(1, true);
+    default:
+        return std::nullopt;
+    }
+}
+
 core::Reply LineEditor::onEdit(core::EditAction action) {
+    if (isMultiLine()) {
+        if (const std::optional<core::Reply> reply = onLineEdit(action)) {
+            return *reply;
+        }
+    }
     const bool takes = action == core::EditAction::Cut || action == core::EditAction::Copy;
     if (takes || action == core::EditAction::Paste) {
         if (m_clipboard == nullptr) {
@@ -296,7 +452,7 @@ core::Reply LineEditor::onPointerDown(const core::PointerDown& down) {
     if (down.button != platform::PointerButton::Primary) {
         return core::Reply::unhandled();
     }
-    const std::size_t at = positionAt(down.position.x);
+    const std::size_t at = positionAt(down.position);
     m_selecting = down.clicks <= 1;
     if (down.clicks == 2) {
         m_buffer.selectWord(at);
@@ -325,7 +481,12 @@ core::Reply LineEditor::onKey(const core::Intent& intent) {
         return onEdit(edit->action);
     }
     if (const auto* activate = std::get_if<core::Activate>(&intent)) {
-        if (!activate->typed) { // Otherwise the key is the space bar, and the space follows.
+        if (activate->typed) {
+            return core::Reply::handled(); // The key is the space bar, and the space follows.
+        }
+        if (isMultiLine()) {
+            insert("\n");
+        } else {
             commit();
         }
         return core::Reply::handled();
@@ -340,10 +501,16 @@ core::Reply LineEditor::onKey(const core::Intent& intent) {
         take(std::move(edited));
         return core::Reply::handled();
     }
-    if (const auto* navigate = std::get_if<core::Navigate>(&intent);
-        navigate != nullptr && (navigate->direction == core::NavigationDirection::Left ||
-                                navigate->direction == core::NavigationDirection::Right)) {
-        const bool left = navigate->direction == core::NavigationDirection::Left;
+    if (const auto* navigate = std::get_if<core::Navigate>(&intent)) {
+        return onNavigate(navigate->direction);
+    }
+    return core::Reply::unhandled();
+}
+
+core::Reply LineEditor::onNavigate(core::NavigationDirection direction) {
+    using core::NavigationDirection;
+    if (direction == NavigationDirection::Left || direction == NavigationDirection::Right) {
+        const bool left = direction == NavigationDirection::Left;
         std::size_t to =
             left ? m_buffer.before(m_buffer.caret()) : m_buffer.after(m_buffer.caret());
         if (m_buffer.hasSelection()) { // To the selection's edge, which drops it.
@@ -353,11 +520,47 @@ core::Reply LineEditor::onKey(const core::Intent& intent) {
         touch();
         return core::Reply::handled();
     }
+    if (isMultiLine() &&
+        (direction == NavigationDirection::Up || direction == NavigationDirection::Down)) {
+        return moveLines(direction == NavigationDirection::Up ? -1 : 1, false);
+    }
     return core::Reply::unhandled();
 }
 
+namespace {
+
+/// Whether `intent` moves the caret up or down, keeping to its x.
+bool movesByLines(const core::Intent& intent) {
+    if (const auto* navigate = std::get_if<core::Navigate>(&intent)) {
+        return navigate->direction == core::NavigationDirection::Up ||
+               navigate->direction == core::NavigationDirection::Down;
+    }
+    const auto* edit = std::get_if<core::Edit>(&intent);
+    return edit != nullptr && (edit->action == core::EditAction::MovePageUp ||
+                               edit->action == core::EditAction::MovePageDown ||
+                               edit->action == core::EditAction::SelectUp ||
+                               edit->action == core::EditAction::SelectDown);
+}
+
+} // namespace
+
 core::Reply LineEditor::onIntent(const core::RoutedIntent& event) {
     const core::Intent& intent = event.intent();
+    if (!movesByLines(intent)) {
+        m_wantedX.reset();
+    }
+    if (const auto* scroll = std::get_if<core::Scroll>(&intent);
+        scroll != nullptr && isMultiLine()) {
+        const float most = std::max(m_layout.size.height - textArea().size.height, 0.0F);
+        const float to =
+            std::clamp(m_scrollY - (scroll->deltaY * lineHeight() * kLinesPerScroll), 0.0F, most);
+        if (to == m_scrollY) {
+            return core::Reply::unhandled(); // For whatever the field is in.
+        }
+        m_scrollY = to;
+        invalidate();
+        return core::Reply::handled();
+    }
     if (std::holds_alternative<core::FocusGained>(intent)) {
         m_focused = true;
         selectAll(); // A press that gave the focus places the caret right after this.
@@ -376,7 +579,7 @@ core::Reply LineEditor::onIntent(const core::RoutedIntent& event) {
     }
     if (const auto* move = std::get_if<core::PointerMove>(&intent);
         move != nullptr && m_selecting) {
-        m_buffer.moveTo(positionAt(move->position.x), true);
+        m_buffer.moveTo(positionAt(move->position), true);
         touch();
         return core::Reply::handled();
     }
@@ -393,24 +596,81 @@ std::optional<platform::CursorShape> LineEditor::cursor(Point /*position*/) cons
 }
 
 Size LineEditor::measureContent(const layout::BoxConstraints& constraints) {
+    const float rows = isMultiLine() ? static_cast<float>(m_rows) : 1.0F;
     return constraints.constrain(
         Size{.width = m_style.width,
-             .height = m_line.size.height + m_style.padding.top + m_style.padding.bottom});
+             .height = (lineHeight() * rows) + m_style.padding.top + m_style.padding.bottom});
 }
 
 void LineEditor::arrangeContent(Rect /*contentBounds*/) {
     if (const auto since = sinceTouched()) {
         requestFrameAfter(m_style.blink - (*since % m_style.blink));
     }
+    if (isMultiLine()) {
+        if (const float width = textArea().size.width; width != m_wrapWidth) {
+            const float before = m_wrapWidth;
+            m_wrapWidth = width;
+            if (!relayout(shownText(m_composing))) {
+                m_wrapWidth = before;
+            }
+        }
+    }
+    scrollToCaret();
+}
+
+void LineEditor::scrollToCaret() {
+    const Stop caret = stopAt(shownCaret());
+    if (isMultiLine()) {
+        const float view = textArea().size.height;
+        const float height = lineHeight();
+        if (m_followCaret && m_focused) {
+            const float top = static_cast<float>(caret.line) * height;
+            m_scrollY = std::max(std::min(m_scrollY, top), top + height - view);
+        }
+        m_followCaret = false;
+        m_scrollY = std::clamp(m_scrollY, 0.0F, std::max(m_layout.size.height - view, 0.0F));
+        return;
+    }
     const float view = textArea().size.width;
-    const float caret = caretX(shownCaret());
-    const float most = std::max(m_line.size.width + kCaretWidth - view, 0.0F);
+    const float most = std::max(m_layout.size.width + kCaretWidth - view, 0.0F);
     if (!m_focused) {
         m_scroll = 0.0F; // At rest the start of the text shows.
         return;
     }
-    m_scroll = std::clamp(m_scroll, std::max(caret + kCaretWidth - view, 0.0F), caret);
+    m_scroll = std::clamp(m_scroll, std::max(caret.x + kCaretWidth - view, 0.0F), caret.x);
     m_scroll = std::min(m_scroll, most);
+}
+
+std::vector<Rect> LineEditor::spansOf(std::size_t from, std::size_t to) const {
+    const Stop first = stopAt(from);
+    const Stop last = stopAt(to);
+    std::vector<Rect> spans;
+    for (std::size_t line = first.line; line <= last.line && line < m_layout.lines.size(); ++line) {
+        const float left = line == first.line ? first.x : 0.0F;
+        const float right = line == last.line ? last.x : m_layout.lines.at(line).run.advance;
+        spans.push_back(
+            Rect{.origin = {.x = textArea().left() - m_scroll + left, .y = lineTop(line)},
+                 .size = {.width = right - left, .height = lineHeight()}});
+    }
+    return spans;
+}
+
+void LineEditor::underline(render::Painter& painter, std::size_t from, std::size_t to,
+                           float thickness, render::Color ink) const {
+    for (const Rect& span : spansOf(from, to)) {
+        painter.fillRect(Rect{.origin = {.x = span.left(), .y = span.bottom() - thickness},
+                              .size = {.width = span.size.width, .height = thickness}},
+                         ink);
+    }
+}
+
+void LineEditor::paintComposition(render::Painter& painter, render::Color ink) const {
+    const std::size_t start = m_buffer.selectionStart();
+    underline(painter, start, start + m_composing.size(), kComposeUnderline, ink);
+    if (m_composeSelected > 0) {
+        const std::size_t from = start + m_composeCursor;
+        underline(painter, from, from + m_composeSelected, kConvertUnderline, ink);
+    }
 }
 
 void LineEditor::paint(render::Painter& painter) const {
@@ -424,46 +684,37 @@ void LineEditor::paint(render::Painter& painter) const {
     painter.strokeBorder(box, radii, 1.0F, border);
     const Rect area = textArea();
     painter.pushClip(area);
-    const Rect caret = caretBounds(shownCaret());
     if (m_focused && m_buffer.hasSelection() && m_composing.empty()) {
-        const Rect from = caretBounds(m_buffer.selectionStart());
-        const float to = caretBounds(m_buffer.selectionEnd()).left();
-        painter.fillRect(Rect{.origin = from.origin,
-                              .size = {.width = to - from.left(), .height = from.size.height}},
-                         m_style.selection);
+        for (const Rect& span : spansOf(m_buffer.selectionStart(), m_buffer.selectionEnd())) {
+            painter.fillRect(span, m_style.selection);
+        }
     }
-    const bool empty = m_buffer.text().empty() && m_composing.empty();
-    const render::MeasuredText& line = empty ? m_placeholder : m_line;
-    render::Color ink = empty ? m_style.placeholder : m_style.text.color;
+    render::Color ink = m_style.text.color;
     if (!isEnabled()) {
         ink = m_style.disabledText;
     }
-    painter.drawGlyphRun(Point{.x = area.left() - m_scroll, .y = caret.top() + line.baseline},
-                         line.run, ink);
+    const float left = area.left() - m_scroll;
+    if (m_buffer.text().empty() && m_composing.empty()) {
+        const float top = lineTop(0);
+        painter.drawGlyphRun(Point{.x = left, .y = top + m_placeholder.baseline}, m_placeholder.run,
+                             isEnabled() ? m_style.placeholder : ink);
+    } else {
+        for (std::size_t line = 0; line < m_layout.lines.size(); ++line) {
+            const render::MeasuredText& shown = m_layout.lines.at(line);
+            const float top = lineTop(line);
+            if (top + shown.size.height >= area.top() && top <= area.bottom()) {
+                painter.drawGlyphRun(Point{.x = left, .y = top + shown.baseline}, shown.run, ink);
+            }
+        }
+    }
     if (!m_composing.empty()) {
-        paintComposition(painter, caret.bottom(), ink);
+        paintComposition(painter, ink);
     }
     const auto since = sinceTouched();
     if (m_focused && isEnabled() && (!since || (*since / m_style.blink) % 2 == 0)) {
-        painter.fillRect(caret, m_style.text.color);
+        painter.fillRect(caretBounds(shownCaret()), m_style.text.color);
     }
     painter.popClip();
-}
-
-void LineEditor::paintComposition(render::Painter& painter, float bottom, render::Color ink) const {
-    const auto underline = [&](std::size_t from, std::size_t to, float thickness) {
-        const float left = caretBounds(from).left();
-        const float right = caretBounds(to).left();
-        painter.fillRect(Rect{.origin = {.x = left, .y = bottom - thickness},
-                              .size = {.width = right - left, .height = thickness}},
-                         ink);
-    };
-    const std::size_t start = m_buffer.selectionStart();
-    underline(start, start + m_composing.size(), kComposeUnderline);
-    if (m_composeSelected > 0) {
-        const std::size_t from = start + m_composeCursor;
-        underline(from, from + m_composeSelected, kConvertUnderline);
-    }
 }
 
 core::AutomationInfo LineEditor::automationInfo() const {
