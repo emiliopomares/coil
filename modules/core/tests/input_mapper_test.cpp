@@ -298,7 +298,7 @@ TEST(Bindings, AC7_Defaults) {
     using coil::core::EditAction;
     constexpr KeyModifiers kControl{.control = true};
     constexpr KeyModifiers kControlShift{.shift = true, .control = true};
-    const std::array<std::pair<KeyChord, EditAction>, 21> editing{{
+    const std::array<std::pair<KeyChord, EditAction>, 25> editing{{
         {KeyChord{.key = Key::Left, .modifiers = kControl}, EditAction::MoveWordLeft},
         {KeyChord{.key = Key::Right, .modifiers = kControl}, EditAction::MoveWordRight},
         {KeyChord{.key = Key::Left, .modifiers = kControlShift}, EditAction::SelectWordLeft},
@@ -309,6 +309,10 @@ TEST(Bindings, AC7_Defaults) {
         {KeyChord{.key = Key::End}, EditAction::MoveLineEnd},
         {KeyChord{.key = Key::Home, .modifiers = kShift}, EditAction::SelectLineStart},
         {KeyChord{.key = Key::End, .modifiers = kShift}, EditAction::SelectLineEnd},
+        {KeyChord{.key = Key::PageUp}, EditAction::MovePageUp},
+        {KeyChord{.key = Key::PageDown}, EditAction::MovePageDown},
+        {KeyChord{.key = Key::Up, .modifiers = kShift}, EditAction::SelectUp},
+        {KeyChord{.key = Key::Down, .modifiers = kShift}, EditAction::SelectDown},
         {KeyChord{.key = Key::Backspace}, EditAction::DeleteLeft},
         {KeyChord{.key = Key::Delete}, EditAction::DeleteRight},
         {KeyChord{.key = Key::Backspace, .modifiers = kControl}, EditAction::DeleteWordLeft},

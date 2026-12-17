@@ -42,6 +42,10 @@ void bindEditing(Bindings& bindings, platform::ShortcutStyle style) {
     bind(Key::End, {}, EditAction::MoveLineEnd);
     bind(Key::Home, shifted({}), EditAction::SelectLineStart);
     bind(Key::End, shifted({}), EditAction::SelectLineEnd);
+    bind(Key::PageUp, {}, EditAction::MovePageUp);
+    bind(Key::PageDown, {}, EditAction::MovePageDown);
+    bind(Key::Up, shifted({}), EditAction::SelectUp);
+    bind(Key::Down, shifted({}), EditAction::SelectDown);
     bind(Key::Backspace, {}, EditAction::DeleteLeft);
     bind(Key::Delete, {}, EditAction::DeleteRight);
     bind(Key::Backspace, word, EditAction::DeleteWordLeft);

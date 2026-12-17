@@ -7,6 +7,7 @@
 #include <coil/widgets/checkbox.hpp>
 #include <coil/widgets/context_menu.hpp>
 #include <coil/widgets/dropdown.hpp>
+#include <coil/widgets/item_view.hpp>
 #include <coil/widgets/label.hpp>
 #include <coil/widgets/line_editor.hpp>
 #include <coil/widgets/panels.hpp>
@@ -64,6 +65,8 @@ struct Theme {
     [[nodiscard]] TooltipStyle tooltipStyle() const;
     [[nodiscard]] AlertDialogStyle dialogStyle() const;
     [[nodiscard]] ScrollBarStyle scrollBarStyle() const;
+    /// For lists and tiles.
+    [[nodiscard]] ItemViewStyle itemViewStyle() const;
     [[nodiscard]] TreeViewStyle treeStyle() const;
     /// For text and number fields.
     [[nodiscard]] TextFieldStyle textFieldStyle() const;

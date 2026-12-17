@@ -173,11 +173,16 @@ enum class EditAction : std::uint8_t {
     Copy,
     Paste,
     Undo,
-    Redo
+    Redo,
+    MovePageUp,
+    MovePageDown,
+    SelectUp,
+    SelectDown
 };
 
 /// Edit the focused text, or whatever else the focused widget can delete, copy or undo. A caret
-/// moves by one character with Navigate Left and Right.
+/// moves by one character with Navigate Left and Right. Lists take them too: a "Line" ends at the
+/// first and the last item.
 struct Edit {
     platform::WindowId window;
     EditAction action = EditAction::SelectAll;

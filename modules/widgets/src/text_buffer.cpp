@@ -298,6 +298,10 @@ bool TextBuffer::apply(core::EditAction action) {
         return restore(m_undo, m_redo);
     case core::EditAction::Redo:
         return restore(m_redo, m_undo);
+    case core::EditAction::MovePageUp:
+    case core::EditAction::MovePageDown:
+    case core::EditAction::SelectUp:
+    case core::EditAction::SelectDown:
     case core::EditAction::Cut:
     case core::EditAction::Copy:
     case core::EditAction::Paste:

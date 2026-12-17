@@ -5,6 +5,7 @@
 #include <coil/widgets/checkbox.hpp>
 #include <coil/widgets/context_menu.hpp>
 #include <coil/widgets/dropdown.hpp>
+#include <coil/widgets/item_view.hpp>
 #include <coil/widgets/label.hpp>
 #include <coil/widgets/line_editor.hpp>
 #include <coil/widgets/panels.hpp>
@@ -171,6 +172,16 @@ ScrollBarStyle Theme::scrollBarStyle() const {
     style.track = canvas;
     style.thumb = hovered;
     style.hoveredThumb = border;
+    return style;
+}
+
+ItemViewStyle Theme::itemViewStyle() const {
+    ItemViewStyle style;
+    style.background = field;
+    style.hovered = control;
+    style.selected = hovered;
+    style.focusedSelected = selection;
+    style.bar = scrollBarStyle();
     return style;
 }
 
