@@ -28,6 +28,10 @@ Most of what an editor needs is in `modules/widgets` already. Look there before 
 | Colours, sizes and widget styles | `Theme` (`theme.hpp`): take styles from `theme.buttonStyle()` and its siblings, and change a colour once, in the theme |
 | Text, wrapped or cut with an ellipsis | `Label` + `setFlow`; in your own `paint`, `render::layoutText` and `drawText` |
 | Values | `TextField`, `NumberField`, `VectorField`, `Slider`, `Checkbox`, `RadioGroup`, `ProgressBar`, `Dropdown` |
+| Colours | `ColorField`, or `ColorPicker` where there is room for it |
+| The properties of something | `DetailsPanel`: describe them, and it makes the rows |
+| Finding and going back | `SearchBox` with `matchesSearch` (and `TreeView::setFilter`), `Breadcrumbs` |
+| Something over the rest | `Popup` for any content, `NotificationLayer` for messages |
 | Commands in menus, tool bars and shortcuts | `ActionSet` + `Toolbar`, `ContextMenu`, `platform::MenuBar`: describe each action once |
 | Many items | `ListView`, `TileView`, `TableView` (only items in view have a widget), `TreeView` |
 | Choosing items | `ItemSelection`, with `SelectionMode::Multiple` for Shift and the command modifier |

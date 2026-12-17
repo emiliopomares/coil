@@ -27,6 +27,7 @@
 #include <coil/render/render_backend.hpp>
 #include <coil/widgets/actions.hpp>
 #include <coil/widgets/context_menu.hpp>
+#include <coil/widgets/notification_layer.hpp>
 #include <coil/widgets/panels.hpp>
 #include <coil/widgets/theme.hpp>
 #include <coil/widgets/toolbar.hpp>
@@ -158,7 +159,7 @@ void place(coil::core::Widget& widget, float height) {
     COIL_EXPECTS(placed);
 }
 
-/// The tool bar, the canvas and the status bar, under the context menu and the tooltips.
+/// The tool bar, the canvas and the status bar, under the context menu, notifications and tooltips.
 Tree buildTree(coil::core::UiContext& context, Document& document, const AppServices& services,
                const TextCache& text, const coil::widgets::ActionSet& actions) {
     const coil::widgets::Theme theme = themeOf(services);
@@ -175,6 +176,9 @@ Tree buildTree(coil::core::UiContext& context, Document& document, const AppServ
     tree.root->addChild(std::move(rows));
     tree.views.menu = &tree.root->addChild(
         coil::widgets::ContextMenu::create(context, *services.shaper, theme.menuStyle()));
+    tree.views.notifications =
+        &tree.root->addChild(std::make_unique<coil::widgets::NotificationLayer>(
+            context, *services.shaper, *services.clock, theme.notificationStyle()));
     tree.tooltips = &tree.root->addChild(std::make_unique<coil::widgets::TooltipLayer>(
         context, *services.shaper, *services.clock, theme.tooltipStyle()));
     return tree;

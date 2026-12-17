@@ -15,6 +15,7 @@
 #include <coil/widgets/item_view.hpp>
 #include <coil/widgets/label.hpp>
 #include <coil/widgets/line_editor.hpp>
+#include <coil/widgets/notification_layer.hpp>
 #include <coil/widgets/panels.hpp>
 #include <coil/widgets/popup.hpp>
 #include <coil/widgets/scroll_view.hpp>
@@ -52,7 +53,9 @@ struct Theme {
     render::Color onAccent = render::Color::fromHex(0xFFFFFFFFU);
     render::Color focusRing = render::Color::fromHex(0x8AB4F8FFU);
     render::Color selection = render::Color::fromHex(0x2B4F86FFU);
-    /// Values that are not accepted.
+    /// What went well, what to look out for, and what went wrong or is not accepted.
+    render::Color success = render::Color::fromHex(0x66BB6AFFU);
+    render::Color warning = render::Color::fromHex(0xF2C230FFU);
     render::Color error = render::Color::fromHex(0xE5534BFFU);
 
     float cornerRadius = 4.0F;
@@ -84,6 +87,7 @@ struct Theme {
     [[nodiscard]] SliderStyle sliderStyle() const;
     [[nodiscard]] ProgressBarStyle progressBarStyle() const;
     [[nodiscard]] ToolbarStyle toolbarStyle() const;
+    [[nodiscard]] NotificationStyle notificationStyle() const;
     [[nodiscard]] BreadcrumbsStyle breadcrumbsStyle() const;
     [[nodiscard]] PopupStyle popupStyle() const;
     [[nodiscard]] ColorPickerStyle colorPickerStyle() const;

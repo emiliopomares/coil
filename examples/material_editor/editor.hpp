@@ -13,6 +13,7 @@
 #include <coil/render/render_backend.hpp>
 #include <coil/render/surface.hpp>
 #include <coil/widgets/context_menu.hpp>
+#include <coil/widgets/notification_layer.hpp>
 
 #include <cstdint>
 #include <functional>
@@ -48,6 +49,7 @@ struct EditorViews {
     MaterialCanvas* canvas = nullptr;
     StatusBar* status = nullptr;
     coil::widgets::ContextMenu* menu = nullptr;
+    coil::widgets::NotificationLayer* notifications = nullptr;
 };
 
 /// The material editor's behaviour: runs commands, opens the context menus, imports pictures, and
@@ -107,6 +109,9 @@ public:
 
     /// Writes `line` to the log and the status bar.
     void say(std::string line);
+
+    /// Says what the user must not miss: also in a notification.
+    void announce(coil::widgets::NotificationKind kind, const std::string& line);
 
 private:
     void openNodeMenu(coil::foundation::Point at);

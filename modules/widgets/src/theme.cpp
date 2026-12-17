@@ -13,6 +13,7 @@
 #include <coil/widgets/item_view.hpp>
 #include <coil/widgets/label.hpp>
 #include <coil/widgets/line_editor.hpp>
+#include <coil/widgets/notification_layer.hpp>
 #include <coil/widgets/panels.hpp>
 #include <coil/widgets/popup.hpp>
 #include <coil/widgets/scroll_view.hpp>
@@ -221,6 +222,21 @@ ExpanderStyle Theme::expanderStyle() const {
     style.arrow = dimText;
     style.focusRing = focusRing;
     style.headerHeight = rowHeight;
+    return style;
+}
+
+NotificationStyle Theme::notificationStyle() const {
+    NotificationStyle style;
+    style.text = textStyle();
+    style.action = focusRing;
+    style.background = popup;
+    style.border = border;
+    style.close = dimText;
+    style.info = accent;
+    style.success = success;
+    style.warning = warning;
+    style.error = error;
+    style.spacing = spacing;
     return style;
 }
 

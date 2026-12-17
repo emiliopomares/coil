@@ -191,6 +191,12 @@ TEST(WidgetGallery, TextAndNumbersAreTyped) {
                 {.report = "Location is 1.00, 4.00, 0.00", .text = {}, .typed = {}, .key = {}}});
 }
 
+TEST(WidgetGallery, ANotificationComesUpAndItsActionClosesIt) {
+    expectRuns({{.report = {}, .text = "Warning", .typed = {}, .key = {}},
+                {.report = "Look at the corner", .text = "Keep their size", .typed = {}, .key = {}},
+                {.report = "The size is kept", .text = {}, .typed = {}, .key = {}}});
+}
+
 TEST(WidgetGallery, TheTableIsSortedByItsTitlesAndItsRowsAreSelected) {
     expectRuns({{.report = {}, .text = "Size", .typed = {}, .key = {}},
                 {.report = {}, .text = "1 kB", .typed = {}, .key = {}},

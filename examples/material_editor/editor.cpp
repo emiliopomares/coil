@@ -14,6 +14,7 @@
 #include <coil/platform/window_system.hpp>
 #include <coil/render/render_backend.hpp>
 #include <coil/widgets/context_menu.hpp>
+#include <coil/widgets/notification_layer.hpp>
 
 #include <algorithm>
 #include <cctype>
@@ -37,6 +38,7 @@ namespace {
 using coil::foundation::Expected;
 using coil::foundation::Point;
 using coil::widgets::MenuItem;
+using coil::widgets::NotificationKind;
 
 /// A ZoomIn or ZoomOut command multiplies or divides the zoom by this.
 constexpr float kZoomStep = 1.25F;
@@ -92,6 +94,15 @@ Editor::Editor(Document& document, EditorViews views, coil::render::RenderBacken
 void Editor::say(std::string line) {
     *m_log << line << '\n';
     m_views.status->setMessage(std::move(line));
+}
+
+void Editor::announce(NotificationKind kind, const std::string& line) {
+    say(line);
+    const Expected<void> shown =
+        m_views.notifications->notify({.kind = kind, .text = line, .action = {}, .onAction = {}});
+    if (!shown) {
+        *m_log << "no notification: " << shown.error().message() << '\n';
+    }
 }
 
 void Editor::showInfo() {
@@ -245,12 +256,12 @@ Expected<coil::Image> Editor::readPicture(const std::string& path) const {
 std::optional<ImageId> Editor::loadPicture(const std::string& path) {
     const std::string name{fileNameOf(path)};
     if (!isPng(path)) {
-        say(std::format("not loaded: {} is not a PNG picture", name));
+        announce(NotificationKind::Error, std::format("not loaded: {} is not a PNG picture", name));
         return std::nullopt;
     }
     const Expected<coil::Image> image = readPicture(path);
     if (!image) {
-        say(std::format("not loaded: {}: {}", name, image.error()));
+        announce(NotificationKind::Error, std::format("not loaded: {}: {}", name, image.error()));
         return std::nullopt;
     }
     say(std::format("loaded: {} ({} x {})", name, image->width(), image->height()));

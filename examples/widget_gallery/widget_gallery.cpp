@@ -20,6 +20,7 @@
 #include <coil/widgets/color_picker.hpp>
 #include <coil/widgets/item_selection.hpp>
 #include <coil/widgets/label.hpp>
+#include <coil/widgets/notification_layer.hpp>
 #include <coil/widgets/number_field.hpp>
 #include <coil/widgets/number_range.hpp>
 #include <coil/widgets/panels.hpp>
@@ -387,6 +388,40 @@ void addColors(Builder& build, coil::widgets::GridPanel& grid, coil::core::Widge
     }
 }
 
+void addNotifications(Builder& build, coil::widgets::GridPanel& grid,
+                      coil::widgets::NotificationLayer& layer, const Report& report) {
+    using coil::widgets::Button;
+    using coil::widgets::Notification;
+    using coil::widgets::NotificationKind;
+    auto& row = build.row(grid, "Notification");
+    const std::vector<std::pair<std::string, Notification>> all{
+        {"Success",
+         {.kind = NotificationKind::Success,
+          .text = "The material was saved",
+          .action = {},
+          .onAction = {}}},
+        {"Warning",
+         {.kind = NotificationKind::Warning,
+          .text = "Two textures are larger than the graphics card likes, so they will be made "
+                  "smaller",
+          .action = "Keep their size",
+          .onAction = [report] { report("The size is kept"); }}},
+        {"Error",
+         {.kind = NotificationKind::Error,
+          .text = "The disk is full",
+          .stays = true,
+          .action = {},
+          .onAction = {}}}};
+    for (const std::pair<std::string, Notification>& each : all) {
+        build.add(row, build.button(each.first, build.theme().buttonStyle()), [&](Button& button) {
+            button.setOnClick([&layer, what = each.second, report] {
+                report(layer.notify(what).has_value() ? "Look at the corner"
+                                                      : "The font cannot show it");
+            });
+        });
+    }
+}
+
 /// What the table shows: a row is worked out when it is asked for.
 struct Asset {
     std::string_view kind;
@@ -515,7 +550,11 @@ Expected<Tree> buildTree(coil::core::UiContext& context, const AppServices& serv
     addText(build, **grid, report);
     addNumbers(build, **grid, report);
     addColors(build, **grid, *tree.root, report);
+    auto notifications = std::make_unique<coil::widgets::NotificationLayer>(
+        context, *services.shaper, *services.clock, theme.notificationStyle());
+    addNotifications(build, **grid, *notifications, report);
     addTable(build, **grid, report);
+    tree.root->addChild(std::move(notifications));
     scroll.setContent(std::move(*grid));
     tree.tooltips = &tree.root->addChild(std::make_unique<coil::widgets::TooltipLayer>(
         context, *services.shaper, *services.clock, theme.tooltipStyle()));

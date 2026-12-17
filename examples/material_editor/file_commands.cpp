@@ -9,6 +9,7 @@
 #include <coil/foundation/error.hpp>
 #include <coil/foundation/image.hpp>
 #include <coil/platform/file_dialogs.hpp>
+#include <coil/widgets/notification_layer.hpp>
 
 #include <cstddef>
 #include <expected>
@@ -24,6 +25,7 @@ namespace {
 using coil::foundation::Expected;
 using coil::platform::FileDialogDesc;
 using coil::platform::FileDialogKind;
+using coil::widgets::NotificationKind;
 
 /// Where the dialogs about `document` start: in its folder, if it has one.
 std::string locationOf(const Document& document) {
@@ -123,11 +125,12 @@ bool FileCommands::writeTo(const std::string& path) {
     const Expected<void> written =
         text ? m_services.files.write(path, *text) : std::unexpected{text.error()};
     if (!written) {
-        m_editor->say(std::format("not saved: {}: {}", fileNameOf(path), written.error()));
+        m_editor->announce(NotificationKind::Error,
+                           std::format("not saved: {}: {}", fileNameOf(path), written.error()));
         return false;
     }
     m_document->markSaved(path);
-    m_editor->say(std::format("saved: {}", fileNameOf(path)));
+    m_editor->announce(NotificationKind::Success, std::format("saved: {}", fileNameOf(path)));
     return true;
 }
 
@@ -150,14 +153,19 @@ void FileCommands::openFile(const std::string& path) {
                             })
              : std::unexpected{text.error()};
     if (!graph) {
-        m_editor->say(std::format("not opened: {}: {}", fileNameOf(path), graph.error()));
+        m_editor->announce(NotificationKind::Error,
+                           std::format("not opened: {}: {}", fileNameOf(path), graph.error()));
         return;
     }
     m_document->reset(std::move(*graph), std::move(library), path);
     m_editor->run(Command::FrameAll);
-    m_editor->say(missing == 0 ? std::format("opened: {}", fileNameOf(path))
-                               : std::format("opened: {}, but {} of its pictures cannot be read",
-                                             fileNameOf(path), missing));
+    if (missing == 0) {
+        m_editor->say(std::format("opened: {}", fileNameOf(path)));
+    } else {
+        m_editor->announce(NotificationKind::Warning,
+                           std::format("opened: {}, but {} of its pictures cannot be read",
+                                       fileNameOf(path), missing));
+    }
 }
 
 void FileCommands::choose(const FileDialogDesc& desc, TakePath take) {
@@ -170,7 +178,8 @@ void FileCommands::choose(const FileDialogDesc& desc, TakePath take) {
     }
     const auto shown = m_services.dialogs->show(m_services.window, desc);
     if (!shown) {
-        m_editor->say(std::format("cannot show the files: {}", shown.error()));
+        m_editor->announce(NotificationKind::Error,
+                           std::format("cannot show the files: {}", shown.error()));
         return;
     }
     m_dialog = Dialog{.id = *shown, .take = std::move(take)};
@@ -187,7 +196,8 @@ void FileCommands::poll() {
         // Forgotten first, since taking the path may show another dialog.
         const TakePath take = std::exchange(m_dialog, std::nullopt).value_or(Dialog{}).take;
         if (!result.paths) {
-            m_editor->say(std::format("cannot choose a file: {}", result.paths.error()));
+            m_editor->announce(NotificationKind::Error,
+                               std::format("cannot choose a file: {}", result.paths.error()));
         } else if (!result.paths->empty()) {
             take(result.paths->front());
         }
