@@ -89,6 +89,9 @@ protected:
 5. The default `paint` MUST record nothing, so a widget that doesn't override it contributes only
    its clip.
 6. `paintTree` MUST be called on the UI thread (`COIL_EXPECTS`, ADR-0010).
+7. A descendant whose bounds lie outside the clips around it (those of its ancestors up to the widget
+   that `paintTree` was called on) MUST be left out with its whole subtree, its own clip included.
+   Nothing of it could show. (Added 2026-12-17.)
 
 ### 4.3 Error handling and edge cases
 | Condition | Result |
@@ -240,3 +243,4 @@ Resolved 2026-12-06: all as recommended.
 | 2026-12-06 | Red: 6 of 6 new tests fail on assertions (full suite 330 of 336 pass). AC-1 to AC-5: empty list (AC-1: only the command already there); AC-6: "failed to die" | |
 | 2026-12-06 | Green (`75acb57`): 336 of 336 tests pass on `dev`, `asan` and `tsan`; `tools/check.sh` passes; tests unchanged since Red (`26cc508`). No refactor needed | |
 | 2026-12-06 | Done | |
+| 2026-12-17 | Rule 7: what is clipped away is left out (10,000 rows in a scroll view: 160,014 commands before). Pixels are the same | |

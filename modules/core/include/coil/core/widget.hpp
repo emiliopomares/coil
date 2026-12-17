@@ -93,7 +93,8 @@ public:
 
     /// Appends this widget and its subtree to `target` (SPEC-0038): a clip to bounds(), this
     /// widget's paint(), its children in order, then the end of the clip. Uses the bounds from the
-    /// last layout. Precondition: on the UI thread.
+    /// last layout. Descendants that lie outside the clips around them are left out: nothing of
+    /// them would show. Precondition: on the UI thread.
     void paintTree(render::DrawList& target) const;
 
     /// Sets this widget's own automation id segment (SPEC-0039 rule 3). Fails with InvalidArgument,
@@ -214,6 +215,8 @@ protected:
     [[nodiscard]] virtual bool hitTestBeforeChildren(foundation::Point position) const;
 
 private:
+    /// paintTree for a widget of which only what is in `visible` can show.
+    void paintWithin(render::DrawList& target, Rect visible) const;
     /// Non-template part of insertChild. Precondition: `child` is not null.
     void insertOwned(std::size_t index, std::unique_ptr<Widget> child);
     /// Calls enabledChanged() on this widget and on every descendant that is not disabled itself or

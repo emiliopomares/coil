@@ -32,6 +32,20 @@ namespace coil::core {
 
 namespace {
 
+/// What `a` and `b` have in common; nullopt if they are apart. A common edge counts.
+[[nodiscard]] std::optional<foundation::Rect> overlap(foundation::Rect a,
+                                                      foundation::Rect b) noexcept {
+    const float left = std::max(a.left(), b.left());
+    const float top = std::max(a.top(), b.top());
+    const float right = std::min(a.right(), b.right());
+    const float bottom = std::min(a.bottom(), b.bottom());
+    if (right < left || bottom < top) {
+        return std::nullopt;
+    }
+    return foundation::Rect{.origin = {.x = left, .y = top},
+                            .size = {.width = right - left, .height = bottom - top}};
+}
+
 /// SPEC-0040 rule 1: half-open, so neighbours sharing an edge never both contain a point. False for
 /// non-finite coordinates (every comparison with NaN is false; infinities fall outside).
 bool contains(foundation::Rect rect, foundation::Point point) {
@@ -147,6 +161,10 @@ void Widget::arrangeContent(foundation::Rect contentBounds) {
 // SPEC-0038 rule 2: clip, own drawing, children in order, end of clip.
 void Widget::paintTree(render::DrawList& target) const {
     COIL_EXPECTS(m_context->isUiThread());
+    paintWithin(target, bounds());
+}
+
+void Widget::paintWithin(render::DrawList& target, foundation::Rect visible) const {
     if (m_visibility != Visibility::Visible) {
         return;
     }
@@ -159,7 +177,11 @@ void Widget::paintTree(render::DrawList& target) const {
         paint(own);
     }
     for (const std::unique_ptr<Widget>& child : m_children) {
-        child->paintTree(target);
+        // Rule 7: what lies outside is clipped away, with everything in it. In a long list that is
+        // scrolled, that is nearly everything.
+        if (const std::optional<foundation::Rect> shown = overlap(visible, child->bounds())) {
+            child->paintWithin(target, *shown);
+        }
     }
     clip.popClip();
 }

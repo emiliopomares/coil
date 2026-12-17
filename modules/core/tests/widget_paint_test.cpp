@@ -11,6 +11,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <initializer_list>
 #include <memory>
 #include <ostream>
@@ -18,6 +19,7 @@
 #include <type_traits>
 #include <utility>
 #include <variant>
+#include <vector>
 
 namespace coil::render {
 inline namespace {
@@ -239,6 +241,47 @@ TEST(WidgetPaint, AC5_ExtraPopsAreIgnored) {
                                         push(0.0F, 0.0F, 200.0F, 100.0F),
                                         push(0.0F, 0.0F, 200.0F, 100.0F),
                                         push(0.0F, 0.0F, 200.0F, 100.0F),
+                                        pop(),
+                                        pop(),
+                                        pop(),
+                                    }));
+}
+
+/// Places each child where `places` says.
+class Scatter final : public Widget {
+public:
+    Scatter(UiContext& ui, std::vector<Rect> where)
+        : Widget(ui)
+        , m_places{std::move(where)} {}
+
+protected:
+    void arrangeContent(Rect /*contentBounds*/) override {
+        for (std::size_t index = 0; index < childCount(); ++index) {
+            childAt(index).arrange(m_places.at(index));
+        }
+    }
+
+private:
+    std::vector<Rect> m_places;
+};
+
+TEST(WidgetPaint, WhatLiesOutsideTheClipsAroundItIsLeftOut) {
+    UiContext ui;
+    Scatter root{ui,
+                 {rect(0.0F, 150.0F, 200.0F, 50.0F), rect(190.0F, 10.0F, 50.0F, 50.0F),
+                  rect(-80.0F, 0.0F, 40.0F, 40.0F)}};
+    static_cast<void>(root.addChild(std::make_unique<Swatch>(ui, kRed)));
+    // Partly in view; of its own children, the first is inside it but outside the root.
+    Scatter& edge = root.addChild(std::make_unique<Scatter>(
+        ui, std::vector{rect(210.0F, 10.0F, 20.0F, 50.0F), rect(190.0F, 20.0F, 20.0F, 5.0F)}));
+    static_cast<void>(edge.addChild(std::make_unique<Swatch>(ui, kGreen)));
+    static_cast<void>(edge.addChild(std::make_unique<Swatch>(ui, kBlue)));
+    static_cast<void>(root.addChild(std::make_unique<Swatch>(ui, kRed)));
+    EXPECT_EQ(paintAt200x100(root), listOf({
+                                        push(0.0F, 0.0F, 200.0F, 100.0F),
+                                        push(190.0F, 10.0F, 50.0F, 50.0F),
+                                        push(190.0F, 20.0F, 20.0F, 5.0F),
+                                        fill(190.0F, 20.0F, 20.0F, 5.0F, kBlue),
                                         pop(),
                                         pop(),
                                         pop(),
