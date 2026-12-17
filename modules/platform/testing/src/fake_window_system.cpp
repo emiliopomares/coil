@@ -375,7 +375,8 @@ Expected<void> FakeWindowSystem::userResize(WindowId id, WindowSize size) {
 std::vector<WindowEvent> FakeWindowSystem::waitEvents(Clock::Duration timeout) {
     std::vector<WindowEvent> events = pollEvents();
     // Pending input ends the wait too, like a real backend's (SPEC-0046 fake rule F1).
-    if (!events.empty() || !m_input.empty() || timeout <= Clock::Duration::zero()) {
+    if (m_woken.exchange(false) || !events.empty() || !m_input.empty() ||
+        timeout <= Clock::Duration::zero()) {
         return events;
     }
     // The fake would block here: let the test deliver an event "during" the wait (SPEC-0009 rule
@@ -383,7 +384,7 @@ std::vector<WindowEvent> FakeWindowSystem::waitEvents(Clock::Duration timeout) {
     if (m_waitHook) {
         m_waitHook();
         events = pollEvents();
-        if (!events.empty() || !m_input.empty()) {
+        if (m_woken.exchange(false) || !events.empty() || !m_input.empty()) {
             return events;
         }
     }

@@ -293,6 +293,21 @@ TEST(FakeWindowSystem, AC7_WaitHookCanDeliverAnEvent) {
     EXPECT_EQ(hookCalls, 1);
 }
 
+TEST(FakeWindowSystem, WakeEndsOneWait) {
+    testing::FakeClock clock;
+    testing::FakeWindowSystem windows{clock};
+    const auto start = clock.now();
+    windows.wake();
+    EXPECT_TRUE(windows.waitEvents(std::chrono::seconds{1}).empty());
+    EXPECT_EQ(clock.now(), start) << "woken before the wait";
+    windows.setWaitHook([&windows] { windows.wake(); });
+    EXPECT_TRUE(windows.waitEvents(std::chrono::seconds{1}).empty());
+    EXPECT_EQ(clock.now(), start) << "woken during the wait";
+    windows.setWaitHook({});
+    EXPECT_TRUE(windows.waitEvents(std::chrono::seconds{1}).empty());
+    EXPECT_EQ(clock.now(), start + std::chrono::seconds{1});
+}
+
 TEST(FakeWindowSystem, AM1_PendingInputEndsTheWait) {
     {
         testing::FakeClock clock;

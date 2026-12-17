@@ -80,21 +80,30 @@ Shortcut command(Key key, bool shift = false) {
 void addActions(coil::widgets::ActionSet& actions, Editor& editor, FileCommands& files,
                 coil::widgets::WidgetInspector& inspector, std::function<bool()> isBlocked,
                 std::function<void()> addNode) {
-    const auto add = [&actions, &isBlocked](ShellAction action, std::string label,
-                                            std::optional<Shortcut> shortcut,
-                                            std::function<void()> run) {
+    const auto add = [&actions, &isBlocked](
+                         ShellAction action, std::string label, std::optional<Shortcut> shortcut,
+                         std::function<void()> run, std::function<bool()> canRun = {}) {
         actions.add({.id = idOf(action),
                      .label = std::move(label),
                      .shortcut = shortcut,
                      .alternates = {},
                      .run = std::move(run),
-                     .isEnabled = [isBlocked] { return !isBlocked(); },
+                     .isEnabled =
+                         [isBlocked, canRun = std::move(canRun)] {
+                             return !isBlocked() && (!canRun || canRun());
+                         },
                      .isChecked = {}});
     };
     add(ShellAction::New, "New", command(Key::N), [&files] { files.newMaterial(); });
     add(ShellAction::Open, "Open...", command(Key::O), [&files] { files.open(); });
     add(ShellAction::Save, "Save", command(Key::S), [&files] { files.save(); });
     add(ShellAction::SaveAs, "Save As...", command(Key::S, true), [&files] { files.saveAs(); });
+    add(
+        ShellAction::Export, "Export Image...", command(Key::E), [&files] { files.exportImage(); },
+        [&files] { return files.canExport(); });
+    add(
+        ShellAction::CancelExport, "Cancel Export", std::nullopt,
+        [&files] { files.cancelExport(); }, [&files] { return files.isExporting(); });
     add(ShellAction::Close, "Close", command(Key::W), [&files] { files.close(); });
     add(ShellAction::AddNode, "Add Node...", Shortcut{.key = Key::A, .modifiers = {.shift = true}},
         std::move(addNode));
@@ -142,6 +151,7 @@ std::vector<coil::widgets::ActionMenu> appMenus() {
         {.title = "File",
          .groups = {{idOf(ShellAction::New), idOf(ShellAction::Open)},
                     {idOf(ShellAction::Save), idOf(ShellAction::SaveAs)},
+                    {idOf(ShellAction::Export), idOf(ShellAction::CancelExport)},
                     {idOf(ShellAction::Close)}}},
         {.title = "Edit",
          .groups = {{idOf(Command::Undo), idOf(Command::Redo)},

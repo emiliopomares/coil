@@ -1,4 +1,5 @@
 // material_editor: the whole app on fakes, driven by the pointer.
+#include "export_image.hpp"
 #include "image_library.hpp"
 #include "material_editor_app.hpp"
 
@@ -16,6 +17,8 @@
 #include <coil/render/testing/fake_text_engine.hpp>
 #include <coil/render/testing/recording_render_backend.hpp>
 #include <coil/render/text.hpp>
+#include <coil/tasks/testing/manual_task_scheduler.hpp>
+#include <coil/tasks/ui_task_queue.hpp>
 
 #include <gtest/gtest.h>
 
@@ -132,7 +135,18 @@ struct AppRun {
                                           const std::string& text) -> Expected<void> {
                               disk[path] = text;
                               return {};
+                          },
+                          .writeImage = [this](const std::string& path,
+                                               const coil::Image& image) -> Expected<void> {
+                              if (path.starts_with("/full/")) {
+                                  return coil::foundation::makeUnexpected(
+                                      coil::foundation::ErrorCode::Unavailable, "disk full");
+                              }
+                              pictures[path] = image;
+                              return {};
                           }},
+                .ui = &ui,
+                .background = &background,
                 .assets = "/assets",
                 .dialogs = &dialogs,
                 .menuBar = hasMenuBar ? &menuBar : nullptr},
@@ -203,7 +217,10 @@ struct AppRun {
     coil::render::testing::FakeTextEngine engine;
     coil::platform::testing::FakeFileDialogs dialogs;
     coil::platform::testing::FakeMenuBar menuBar;
-    std::map<std::string, std::string> disk; ///< Files by path.
+    std::map<std::string, std::string> disk;     ///< Files by path.
+    std::map<std::string, coil::Image> pictures; ///< Exported, by path.
+    coil::tasks::UiTaskQueue ui{[this] { windows.wake(); }};
+    coil::tasks::testing::ManualTaskScheduler background;
     std::ostringstream log;
     std::size_t next = 0;
     bool closing = false;
@@ -453,6 +470,61 @@ TEST(MaterialEditorApp, AFileThatCannotBeReadChangesNothing) {
     EXPECT_TRUE(run.log.str().contains("not opened: bad.coilmat: InvalidArgument: line 2"))
         << run.log.str();
     EXPECT_EQ(run.last.previews.size(), 8U);
+}
+
+/// Does the work that waits in the background.
+AppRun::Step work() {
+    return [](AppRun& app, const Seen&) { EXPECT_TRUE(app.background.runNext()); };
+}
+
+/// Whether Export Image and Cancel Export can be chosen.
+struct ExportState {
+    bool canExport = false;
+    bool canCancel = false;
+
+    friend bool operator==(const ExportState&, const ExportState&) = default;
+};
+
+/// Adds the state to `states`.
+AppRun::Step noteExport(std::vector<ExportState>& states) {
+    return [&states](AppRun& app, const Seen&) {
+        const auto* const start = app.menuBar.find("File", "Export Image...");
+        const auto* const cancel = app.menuBar.find("File", "Cancel Export");
+        states.push_back({.canExport = start != nullptr && start->enabled,
+                          .canCancel = cancel != nullptr && cancel->enabled});
+    };
+}
+
+TEST(MaterialEditorApp, ExportsTheMaterialInTheBackground) {
+    std::vector<ExportState> states;
+    const AppRun run{{noteExport(states), choose("File", "Export Image..."), answer({"/work/wall"}),
+                      noteExport(states), work(), noteExport(states)}};
+    EXPECT_EQ(run.result, 0);
+    EXPECT_EQ(states, (std::vector<ExportState>{{.canExport = true, .canCancel = false},
+                                                {.canExport = false, .canCancel = true},
+                                                {.canExport = true, .canCancel = false}}));
+    ASSERT_TRUE(run.pictures.contains("/work/wall.png"));
+    EXPECT_EQ(run.pictures.at("/work/wall.png").width(), material_editor::kExportSide);
+    EXPECT_TRUE(run.logged("exporting: wall.png")) << run.log.str();
+    EXPECT_TRUE(run.logged("exported: wall.png (2048 x 2048)")) << run.log.str();
+}
+
+TEST(MaterialEditorApp, AnExportCanBeCancelled) {
+    const AppRun run{{choose("File", "Export Image..."), answer({"/work/wall.png"}),
+                      choose("File", "Cancel Export"), work(), look}};
+    EXPECT_TRUE(run.pictures.empty());
+    EXPECT_TRUE(run.logged("not exported: wall.png: cancelled")) << run.log.str();
+}
+
+TEST(MaterialEditorApp, AnExportThatCannotBeWrittenIsExplained) {
+    const AppRun run{{choose("File", "Export Image..."), answer({"/full/wall.png"}), work(), look}};
+    EXPECT_TRUE(run.logged("not exported: wall.png: Unavailable: disk full")) << run.log.str();
+}
+
+TEST(MaterialEditorApp, ClosingDuringAnExportDropsIt) {
+    const AppRun run{{choose("File", "Export Image..."), answer({"/work/wall.png"})}};
+    EXPECT_EQ(run.result, 0);
+    EXPECT_TRUE(run.pictures.empty());
 }
 
 } // namespace

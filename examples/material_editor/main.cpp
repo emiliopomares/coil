@@ -12,6 +12,8 @@
 #include <coil/render/render_backend.hpp>
 #include <coil/render_opengl/opengl_render_backend.hpp>
 #include <coil/render_software/software_render_backend.hpp>
+#include <coil/tasks/thread_pool.hpp>
+#include <coil/tasks/ui_task_queue.hpp>
 #include <coil/text_freetype/freetype_text_engine.hpp>
 
 #include <algorithm>
@@ -180,6 +182,9 @@ int main(int argc, char** argv) {
     auto dialogs = coil::platform_sdl3::fileDialogsOf(system);
     auto menuBar = coil::platform_sdl3::menuBarOf(system);
     const coil::platform::SystemClock clock;
+    coil::tasks::UiTaskQueue ui{[&system] { system.wake(); }};
+    // Declared after what its tasks use, so that it waits for them first.
+    coil::tasks::ThreadPool background{1};
     const material_editor::AppServices services{
         .windows = &system,
         .input = &input->get(),
@@ -190,7 +195,14 @@ int main(int argc, char** argv) {
         .loadImage = [](const std::string& path) -> Expected<coil::Image> {
             return coil::image_spng::loadPngFile(std::filesystem::path{path});
         },
-        .files = {.read = readText, .write = writeText},
+        .files = {.read = readText,
+                  .write = writeText,
+                  .writeImage =
+                      [](const std::string& path, const coil::Image& image) {
+                          return coil::image_spng::savePngFile(std::filesystem::path{path}, image);
+                      }},
+        .ui = &ui,
+        .background = &background,
         .assets = COIL_MATERIAL_EDITOR_ASSETS_DIR,
         .dialogs = dialogs ? &dialogs->get() : nullptr,
         .menuBar = menuBar && !asksFor(args, "--window-menus") ? &menuBar->get() : nullptr};

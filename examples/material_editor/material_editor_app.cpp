@@ -4,12 +4,15 @@
 #include "canvas.hpp"
 #include "document.hpp"
 #include "editor.hpp"
+#include "export_image.hpp"
 #include "file_commands.hpp"
 #include "material_graph.hpp"
 #include "sample.hpp"
 #include "shell.hpp"
 #include "theme.hpp"
 
+#include <coil/core/command_router.hpp>
+#include <coil/core/property_store.hpp>
 #include <coil/core/routing.hpp>
 #include <coil/core/ui_context.hpp>
 #include <coil/core/ui_window.hpp>
@@ -17,6 +20,7 @@
 #include <coil/foundation/assert.hpp>
 #include <coil/foundation/error.hpp>
 #include <coil/foundation/geometry.hpp>
+#include <coil/foundation/value.hpp>
 #include <coil/layout/linear_layout.hpp>
 #include <coil/layout/modifier.hpp>
 #include <coil/platform/app_runner.hpp>
@@ -237,9 +241,11 @@ public:
         , m_tooltips{tree.tooltips}
         , m_actions{&actions}
         , m_prompt{context, *services.shaper, themeOf(services).dialogStyle(), *tree.root}
+        , m_commands{context, *services.ui, m_state}
         , m_files{document,
                   editor,
                   {.files = services.files,
+                   .commands = &m_commands,
                    .dialogs = services.dialogs,
                    .window = window,
                    .ask =
@@ -258,6 +264,14 @@ public:
             });
         editor.setChoosePicture([this](NodeId id) { m_files.choosePicture(id); });
         fillToolbar(*m_toolbar);
+        m_commands.add(std::string{kExportCommand},
+                       exportHandler(document, *services.background, services.files.writeImage));
+        m_progress = m_state.bind(
+            coil::core::CommandRouter::property(kExportCommand, "progress"),
+            [status = tree.views.status](const coil::foundation::Value& value) {
+                const auto* const part = value.as<double>();
+                status->setProgress(part != nullptr ? std::optional{*part} : std::nullopt);
+            });
     }
 
     /// Where dialogs take the focus; set once the window exists.
@@ -274,6 +288,7 @@ public:
     }
 
     [[nodiscard]] Expected<bool> update() override {
+        m_services->ui->runPending();
         if (m_menuStrip != nullptr) {
             if (const Expected<void> focused = m_menuStrip->follow(*m_router); !focused) {
                 return std::unexpected{focused.error()};
@@ -335,6 +350,9 @@ private:
     coil::core::IntentRouter* m_router = nullptr;
     std::vector<coil::widgets::ActionMenu> m_menus = appMenus();
     UnsavedPrompt m_prompt;
+    coil::core::PropertyStore m_state;
+    coil::core::CommandRouter m_commands;
+    coil::core::PropertyStore::Binding m_progress; ///< The status bar's.
     FileCommands m_files;
     std::string m_title;
     bool m_menuHasFocus = false;

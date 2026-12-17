@@ -13,6 +13,8 @@
 #include <coil/render/render_backend.hpp>
 #include <coil/render/text.hpp>
 #include <coil/render/text_shaper.hpp>
+#include <coil/tasks/task_scheduler.hpp>
+#include <coil/tasks/ui_task_queue.hpp>
 
 #include <chrono>
 #include <functional>
@@ -62,6 +64,11 @@ struct AppServices {
     std::ostream* log = nullptr; ///< Gets a line for each thing the user does.
     ImageLoader loadImage;
     FileAccess files;
+    /// Other threads post here what they have for the UI; the app runs it. Posting must wake
+    /// `windows`.
+    coil::tasks::UiTaskQueue* ui = nullptr;
+    /// Runs slow work. It must be gone, or done, before `ui` is.
+    coil::tasks::TaskScheduler* background = nullptr;
     std::string_view assets;                        ///< The folder of the example's own PNG files.
     coil::platform::FileDialogs* dialogs = nullptr; ///< None: files cannot be chosen.
     /// None: the menus are in a bar inside the window.

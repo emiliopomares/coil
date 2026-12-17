@@ -6,9 +6,11 @@
 #include <coil/core/ui_context.hpp>
 #include <coil/core/widget.hpp>
 #include <coil/foundation/geometry.hpp>
+#include <coil/render/draw_list.hpp>
 #include <coil/render/painter.hpp>
 #include <coil/render/text_measure.hpp>
 
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -35,6 +37,13 @@ void StatusBar::setInfo(std::string info) {
     }
 }
 
+void StatusBar::setProgress(std::optional<double> part) {
+    if (part != m_progress) {
+        m_progress = part;
+        invalidate();
+    }
+}
+
 void StatusBar::paint(coil::render::Painter& painter) const {
     constexpr float kMargin = 12.0F;
     const Rect area = contentBounds();
@@ -50,6 +59,16 @@ void StatusBar::paint(coil::render::Painter& painter) const {
     };
     draw(m_message, false);
     draw(m_info, true);
+    if (m_progress) {
+        constexpr coil::foundation::Size kBar{.width = 160.0F, .height = 6.0F};
+        constexpr coil::render::CornerRadii kRound = coil::render::CornerRadii::all(3.0F);
+        Rect bar{.origin = {.x = area.left() + ((area.size.width - kBar.width) / 2.0F),
+                            .y = area.top() + ((area.size.height - kBar.height) / 2.0F)},
+                 .size = kBar};
+        painter.fillRoundedRect(bar, kRound, theme::kField);
+        bar.size.width *= static_cast<float>(*m_progress);
+        painter.fillRoundedRect(bar, kRound, theme::kAccent);
+    }
 }
 
 coil::core::AutomationInfo StatusBar::automationInfo() const {

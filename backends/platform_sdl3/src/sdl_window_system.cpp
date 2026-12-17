@@ -348,7 +348,7 @@ Sint32 toSdlTimeout(platform::Clock::Duration timeout) {
 }
 
 /// Ends a wait for events. May be called on any thread.
-void wakeWait() {
+void wakeWait() noexcept {
     SDL_Event event{};
     event.type = SDL_EVENT_USER;
     // Fails only if SDL is shutting down or its queue is full; then nothing waits.
@@ -916,6 +916,8 @@ public:
         }
         return takeLive(m_pendingEvents);
     }
+
+    void wake() noexcept override { wakeWait(); }
 
     [[nodiscard]] std::vector<platform::RawInputEvent> pollInput() override {
         pump();

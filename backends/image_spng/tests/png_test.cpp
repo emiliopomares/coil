@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <iterator>
 #include <optional>
 #include <span>
 
@@ -17,7 +18,9 @@ using coil::ErrorCode;
 using coil::Image;
 using coil::Pixel;
 using coil::image_spng::decodePng;
+using coil::image_spng::encodePng;
 using coil::image_spng::loadPngFile;
+using coil::image_spng::savePngFile;
 
 // Written by Python's zlib + struct: 3x2 RGBA8, a 2x1 8-bit grayscale and a 2x1 palette image
 // with a tRNS chunk (index 0 yellow opaque, index 1 black fully transparent).
@@ -139,6 +142,35 @@ TEST(Png, LoadsAFileAndReportsMissingOnes) {
 
     EXPECT_EQ(loadPngFile(data / "missing.png").error().code(), ErrorCode::NotFound);
     EXPECT_EQ(loadPngFile(data).error().code(), ErrorCode::NotFound); // a directory
+}
+
+TEST(Png, EncodingKeepsEveryPixel) {
+    Image image{3, 2};
+    std::uint8_t next = 0;
+    for (Pixel& pixel : image.pixels()) {
+        pixel = {.r = next, .g = 200, .b = 7, .a = static_cast<std::uint8_t>(next * 50U)};
+        ++next;
+    }
+    const auto png = encodePng(image);
+    ASSERT_TRUE(png.has_value()) << png.error().message();
+    EXPECT_EQ(decodePng(*png).value_or(Image{}), image);
+    EXPECT_EQ(encodePng(Image{}).error().code(), ErrorCode::InvalidArgument);
+}
+
+TEST(Png, SavesAFileAndReportsWhenItCannot) {
+    const std::filesystem::path folder =
+        std::filesystem::path{testing::TempDir()} / "coil_png_test";
+    std::filesystem::create_directories(folder);
+    const std::filesystem::path path = folder / "saved.png";
+    const Image image = decodePng(bytesOf(kRgba3x2)).value_or(Image{});
+    EXPECT_TRUE(savePngFile(path, Image{2, 2}).has_value());
+    EXPECT_TRUE(savePngFile(path, image).has_value()) << "in place of the other";
+    EXPECT_EQ(loadPngFile(path).value_or(Image{}), image);
+    EXPECT_EQ(std::ranges::distance(std::filesystem::directory_iterator{folder}), 1)
+        << "the draft is gone";
+    EXPECT_EQ(savePngFile(folder / "missing" / "a.png", image).error().code(),
+              ErrorCode::Unavailable);
+    std::filesystem::remove_all(folder);
 }
 
 } // namespace

@@ -26,7 +26,17 @@
 namespace material_editor {
 
 /// The actions that are not a Command of the Editor.
-enum class ShellAction : std::uint8_t { New, Open, Save, SaveAs, Close, AddNode, Inspector };
+enum class ShellAction : std::uint8_t {
+    New,
+    Open,
+    Save,
+    SaveAs,
+    Export,
+    CancelExport,
+    Close,
+    AddNode,
+    Inspector
+};
 
 [[nodiscard]] constexpr coil::platform::MenuCommand idOf(Command command) noexcept {
     return {.value = 1U + static_cast<std::uint32_t>(command)};

@@ -17,4 +17,6 @@ Expected<void> WindowSystem::setPosition(WindowId /*id*/, ScreenPoint /*point*/)
     return makeUnexpected(ErrorCode::Unavailable, "this window system has no desktop positions");
 }
 
+void WindowSystem::wake() noexcept {}
+
 } // namespace coil::platform

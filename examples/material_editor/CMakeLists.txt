@@ -5,11 +5,11 @@
 add_library(coil_example_material_editor
     texture.cpp material_graph.cpp image_library.cpp node_ops.cpp evaluator.cpp document.cpp
     node_layout.cpp canvas.cpp image_resize.cpp preview_surfaces.cpp shell.cpp editor.cpp sample.cpp
-    material_file.cpp file_commands.cpp app_shell.cpp material_editor_app.cpp)
+    material_file.cpp export_image.cpp file_commands.cpp app_shell.cpp material_editor_app.cpp)
 add_library(coil::example_material_editor ALIAS coil_example_material_editor)
 target_include_directories(coil_example_material_editor PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(coil_example_material_editor
-    PUBLIC coil::foundation coil::platform coil::render coil::layout coil::core coil::widgets)
+    PUBLIC coil::foundation coil::tasks coil::platform coil::render coil::layout coil::core coil::widgets)
 coil_set_warnings(coil_example_material_editor)
 # The per-pixel loops are too slow without optimisation to follow a dragged slider, so they are
 # optimised in debug builds too.

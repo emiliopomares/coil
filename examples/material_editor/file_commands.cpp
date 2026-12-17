@@ -2,20 +2,24 @@
 
 #include "document.hpp"
 #include "editor.hpp"
+#include "export_image.hpp"
 #include "image_library.hpp"
 #include "material_file.hpp"
 #include "material_graph.hpp"
 
 #include <coil/foundation/error.hpp>
 #include <coil/foundation/image.hpp>
+#include <coil/foundation/value.hpp>
 #include <coil/platform/file_dialogs.hpp>
 #include <coil/widgets/notification_layer.hpp>
 
 #include <cstddef>
+#include <cstdint>
 #include <expected>
 #include <format>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace material_editor {
@@ -84,6 +88,57 @@ void FileCommands::save() {
 
 void FileCommands::saveAs() {
     saveAsThen({});
+}
+
+void FileCommands::exportImage() {
+    const std::optional<NodeId> node = m_editor->nodeToExport();
+    if (!node || isExporting()) {
+        return;
+    }
+    const std::string name = nameOf(*m_document);
+    choose({.kind = FileDialogKind::Save,
+            .types = {{.name = "PNG pictures", .extensions = {"png"}}},
+            .location = std::format("{}{}.png", locationOf(*m_document),
+                                    std::string_view{name}.substr(0, name.rfind('.')))},
+           [this, node = *node](const std::string& path) {
+               exportTo(isPng(path) ? path : path + ".png", node);
+           });
+}
+
+void FileCommands::exportTo(const std::string& path, NodeId node) {
+    using coil::foundation::Value;
+    const std::string name{fileNameOf(path)};
+    const Expected<void> started = m_services.commands->send(
+        {.id = std::string{kExportCommand},
+         .args = Value{Value::Map{{"path", Value{path}},
+                                  {"node", Value{std::int64_t{node}}},
+                                  {"side", Value{std::int64_t{kExportSide}}}}}},
+        [this, name = name](const Expected<Value>& outcome) {
+            if (outcome) {
+                m_editor->announce(
+                    NotificationKind::Success,
+                    std::format("exported: {} ({} x {})", name, kExportSide, kExportSide));
+            } else if (outcome.error().code() == coil::foundation::ErrorCode::Cancelled) {
+                m_editor->say(std::format("not exported: {}: cancelled", name));
+            } else {
+                m_editor->announce(NotificationKind::Error,
+                                   std::format("not exported: {}: {}", name, outcome.error()));
+            }
+        });
+    m_editor->say(started ? std::format("exporting: {}", name)
+                          : std::format("not exported: {}: {}", name, started.error()));
+}
+
+void FileCommands::cancelExport() const {
+    m_services.commands->cancel(kExportCommand);
+}
+
+bool FileCommands::canExport() const {
+    return !isExporting() && m_editor->nodeToExport().has_value();
+}
+
+bool FileCommands::isExporting() const {
+    return m_services.commands->isRunning(kExportCommand);
 }
 
 void FileCommands::close() {

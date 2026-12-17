@@ -7,6 +7,7 @@
 #include <coil/platform/testing/fake_clock.hpp>
 #include <coil/platform/window_system.hpp>
 
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -48,6 +49,9 @@ public:
     [[nodiscard]] Expected<void> setPosition(WindowId id, ScreenPoint point) override;
     [[nodiscard]] std::vector<WindowEvent> pollEvents() override;
     [[nodiscard]] std::vector<WindowEvent> waitEvents(Clock::Duration timeout) override;
+
+    void wake() noexcept override { m_woken = true; }
+
     [[nodiscard]] std::vector<RawInputEvent> pollInput() override;
 
     /// Test control: queues `event` for pollInput(), as if a device produced it. Fails with
@@ -120,6 +124,7 @@ private:
     std::int32_t m_cascaded = 0;        ///< Windows placed at a default position so far.
     FakeClock m_ownClock;               ///< Used when no external clock is given.
     FakeClock* m_clock;                 ///< The clock waits advance (never null).
+    std::atomic<bool> m_woken = false;  ///< wake() was called since the last wait.
     std::function<void()> m_waitHook;   ///< Optional; see setWaitHook().
 };
 

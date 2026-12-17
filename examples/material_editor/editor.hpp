@@ -77,6 +77,10 @@ public:
     /// Runs `command`; nothing if !canRun(command).
     void run(Command command);
 
+    /// The node whose picture Export writes: the selected one, or the material if it is not just
+    /// one. None if there is neither.
+    [[nodiscard]] std::optional<NodeId> nodeToExport() const;
+
     /// Opens the menu of nodes to add at `at` (window DIPs). The node goes there, connected to
     /// `wire` if given; then only nodes that can take it are offered.
     void openAddMenu(coil::foundation::Point at, std::optional<Port> wire);

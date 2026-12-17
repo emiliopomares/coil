@@ -4,6 +4,7 @@
 
 #include <spng.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <expected>
 #include <filesystem>
@@ -30,6 +31,13 @@ struct ContextDeleter {
 };
 
 using ContextPtr = std::unique_ptr<spng_ctx, ContextDeleter>;
+
+/// Adds the `size` bytes at `data` to the std::vector<std::byte> `out`; called by libspng.
+int append(spng_ctx* /*context*/, void* out, void* data, std::size_t size) {
+    const std::span bytes{static_cast<std::byte*>(data), size};
+    static_cast<std::vector<std::byte>*>(out)->append_range(bytes);
+    return 0;
+}
 
 [[nodiscard]] std::unexpected<foundation::Error> invalidPng(const char* what, int code) {
     return foundation::makeUnexpected(foundation::ErrorCode::InvalidArgument,
@@ -95,6 +103,63 @@ foundation::Expected<foundation::Image> loadPngFile(const std::filesystem::path&
                                           std::format("cannot read {}", path.string()));
     }
     return decodePng(std::as_bytes(std::span<const char>(contents)));
+}
+
+foundation::Expected<std::vector<std::byte>> encodePng(const foundation::Image& image) {
+    if (image.pixels().empty()) {
+        return foundation::makeUnexpected(foundation::ErrorCode::InvalidArgument,
+                                          "the image is empty");
+    }
+    const ContextPtr context{spng_ctx_new(SPNG_CTX_ENCODER)};
+    if (context == nullptr) {
+        return foundation::makeUnexpected(foundation::ErrorCode::Internal,
+                                          "libspng could not create an encoder");
+    }
+    spng_ihdr header{};
+    header.width = image.width();
+    header.height = image.height();
+    header.bit_depth = 8;
+    header.color_type = SPNG_COLOR_TYPE_TRUECOLOR_ALPHA;
+    std::vector<std::byte> png;
+    int code = spng_set_png_stream(context.get(), &append, &png);
+    if (code == 0) {
+        code = spng_set_ihdr(context.get(), &header);
+    }
+    if (code == 0) {
+        const std::span<const foundation::Pixel> pixels = image.pixels();
+        code = spng_encode_image(context.get(), pixels.data(), pixels.size_bytes(), SPNG_FMT_PNG,
+                                 SPNG_ENCODE_FINALIZE);
+    }
+    if (code != 0) {
+        return foundation::makeUnexpected(foundation::ErrorCode::Internal,
+                                          std::format("PNG encoding: {}", spng_strerror(code)));
+    }
+    return png;
+}
+
+foundation::Expected<void> savePngFile(const std::filesystem::path& path,
+                                       const foundation::Image& image) {
+    const foundation::Expected<std::vector<std::byte>> png = encodePng(image);
+    if (!png) {
+        return std::unexpected{png.error()};
+    }
+    // Written beside the file first.
+    std::filesystem::path draft = path;
+    draft += ".tmp";
+    std::ofstream file{draft, std::ios::binary | std::ios::trunc};
+    std::ranges::transform(*png, std::ostreambuf_iterator<char>{file},
+                           [](std::byte byte) { return std::to_integer<char>(byte); });
+    file.close();
+    std::error_code failure;
+    if (file) {
+        std::filesystem::rename(draft, path, failure);
+    }
+    if (!file || failure) {
+        std::filesystem::remove(draft, failure);
+        return foundation::makeUnexpected(foundation::ErrorCode::Unavailable,
+                                          std::format("cannot write {}", path.string()));
+    }
+    return {};
 }
 
 } // namespace coil::image_spng

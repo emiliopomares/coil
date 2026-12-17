@@ -1,5 +1,6 @@
 #include "node_ops.hpp"
 
+#include "image_library.hpp"
 #include "material_graph.hpp"
 #include "texture.hpp"
 
@@ -10,7 +11,9 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <numbers>
+#include <optional>
 #include <vector>
 
 namespace material_editor {
@@ -369,6 +372,32 @@ coil::Image uvImage(const Texture& texture) {
         texel = {.r = fraction(texel.r), .g = fraction(texel.g), .b = 0.0F};
     }
     return toImage(shown);
+}
+
+std::vector<Input> inputsOf(const Node& node, const MaterialGraph& graph, const Texture& plain,
+                            const std::function<const Texture*(NodeId)>& outputOf) {
+    const NodeSpec spec = nodeSpec(node.kind);
+    std::vector<Input> inputs;
+    inputs.reserve(spec.inlets.size());
+    for (const InletSpec& inlet : spec.inlets) {
+        Input input{.texture = nullptr, .fallback = inlet.fallback};
+        if (const std::optional<Link> link = graph.linkInto(node.id, inputs.size())) {
+            input.texture = outputOf(link->from);
+        } else if (inlet.type == ValueType::Uv) {
+            input.texture = &plain;
+        }
+        inputs.push_back(input);
+    }
+    return inputs;
+}
+
+const Pyramid* pyramidOf(const Node& node, const ImageLibrary& library) noexcept {
+    const Picture* const picture = library.find(node.image);
+    return picture != nullptr ? &picture->pyramid : nullptr;
+}
+
+coil::Image pictureOf(const Node& node, const Texture& output) {
+    return nodeSpec(node.kind).outlet == ValueType::Uv ? uvImage(output) : toImage(output);
 }
 
 } // namespace material_editor

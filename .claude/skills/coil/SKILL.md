@@ -46,6 +46,7 @@ Most of what an editor needs is in `modules/widgets` already. Look there before 
 | Something that moves by itself | a `Transition`, read with `frameTime()` while measuring or painting; ask for the next frame with `requestNextFrame()` (an `invalidate()` made there is lost). See `Expander` |
 | Something that floats over the rest | `painter.drawShadow(box, radii, style.shadow)` before the box, with `Theme::shadow`; fade it with `Widget::setOpacity()`, or a part of it with `painter.pushOpacity()` |
 | Something to zoom | put it in a `ScaleBox`. Between widgets then use root coordinates: `toRoot(bounds())` when you open a popup, `fromRoot()` when you place something at a given point |
+| Work that takes longer than a frame | a command: `CommandRouter::add` a handler that returns `tasks::runOn(background, ...)`, `send()` it, and `PropertyStore::bind` its `progress` or `running` to a setter. Copy what the work reads. See `material_editor/export_image.cpp` |
 | Finding out what is on the screen | `WidgetInspector`: F12 in `widget_gallery` and `material_editor` |
 
 Examples that use them: `examples/widget_gallery/` (every value widget and a table), `examples/material_editor/` (actions, menus, toolbar, files, dialogs) and `examples/viewport/` (outliner with rename and dragging).

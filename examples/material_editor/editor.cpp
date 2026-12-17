@@ -143,6 +143,16 @@ bool Editor::canRun(Command command) const {
     return true;
 }
 
+std::optional<NodeId> Editor::nodeToExport() const {
+    const auto& selection = m_views.canvas->selection();
+    if (selection.size() == 1) {
+        return selection.front();
+    }
+    const std::vector<Node>& nodes = m_document->graph().nodes();
+    const auto material = std::ranges::find(nodes, NodeKind::Material, &Node::kind);
+    return material != nodes.end() ? std::optional{material->id} : std::nullopt;
+}
+
 bool Editor::isOn(Command command) const {
     return (command == Command::Previews && m_views.canvas->showsPreviews()) ||
            (command == Command::Minimap && m_views.canvas->showsMinimap());

@@ -27,6 +27,7 @@
 #include <expected>
 #include <format>
 #include <memory>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -645,6 +646,16 @@ TEST(SdlWindowSystem, AnAnsweredFileDialogEndsTheWait) {
     const auto results = dialogs->get().pollResults();
     ASSERT_EQ(results.size(), 1U);
     EXPECT_FALSE(results.front().paths.has_value());
+}
+
+TEST(SdlWindowSystem, AnotherThreadCanEndTheWait) {
+    const auto system = createSdlWindowSystem(headless());
+    ASSERT_TRUE(system.has_value());
+    static_cast<void>((*system)->pollEvents());
+    std::thread waker{[&system] { (*system)->wake(); }};
+    // Would outlast the test's time limit if the other thread did not end it.
+    EXPECT_TRUE((*system)->waitEvents(std::chrono::hours{1}).empty());
+    waker.join();
 }
 
 TEST(SdlWindowSystem, TheClipboardGivesBackTheTextPutOnIt) {

@@ -2,7 +2,10 @@
 
 #include "document.hpp"
 #include "editor.hpp"
+#include "export_image.hpp"
+#include "material_graph.hpp"
 
+#include <coil/core/command_router.hpp>
 #include <coil/foundation/error.hpp>
 #include <coil/platform/file_dialogs.hpp>
 #include <coil/platform/window_system.hpp>
@@ -21,6 +24,7 @@ struct FileAccess {
     std::function<coil::foundation::Expected<void>(const std::string& path,
                                                    const std::string& text)>
         write;
+    ImageWriter writeImage; ///< A PNG picture.
 };
 
 /// What to do with changes that are not saved.
@@ -36,6 +40,7 @@ class FileCommands {
 public:
     struct Services {
         FileAccess files;
+        coil::core::CommandRouter* commands = nullptr;  ///< Runs kExportCommand.
         coil::platform::FileDialogs* dialogs = nullptr; ///< None: files cannot be chosen.
         coil::platform::WindowId window;
         AskUnsaved ask;
@@ -49,6 +54,11 @@ public:
     void open();
     void save();
     void saveAs();
+    /// Writes the picture of the editor's nodeToExport() to a PNG file, while the user goes on.
+    void exportImage();
+    void cancelExport() const;
+    [[nodiscard]] bool canExport() const;
+    [[nodiscard]] bool isExporting() const;
     /// Closes the application.
     void close();
     /// Lets the user choose a picture for Image node `id`.
@@ -75,6 +85,7 @@ private:
     void saveThen(const Then& then);
     void saveAsThen(Then then);
     [[nodiscard]] bool writeTo(const std::string& path);
+    void exportTo(const std::string& path, NodeId node);
     void openFile(const std::string& path);
     void choose(const coil::platform::FileDialogDesc& desc, TakePath take);
 

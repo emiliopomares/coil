@@ -1,4 +1,8 @@
-coil_add_module(tasks SOURCES src/async_result.cpp src/ui_dispatcher.cpp DEPENDS coil::foundation)
+find_package(Threads REQUIRED)
+coil_add_module(tasks
+    SOURCES src/async_result.cpp src/task_scheduler.cpp src/thread_pool.cpp src/ui_dispatcher.cpp
+            src/ui_task_queue.cpp
+    DEPENDS coil::foundation Threads::Threads)
 
 # Test-support library: fakes for the tasks types (header-only). Linked only by test executables.
 add_library(coil_tasks_testing INTERFACE)

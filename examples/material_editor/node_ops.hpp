@@ -1,11 +1,13 @@
 #pragma once
 
+#include "image_library.hpp"
 #include "material_graph.hpp"
 #include "texture.hpp"
 
 #include <coil/foundation/image.hpp>
 
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 namespace material_editor {
@@ -27,6 +29,15 @@ struct Input {
 /// The plain UV coordinates: u grows to the right and v downwards, 0 to 1, at texel centres.
 [[nodiscard]] Texture coordinates(std::uint32_t side);
 
+/// What goes into each inlet of `node`: the texture that `outputOf` has for the node it is wired
+/// to, `plain` for a Uv inlet without a wire, or else the inlet's own value.
+[[nodiscard]] std::vector<Input> inputsOf(const Node& node, const MaterialGraph& graph,
+                                          const Texture& plain,
+                                          const std::function<const Texture*(NodeId)>& outputOf);
+
+/// The picture that an Image node shows; nullptr if it has none, or for any other node.
+[[nodiscard]] const Pyramid* pyramidOf(const Node& node, const ImageLibrary& library) noexcept;
+
 /// The `side` x `side` output of `node`, given one Input per inlet (a Uv inlet always has a
 /// texture) and, for an Image node, its picture (nullptr: none yet, which gives black).
 /// Precondition: `node` has an outlet.
@@ -40,5 +51,8 @@ struct Input {
 
 /// A UV texture as a picture: u in red, v in green, each repeating from 0 to 1.
 [[nodiscard]] coil::Image uvImage(const Texture& texture);
+
+/// The `output` of `node`, which has an outlet, as a picture.
+[[nodiscard]] coil::Image pictureOf(const Node& node, const Texture& output);
 
 } // namespace material_editor

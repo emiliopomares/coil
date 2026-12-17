@@ -177,6 +177,11 @@ public:
     /// callers loop. A zero or negative timeout never blocks.
     [[nodiscard]] virtual std::vector<WindowEvent> waitEvents(Clock::Duration timeout) = 0;
 
+    /// Ends the waitEvents() under way, or else the next one, at once. The only member that other
+    /// threads may call, as long as the window system exists. Default: nothing, so that a wait goes
+    /// on until its own time.
+    virtual void wake() noexcept;
+
 protected:
     WindowSystem() = default;
 };

@@ -7,6 +7,7 @@
 #include <coil/core/widget.hpp>
 #include <coil/render/painter.hpp>
 
+#include <optional>
 #include <string>
 
 namespace material_editor {
@@ -22,6 +23,8 @@ public:
 
     void setMessage(std::string message);
     void setInfo(std::string info);
+    /// Shows a bar, filled as far as `part` (0 to 1), or none.
+    void setProgress(std::optional<double> part);
 
     [[nodiscard]] const std::string& message() const noexcept { return m_message; }
 
@@ -33,6 +36,7 @@ private:
     const TextCache* m_text;
     std::string m_message;
     std::string m_info;
+    std::optional<double> m_progress;
 };
 
 } // namespace material_editor

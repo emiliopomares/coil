@@ -51,26 +51,15 @@ std::vector<NodeId> Evaluator::update(const MaterialGraph& graph, const ImageLib
 
 void Evaluator::compute(const Node& node, const MaterialGraph& graph, const ImageLibrary& library,
                         Entry& entry) const {
-    const NodeSpec spec = nodeSpec(node.kind);
-    std::vector<Input> inputs;
-    for (const InletSpec& inlet : spec.inlets) {
-        const std::optional<Link> link = graph.linkInto(node.id, inputs.size());
-        Input input{.texture = nullptr, .fallback = inlet.fallback};
-        if (link) {
-            input.texture = &m_entries.at(link->from).output;
-        } else if (inlet.type == ValueType::Uv) {
-            input.texture = &m_coordinates;
-        }
-        inputs.push_back(input);
-    }
-    if (!spec.outlet) {
+    const std::vector<Input> inputs = inputsOf(
+        node, graph, m_coordinates, [this](NodeId from) { return &m_entries.at(from).output; });
+    if (!nodeSpec(node.kind).outlet) {
         entry.output = {};
         entry.preview = renderMaterial(node, inputs, m_side);
         return;
     }
-    const Picture* const picture = library.find(node.image);
-    entry.output = evaluate(node, inputs, picture != nullptr ? &picture->pyramid : nullptr, m_side);
-    entry.preview = *spec.outlet == ValueType::Uv ? uvImage(entry.output) : toImage(entry.output);
+    entry.output = evaluate(node, inputs, pyramidOf(node, library), m_side);
+    entry.preview = pictureOf(node, entry.output);
 }
 
 const Texture* Evaluator::output(NodeId id) const {

@@ -46,3 +46,4 @@ state through a `PropertyStore` and are told when it changes.
 | 2026-11-07 | Epic approved (roadmap to Milestone 2) | Emilio Pomares |
 | 2026-11-07 | Spec 1 is SPEC-0024; `then` continuations move to spec 2, next to `UiDispatcher` (SPEC-0024 Q1) | Emilio Pomares |
 | 2026-11-08 | Spec 2 is SPEC-0030 | Emilio Pomares |
+| 2026-12-17 | Specs 3 to 5 implemented without separate specs (Track A, the design is in ADR-0008, 0010 and 0014): `CommandRouter`, `PropertyStore`, `UiTaskQueue`, `ThreadPool`. A handler gets its stop token from its promise (`runOn` passes it on), not from `CommandContext` | |
