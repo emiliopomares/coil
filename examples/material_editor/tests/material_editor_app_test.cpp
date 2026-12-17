@@ -6,7 +6,9 @@
 #include <coil/foundation/geometry.hpp>
 #include <coil/foundation/image.hpp>
 #include <coil/platform/input_source.hpp>
+#include <coil/platform/menu_bar.hpp>
 #include <coil/platform/testing/fake_clock.hpp>
+#include <coil/platform/testing/fake_desktop.hpp>
 #include <coil/platform/testing/fake_window_system.hpp>
 #include <coil/platform/window_system.hpp>
 #include <coil/render/draw_list.hpp>
@@ -20,6 +22,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <functional>
+#include <map>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -31,6 +34,8 @@ namespace {
 
 using coil::foundation::Expected;
 using coil::foundation::Point;
+using coil::platform::Key;
+using coil::platform::KeyModifiers;
 using coil::platform::PointerButton;
 using coil::platform::RawInputEvent;
 using coil::platform::WindowId;
@@ -104,33 +109,62 @@ struct AppRun {
         , result(run()) {}
 
     int run() {
-        windows.setWaitHook([this] {
-            const std::vector<WindowId> ids = windows.windows();
-            if (ids.empty()) {
-                return;
-            }
-            window = ids.front();
-            const Expected<std::vector<DrawList>> frames = renderer.frames(kTarget);
-            seen = frames && !frames->empty() ? seenIn(frames->back()) : Seen{};
-            if (++waits % 2 == 0) {
-                return;
-            }
-            if (next >= steps.size() || waits > kMaxWaits) {
-                EXPECT_TRUE(windows.requestClose(window).has_value());
-                return;
-            }
-            steps.at(next++)(*this, seen);
-        });
+        windows.setWaitHook([this] { onWait(); });
         return material_editor::runMaterialEditor(
-            material_editor::AppServices{.windows = &windows,
-                                         .input = &windows,
-                                         .shaper = &engine,
-                                         .font = engine.addFont({}),
-                                         .clock = &clock,
-                                         .log = &log,
-                                         .loadImage = fakeLoad,
-                                         .assets = "/assets"},
+            material_editor::AppServices{
+                .windows = &windows,
+                .input = &windows,
+                .shaper = &engine,
+                .font = engine.addFont({}),
+                .clock = &clock,
+                .log = &log,
+                .loadImage = fakeLoad,
+                .files = {.read = [this](const std::string& path) -> Expected<std::string> {
+                              if (!disk.contains(path)) {
+                                  return coil::foundation::makeUnexpected(
+                                      coil::foundation::ErrorCode::NotFound, "no file");
+                              }
+                              return disk.at(path);
+                          },
+                          .write = [this](const std::string& path,
+                                          const std::string& text) -> Expected<void> {
+                              disk[path] = text;
+                              return {};
+                          }},
+                .assets = "/assets",
+                .dialogs = &dialogs,
+                .menuBar = &menuBar},
             renderer);
+    }
+
+    void onWait() {
+        const std::vector<WindowId> ids = windows.windows();
+        if (ids.empty()) {
+            return;
+        }
+        window = ids.front();
+        const Expected<std::vector<DrawList>> frames = renderer.frames(kTarget);
+        seen = frames && !frames->empty() ? seenIn(frames->back()) : Seen{};
+        if (++waits % 2 == 0) {
+            return;
+        }
+        if (next >= steps.size() || waits > kMaxWaits) {
+            close();
+            return;
+        }
+        steps.at(next++)(*this, seen);
+    }
+
+    /// Closes the window, without saving.
+    void close() {
+        if (!std::exchange(closing, true)) {
+            last = seen;
+        }
+        if (seen.shows("Don't save")) {
+            click(seen.at("Don't save"));
+        } else {
+            EXPECT_TRUE(windows.requestClose(window).has_value());
+        }
     }
 
     void inject(const RawInputEvent& event) { EXPECT_TRUE(windows.injectInput(event).has_value()); }
@@ -142,6 +176,19 @@ struct AppRun {
             .window = window, .pointer = kMouse, .button = button, .position = at});
     }
 
+    void press(Key key, KeyModifiers modifiers = {}) {
+        inject(coil::platform::KeyPressed{
+            .window = window, .key = key, .modifiers = modifiers, .repeat = false});
+    }
+
+    void choose(std::string_view menu, std::string_view entry) {
+        EXPECT_TRUE(menuBar.choose(menu, entry).has_value()) << entry;
+    }
+
+    void answer(std::vector<std::string> paths) {
+        EXPECT_TRUE(dialogs.answer(std::move(paths)).has_value());
+    }
+
     [[nodiscard]] bool logged(const std::string& line) const {
         return log.str().contains(line + "\n");
     }
@@ -151,8 +198,13 @@ struct AppRun {
     coil::platform::testing::FakeWindowSystem windows{clock};
     coil::render::testing::RecordingRenderBackend renderer;
     coil::render::testing::FakeTextEngine engine;
+    coil::platform::testing::FakeFileDialogs dialogs;
+    coil::platform::testing::FakeMenuBar menuBar;
+    std::map<std::string, std::string> disk; ///< Files by path.
     std::ostringstream log;
     std::size_t next = 0;
+    bool closing = false;
+    Seen last; ///< The frame after the last step.
     int waits = 0;
     WindowId window;
     Seen seen;
@@ -167,11 +219,11 @@ TEST(MaterialEditorApp, TheSampleOpensFramedWithAPreviewInEveryNode) {
     EXPECT_EQ(run.result, 0);
     for (const char* text : {"Material", "Mix", "Noise", "Levels", "Tile & offset", "bricks.png",
                              "Base color", "Roughness"}) {
-        EXPECT_TRUE(run.seen.shows(text)) << text;
+        EXPECT_TRUE(run.last.shows(text)) << text;
     }
-    EXPECT_EQ(run.seen.previews.size(), 8U);
+    EXPECT_EQ(run.last.previews.size(), 8U);
     EXPECT_TRUE(run.logged("loaded: bricks.png (2 x 2)")) << run.log.str();
-    EXPECT_TRUE(run.seen.shows("8 nodes, 0 selected    74%")) << "framed to fit the window";
+    EXPECT_TRUE(run.last.shows("8 nodes, 0 selected    71%")) << "framed to fit the window";
 }
 
 TEST(MaterialEditorApp, ARightClickOffersNodesAndAddsTheChosenOneThere) {
@@ -180,9 +232,9 @@ TEST(MaterialEditorApp, ARightClickOffersNodesAndAddsTheChosenOneThere) {
          [](AppRun& app, const Seen& seen) { app.click(seen.at("Checker")); }, look}};
     EXPECT_EQ(run.result, 0);
     EXPECT_TRUE(run.logged("added: Checker #9")) << run.log.str();
-    EXPECT_TRUE(run.seen.shows("Squares"));
-    EXPECT_FALSE(run.seen.shows("Coordinates")) << "the menu closed";
-    EXPECT_EQ(run.seen.previews.size(), 9U);
+    EXPECT_TRUE(run.last.shows("Squares"));
+    EXPECT_FALSE(run.last.shows("Coordinates")) << "the menu closed";
+    EXPECT_EQ(run.last.previews.size(), 9U);
 }
 
 TEST(MaterialEditorApp, ANodesMenuDuplicatesAndDeletesIt) {
@@ -197,7 +249,7 @@ TEST(MaterialEditorApp, ANodesMenuDuplicatesAndDeletesIt) {
                       },
                       [](AppRun& app, const Seen& seen) { app.click(seen.at("Delete")); }, look}};
     EXPECT_EQ(doubled, 9U);
-    EXPECT_EQ(run.seen.previews.size(), 8U);
+    EXPECT_EQ(run.last.previews.size(), 8U);
     EXPECT_TRUE(run.logged("deleted: 1 node")) << run.log.str();
 }
 
@@ -212,17 +264,156 @@ AppRun::Step drop(std::vector<std::string> paths) {
 TEST(MaterialEditorApp, DroppedPngsBecomeImageNodes) {
     const AppRun run{{drop({"/p/brick_red.png", "/p/brick_old.PNG"}), look}};
     EXPECT_EQ(run.result, 0);
-    EXPECT_TRUE(run.seen.shows("brick_red.png"));
-    EXPECT_TRUE(run.seen.shows("brick_old.PNG"));
-    EXPECT_EQ(run.seen.previews.size(), 10U);
-    EXPECT_TRUE(run.seen.shows("10 nodes, 2 selected    74%"));
+    EXPECT_TRUE(run.last.shows("brick_red.png"));
+    EXPECT_TRUE(run.last.shows("brick_old.PNG"));
+    EXPECT_EQ(run.last.previews.size(), 10U);
+    EXPECT_TRUE(run.last.shows("10 nodes, 2 selected    71%"));
 }
 
 TEST(MaterialEditorApp, DroppedFilesThatCannotBeShownAreExplained) {
     const AppRun run{{drop({"/p/lost.png", "/p/notes.txt"}), look}};
     EXPECT_TRUE(run.logged("not loaded: notes.txt is not a PNG picture")) << run.log.str();
     EXPECT_TRUE(run.log.str().contains("not loaded: lost.png: NotFound")) << run.log.str();
-    EXPECT_EQ(run.seen.previews.size(), 8U);
+    EXPECT_EQ(run.last.previews.size(), 8U);
+}
+
+constexpr KeyModifiers kShift{.shift = true};
+
+/// The title of the window in which `app` runs.
+std::string titleOf(const AppRun& app) {
+    return app.windows.title(app.window).value_or("no window");
+}
+
+/// Steps that do one thing.
+AppRun::Step press(Key key, KeyModifiers modifiers = {}) {
+    return [key, modifiers](AppRun& app, const Seen&) { app.press(key, modifiers); };
+}
+
+AppRun::Step clickOn(std::string text) {
+    return [text = std::move(text)](AppRun& app, const Seen& seen) { app.click(seen.at(text)); };
+}
+
+AppRun::Step choose(std::string menu, std::string entry) {
+    return [menu = std::move(menu), entry = std::move(entry)](AppRun& app, const Seen&) {
+        app.choose(menu, entry);
+    };
+}
+
+AppRun::Step answer(std::vector<std::string> paths) {
+    return [paths = std::move(paths)](AppRun& app, const Seen&) { app.answer(paths); };
+}
+
+/// Adds the window's title to `titles`.
+AppRun::Step noteTitle(std::vector<std::string>& titles) {
+    return [&titles](AppRun& app, const Seen&) { titles.push_back(titleOf(app)); };
+}
+
+TEST(MaterialEditorApp, SavesUnderAChosenNameAndOpensAgain) {
+    std::vector<std::string> titles;
+    const AppRun run{{noteTitle(titles), press(Key::S, coil::platform::commandModifier()),
+                      answer({"/work/wall"}), noteTitle(titles), choose("Edit", "Select All"),
+                      press(Key::Backspace), noteTitle(titles), choose("File", "Open..."),
+                      clickOn("Don't save"), answer({"/work/wall.coilmat"}), look}};
+    EXPECT_EQ(titles, (std::vector<std::string>{
+                          "Untitled - Coil material editor", "wall.coilmat - Coil material editor",
+                          "wall.coilmat (not saved) - Coil material editor"}));
+    EXPECT_TRUE(run.logged("saved: wall.coilmat")) << run.log.str();
+    EXPECT_TRUE(run.logged("opened: wall.coilmat")) << run.log.str();
+    EXPECT_EQ(run.last.previews.size(), 8U) << "all there again";
+    EXPECT_EQ(run.result, 0);
+}
+
+/// Whether Save can be chosen, and whether the question about unsaved changes is open.
+struct SaveState {
+    bool canSave = false;
+    bool asks = false;
+
+    friend bool operator==(const SaveState&, const SaveState&) = default;
+};
+
+/// Adds the state to `states`.
+AppRun::Step noteSave(std::vector<SaveState>& states) {
+    return [&states](AppRun& app, const Seen& seen) {
+        const auto* const entry = app.menuBar.find("File", "Save");
+        states.push_back({.canSave = entry != nullptr && entry->enabled,
+                          .asks = seen.shows("Save the changes to Untitled?")});
+    };
+}
+
+TEST(MaterialEditorApp, ClosingWithChangesAsksFirst) {
+    std::vector<SaveState> states;
+    const AppRun run{{clickOn("Noise"), noteSave(states), press(Key::Delete),
+                      choose("File", "Close"), noteSave(states), press(Key::Escape),
+                      noteSave(states), choose("File", "Close"), press(Key::Enter),
+                      answer({"/work/wall.coilmat"})}};
+    EXPECT_EQ(run.result, 0);
+    EXPECT_EQ(states, (std::vector<SaveState>{{.canSave = true, .asks = false},
+                                              {.canSave = false, .asks = true},
+                                              {.canSave = true, .asks = false}}));
+    EXPECT_TRUE(run.disk.contains("/work/wall.coilmat")) << "Enter chose Save, and that closed it";
+    EXPECT_FALSE(run.closing);
+}
+
+/// What two entries of the menu bar and the canvas show.
+struct MenuState {
+    bool canUndo = false;
+    bool previewsChecked = false;
+    bool showsPreviews = false;
+
+    friend bool operator==(const MenuState&, const MenuState&) = default;
+};
+
+/// Adds the state to `states`.
+AppRun::Step noteMenus(std::vector<MenuState>& states) {
+    return [&states](AppRun& app, const Seen& seen) {
+        const auto* const undo = app.menuBar.find("Edit", "Undo");
+        const auto* const previews = app.menuBar.find("Window", "Previews");
+        states.push_back({.canUndo = undo != nullptr && undo->enabled,
+                          .previewsChecked = previews != nullptr && previews->checked,
+                          .showsPreviews = !seen.previews.empty()});
+    };
+}
+
+TEST(MaterialEditorApp, TheMenusFollowTheEditorsState) {
+    std::vector<MenuState> states;
+    // Shift+A opens the menu of nodes, which has the keyboard: its first entry is an image.
+    const AppRun run{{noteMenus(states), choose("Window", "Previews"), noteMenus(states),
+                      press(Key::A, kShift), press(Key::Down), press(Key::Enter), noteMenus(states),
+                      press(Key::Z, coil::platform::commandModifier()), look}};
+    EXPECT_EQ(states, (std::vector<MenuState>{
+                          {.canUndo = false, .previewsChecked = true, .showsPreviews = true},
+                          {.canUndo = false, .previewsChecked = false, .showsPreviews = false},
+                          {.canUndo = true, .previewsChecked = false, .showsPreviews = false}}));
+    EXPECT_TRUE(run.logged("added: Image #9")) << run.log.str();
+    EXPECT_TRUE(run.logged("undone: Add node")) << run.log.str();
+    EXPECT_EQ(run.result, 0);
+}
+
+TEST(MaterialEditorApp, AnImageNodesButtonChoosesItsPicture) {
+    const AppRun run{{[](AppRun& app, const Seen& seen) { app.click(seen.at("bricks.png")); },
+                      [](AppRun& app, const Seen&) {
+                          ASSERT_EQ(app.dialogs.open().size(), 1U);
+                          EXPECT_EQ(app.dialogs.open().front().desc.types.front().extensions,
+                                    std::vector<std::string>{"png"});
+                          app.answer({"/p/brick_red.png"});
+                      },
+                      look}};
+    EXPECT_TRUE(run.last.shows("brick_red.png")) << run.log.str();
+    EXPECT_FALSE(run.last.shows("bricks.png"));
+    EXPECT_EQ(run.last.previews.size(), 8U);
+}
+
+TEST(MaterialEditorApp, AFileThatCannotBeReadChangesNothing) {
+    const AppRun run{{[](AppRun& app, const Seen&) {
+                          app.disk["/work/bad.coilmat"] = "coil-material 1\nnode 1 cheese 0 0\n";
+                          app.choose("File", "Open...");
+                      },
+                      [](AppRun& app, const Seen&) { app.answer({"/work/bad.coilmat"}); },
+                      [](AppRun& app, const Seen&) { app.choose("File", "Open..."); },
+                      [](AppRun& app, const Seen&) { app.answer({}); }, look}};
+    EXPECT_TRUE(run.log.str().contains("not opened: bad.coilmat: InvalidArgument: line 2"))
+        << run.log.str();
+    EXPECT_EQ(run.last.previews.size(), 8U);
 }
 
 } // namespace

@@ -1,30 +1,41 @@
 #include "material_editor_app.hpp"
 
+#include "app_shell.hpp"
 #include "canvas.hpp"
 #include "document.hpp"
 #include "editor.hpp"
+#include "file_commands.hpp"
+#include "material_graph.hpp"
 #include "sample.hpp"
 #include "shell.hpp"
 #include "theme.hpp"
 
+#include <coil/core/routing.hpp>
 #include <coil/core/ui_context.hpp>
 #include <coil/core/ui_window.hpp>
 #include <coil/core/widget.hpp>
 #include <coil/foundation/assert.hpp>
 #include <coil/foundation/error.hpp>
+#include <coil/foundation/geometry.hpp>
 #include <coil/layout/linear_layout.hpp>
 #include <coil/layout/modifier.hpp>
 #include <coil/platform/app_runner.hpp>
 #include <coil/platform/frame_scheduler.hpp>
 #include <coil/platform/input_source.hpp>
+#include <coil/platform/menu_bar.hpp>
 #include <coil/platform/window_system.hpp>
 #include <coil/render/render_backend.hpp>
+#include <coil/widgets/actions.hpp>
 #include <coil/widgets/context_menu.hpp>
 #include <coil/widgets/panels.hpp>
 #include <coil/widgets/theme.hpp>
+#include <coil/widgets/toolbar.hpp>
+#include <coil/widgets/tooltip_layer.hpp>
 
 #include <cstdio>
 #include <expected>
+#include <format>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -32,6 +43,7 @@
 #include <string_view>
 #include <utility>
 #include <variant>
+#include <vector>
 
 namespace material_editor {
 
@@ -55,27 +67,58 @@ void reportError(const coil::Error& error) noexcept {
     writeToStderr("\n");
 }
 
-/// The loop body: quits on a close request, hands window events and input to the window, renders
-/// when a frame is due and waits as long as the scheduler allows.
+/// The loop's work on the application between input and frames.
+class Desk {
+public:
+    virtual ~Desk() = default;
+    Desk() = default;
+    Desk(const Desk&) = delete;
+    Desk& operator=(const Desk&) = delete;
+    Desk(Desk&&) = delete;
+    Desk& operator=(Desk&&) = delete;
+
+    /// The user wants to close the window.
+    virtual void closeRequested() = 0;
+    /// A key that no widget used.
+    virtual void keyPressed(const coil::platform::KeyPressed& press) = 0;
+    /// After each batch of input. Returns whether to quit.
+    [[nodiscard]] virtual Expected<bool> update() = 0;
+};
+
+/// The loop body: hands window events and input to the window, lets the desk act, renders when a
+/// frame is due and waits as long as the scheduler allows.
 class Loop final : public coil::platform::AppDelegate {
 public:
     Loop(coil::platform::InputSource& input, coil::platform::FrameScheduler& scheduler,
-         coil::core::UiWindow& ui)
+         coil::core::UiWindow& ui, Desk& desk)
         : m_input{&input}
         , m_scheduler{&scheduler}
-        , m_ui{&ui} {}
+        , m_ui{&ui}
+        , m_desk{&desk} {}
 
     [[nodiscard]] Expected<coil::platform::IterationResult>
     iterate(std::span<const coil::platform::WindowEvent> events) override {
         for (const coil::platform::WindowEvent& event : events) {
             if (const auto* close = std::get_if<coil::platform::CloseRequested>(&event);
                 close != nullptr && close->window == m_ui->window()) {
-                return coil::platform::IterationResult{.wait = std::nullopt, .quit = true};
+                m_desk->closeRequested();
+            } else {
+                m_ui->handleWindowEvent(event);
             }
-            m_ui->handleWindowEvent(event);
         }
         for (const coil::platform::RawInputEvent& raw : m_input->pollInput()) {
-            m_ui->handleInput(raw);
+            const bool used = m_ui->offerInput(raw);
+            const auto* const press = std::get_if<coil::platform::KeyPressed>(&raw);
+            if (press != nullptr && !used) {
+                m_desk->keyPressed(*press);
+            }
+        }
+        const Expected<bool> quit = m_desk->update();
+        if (!quit) {
+            return std::unexpected{quit.error()};
+        }
+        if (*quit) {
+            return coil::platform::IterationResult{.wait = std::nullopt, .quit = true};
         }
         if (m_scheduler->frameDue()) {
             if (Expected<void> rendered = m_ui->renderFrame(); !rendered) {
@@ -89,13 +132,20 @@ private:
     coil::platform::InputSource* m_input;
     coil::platform::FrameScheduler* m_scheduler;
     coil::core::UiWindow* m_ui;
+    Desk* m_desk;
 };
 
 /// The widget tree, and the views in it.
 struct Tree {
     std::unique_ptr<coil::widgets::Panel> root;
     EditorViews views;
+    coil::widgets::Toolbar* toolbar = nullptr;
+    coil::widgets::TooltipLayer* tooltips = nullptr;
 };
+
+[[nodiscard]] coil::widgets::Theme themeOf(const AppServices& services) {
+    return {.font = services.font, .fontSize = kUiFontSize};
+}
 
 /// Gives `widget` its place in a column: `height`, or a share of what is left if that is 0.
 void place(coil::core::Widget& widget, float height) {
@@ -108,21 +158,25 @@ void place(coil::core::Widget& widget, float height) {
     COIL_EXPECTS(placed);
 }
 
-/// The canvas over the status bar, under the context menu.
+/// The tool bar, the canvas and the status bar, under the context menu and the tooltips.
 Tree buildTree(coil::core::UiContext& context, Document& document, const AppServices& services,
-               const TextCache& text) {
+               const TextCache& text, const coil::widgets::ActionSet& actions) {
+    const coil::widgets::Theme theme = themeOf(services);
     Tree tree{.root = std::make_unique<coil::widgets::Panel>(context), .views = {}};
     auto rows = coil::widgets::makeColumn(context,
                                           {.crossAxis = coil::layout::CrossAxisAlignment::Stretch});
+    tree.toolbar = &rows->addChild(
+        std::make_unique<coil::widgets::Toolbar>(context, actions, theme.toolbarStyle()));
     tree.views.canvas = &rows->addChild(
         std::make_unique<MaterialCanvas>(context, document, *services.shaper, services.font));
     place(*tree.views.canvas, 0.0F);
     tree.views.status = &rows->addChild(std::make_unique<StatusBar>(context, text));
     place(*tree.views.status, StatusBar::kHeight);
     tree.root->addChild(std::move(rows));
-    tree.views.menu = &tree.root->addChild(coil::widgets::ContextMenu::create(
-        context, *services.shaper,
-        coil::widgets::Theme{.font = services.font, .fontSize = kUiFontSize}.menuStyle()));
+    tree.views.menu = &tree.root->addChild(
+        coil::widgets::ContextMenu::create(context, *services.shaper, theme.menuStyle()));
+    tree.tooltips = &tree.root->addChild(std::make_unique<coil::widgets::TooltipLayer>(
+        context, *services.shaper, *services.clock, theme.tooltipStyle()));
     return tree;
 }
 
@@ -142,6 +196,113 @@ private:
     coil::render::RenderBackend* m_renderer;
 };
 
+/// The material editor around its canvas: files, actions, menus and the tool bar.
+class MaterialDesk final : public Desk {
+public:
+    MaterialDesk(coil::core::UiContext& context, const AppServices& services, Document& document,
+                 Editor& editor, coil::platform::WindowId window, const Tree& tree,
+                 coil::widgets::ActionSet& actions)
+        : m_services{&services}
+        , m_document{&document}
+        , m_window{window}
+        , m_canvas{tree.views.canvas}
+        , m_menu{tree.views.menu}
+        , m_toolbar{tree.toolbar}
+        , m_tooltips{tree.tooltips}
+        , m_actions{&actions}
+        , m_prompt{context, *services.shaper, themeOf(services).dialogStyle(), *tree.root}
+        , m_files{document,
+                  editor,
+                  {.files = services.files,
+                   .dialogs = services.dialogs,
+                   .window = window,
+                   .ask =
+                       [this](const std::string& name, std::function<void(UnsavedChoice)> answer) {
+                           m_prompt.ask(name, std::move(answer));
+                       },
+                   .quit = [this] { m_quit = true; }}} {
+        addActions(
+            actions, editor, m_files, [this] { return m_prompt.isOpen() || m_files.isWaiting(); },
+            [this, &editor] {
+                const coil::foundation::Rect view = m_canvas->bounds();
+                editor.openAddMenu({.x = view.left() + (view.size.width / 2.0F),
+                                    .y = view.top() + (view.size.height / 2.0F)},
+                                   std::nullopt);
+            });
+        editor.setChoosePicture([this](NodeId id) { m_files.choosePicture(id); });
+        fillToolbar(*m_toolbar);
+    }
+
+    /// Where dialogs take the focus; set once the window exists.
+    void setRouter(coil::core::IntentRouter& router) { m_router = &router; }
+
+    void closeRequested() override { m_files.close(); }
+
+    void keyPressed(const coil::platform::KeyPressed& press) override {
+        static_cast<void>(m_actions->run(press));
+    }
+
+    [[nodiscard]] Expected<bool> update() override {
+        if (m_services->menuBar != nullptr) {
+            for (const coil::platform::MenuCommand chosen : m_services->menuBar->pollChosen()) {
+                static_cast<void>(m_actions->run(chosen));
+            }
+        }
+        m_files.poll();
+        if (const Expected<void> asked = m_prompt.update(*m_router, m_canvas->handle()); !asked) {
+            return std::unexpected{asked.error()};
+        }
+        if (const Expected<void> focused = focusMenu(); !focused) {
+            return std::unexpected{focused.error()};
+        }
+        m_toolbar->refresh();
+        m_tooltips->follow(*m_router);
+        if (m_services->menuBar != nullptr) {
+            m_services->menuBar->setMenus(m_actions->menus(m_menus));
+        }
+        if (const Expected<void> titled = updateTitle(); !titled) {
+            return std::unexpected{titled.error()};
+        }
+        return m_quit;
+    }
+
+private:
+    /// Gives the keyboard to the context menu while it is open, and then back to the canvas.
+    [[nodiscard]] Expected<void> focusMenu() {
+        if (m_menu->isOpen() == m_menuHasFocus) {
+            return {};
+        }
+        m_menuHasFocus = m_menu->isOpen();
+        return m_router->setFocus(m_menuHasFocus ? m_menu->handle() : m_canvas->handle());
+    }
+
+    [[nodiscard]] Expected<void> updateTitle() {
+        std::string title = std::format("{}{} - {}", nameOf(*m_document),
+                                        m_document->isModified() ? " (not saved)" : "", kTitle);
+        if (title == m_title) {
+            return {};
+        }
+        m_title = std::move(title);
+        return m_services->windows->setTitle(m_window, m_title);
+    }
+
+    const AppServices* m_services;
+    const Document* m_document;
+    coil::platform::WindowId m_window;
+    MaterialCanvas* m_canvas;
+    coil::widgets::ContextMenu* m_menu;
+    coil::widgets::Toolbar* m_toolbar;
+    coil::widgets::TooltipLayer* m_tooltips;
+    coil::widgets::ActionSet* m_actions;
+    coil::core::IntentRouter* m_router = nullptr;
+    std::vector<coil::widgets::ActionMenu> m_menus = appMenus();
+    UnsavedPrompt m_prompt;
+    FileCommands m_files;
+    std::string m_title;
+    bool m_menuHasFocus = false;
+    bool m_quit = false;
+};
+
 /// Runs the editor in `window` until the user closes it. Returns the error that ended it, if any.
 Expected<void> runInWindow(const AppServices& services, WindowRendering& rendering,
                            coil::platform::WindowId window) {
@@ -150,9 +311,12 @@ Expected<void> runInWindow(const AppServices& services, WindowRendering& renderi
     context.setFrameScheduler(&scheduler);
     const TextCache text{*services.shaper, services.font, kUiFontSize};
     Document document;
-    Tree tree = buildTree(context, document, services, text);
+    coil::widgets::ActionSet actions;
+    Tree tree = buildTree(context, document, services, text, actions);
     coil::render::RenderBackend& renderer = rendering.renderer();
     Editor editor{document, tree.views, renderer, services.loadImage, *services.log};
+    MaterialDesk desk{context, services, document, editor, window, tree, actions};
+    ToolbarIcons icons{*tree.toolbar, renderer, editor, services.assets};
     loadSample(document, editor, services.assets);
 
     Expected<std::unique_ptr<coil::core::UiWindow>> ui =
@@ -160,6 +324,11 @@ Expected<void> runInWindow(const AppServices& services, WindowRendering& renderi
                                      std::move(tree.root), rendering.presentation());
     if (!ui) {
         return std::unexpected{ui.error()};
+    }
+    desk.setRouter((*ui)->router());
+    if (const Expected<void> focused = (*ui)->router().setFocus(tree.views.canvas->handle());
+        !focused) {
+        return focused;
     }
     bool framed = false;
     (*ui)->setAfterLayout([&] -> Expected<void> {
@@ -170,14 +339,19 @@ Expected<void> runInWindow(const AppServices& services, WindowRendering& renderi
         if (!scale) {
             return std::unexpected{scale.error()};
         }
-        return editor.prepareFrame(*scale);
+        const Expected<void> drawn = icons.update(*scale);
+        return drawn ? editor.prepareFrame(*scale) : drawn;
     });
-    Loop loop{*services.input, scheduler, **ui};
+    Loop loop{*services.input, scheduler, **ui, desk};
     coil::platform::OwnLoopRunner runner{*services.windows};
     const Expected<void> ran = runner.run(loop);
-    const Expected<void> released = editor.release();
+    const Expected<void> iconsReleased = icons.release();
+    const Expected<void> previewsReleased = editor.release();
     ui->reset();
-    return ran ? released : ran;
+    if (!ran) {
+        return ran;
+    }
+    return iconsReleased ? previewsReleased : iconsReleased;
 }
 
 } // namespace

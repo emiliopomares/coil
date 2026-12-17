@@ -19,12 +19,16 @@
 #include <cstdio>
 #include <expected>
 #include <filesystem>
+#include <fstream>
+#include <ios>
 #include <iostream>
 #include <memory>
 #include <optional>
 #include <span>
+#include <sstream>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 
 namespace {
@@ -96,6 +100,33 @@ bool wantsSoftware(std::span<char* const> args) {
         args.subspan(1), [](const char* arg) { return std::string_view{arg} == "--software"; });
 }
 
+Expected<std::string> readText(const std::string& path) {
+    const std::ifstream file{path, std::ios::binary};
+    std::ostringstream text;
+    if (!file || !(text << file.rdbuf())) {
+        return coil::foundation::makeUnexpected(coil::foundation::ErrorCode::NotFound,
+                                                "the file cannot be read");
+    }
+    return text.str();
+}
+
+/// Writes beside the file first, so that one that cannot be finished leaves the old one alone.
+Expected<void> writeText(const std::string& path, const std::string& text) {
+    const std::string draft = path + ".tmp";
+    std::ofstream file{draft, std::ios::binary | std::ios::trunc};
+    file << text;
+    file.close();
+    std::error_code failure;
+    if (file) {
+        std::filesystem::rename(draft, path, failure);
+    }
+    if (!file || failure) {
+        return coil::foundation::makeUnexpected(coil::foundation::ErrorCode::Unavailable,
+                                                "the file cannot be written");
+    }
+    return {};
+}
+
 } // namespace
 
 /// Composition root (ADR-0004): the only place that chooses SDL3, FreeType and the renderer:
@@ -144,6 +175,9 @@ int main(int argc, char** argv) {
         }
         return std::make_unique<GlRendering>(std::move(*context), std::move(*renderer));
     };
+    // Both are there on a desktop that has them; without, the editor does with less.
+    auto dialogs = coil::platform_sdl3::fileDialogsOf(system);
+    auto menuBar = coil::platform_sdl3::menuBarOf(system);
     const coil::platform::SystemClock clock;
     const material_editor::AppServices services{
         .windows = &system,
@@ -155,6 +189,9 @@ int main(int argc, char** argv) {
         .loadImage = [](const std::string& path) -> Expected<coil::Image> {
             return coil::image_spng::loadPngFile(std::filesystem::path{path});
         },
-        .assets = COIL_MATERIAL_EDITOR_ASSETS_DIR};
+        .files = {.read = readText, .write = writeText},
+        .assets = COIL_MATERIAL_EDITOR_ASSETS_DIR,
+        .dialogs = dialogs ? &dialogs->get() : nullptr,
+        .menuBar = menuBar ? &menuBar->get() : nullptr};
     return material_editor::runMaterialEditor(services, rendering);
 }

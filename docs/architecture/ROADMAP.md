@@ -95,3 +95,4 @@ A step is listed here once its commit is on `main`, so the list and the gates ag
 | 2.3 | Done: `Checkbox`, `RadioGroup`, `Slider`, `ProgressBar`, `NumberField`, `VectorField`; shown in the new `widget_gallery` example |
 | 2.4 | Done: `render::layoutText`; labels wrap, end in an ellipsis and take several lines; dialogs and tooltips wrap |
 | 2.5 | Done: `ActionSet` (one description for menus, tool buttons and shortcuts) and `Toolbar` |
+| 2.6 | Done: `material_editor` opens and saves `.coilmat` files, with menus, a toolbar and the unsaved-changes dialog |

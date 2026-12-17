@@ -93,6 +93,15 @@ public:
 
     [[nodiscard]] const Evaluator& evaluator() const noexcept { return m_evaluator; }
 
+    /// The PNG picture in `path`. Fails with InvalidArgument if it is not one by its name, and as
+    /// the loader does.
+    [[nodiscard]] coil::foundation::Expected<coil::Image>
+    readPicture(const std::string& path) const;
+
+    /// What to do when the user wants to choose a picture for an Image node (by default, the editor
+    /// says that one can be dropped on it).
+    void setChoosePicture(std::function<void(NodeId)> choose);
+
     /// Adds the PNG picture in `path` to the document; says so, or why it could not.
     [[nodiscard]] std::optional<ImageId> loadPicture(const std::string& path);
 
@@ -110,6 +119,7 @@ private:
     Evaluator m_evaluator{kPreviewPixels};
     PreviewSurfaces m_surfaces;
     ImageLoader m_loadImage;
+    std::function<void(NodeId)> m_choosePicture;
     std::ostream* m_log;
 };
 

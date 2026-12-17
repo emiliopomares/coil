@@ -1,6 +1,6 @@
 coil_add_tests(example_material_editor
     SOURCES texture_test.cpp material_graph_test.cpp evaluator_test.cpp document_test.cpp
-            canvas_test.cpp previews_test.cpp editor_test.cpp material_editor_app_test.cpp
+            canvas_test.cpp previews_test.cpp editor_test.cpp material_file_test.cpp material_editor_app_test.cpp
     DEPENDS coil::platform_testing coil::render_testing
     TIMEOUT 60)
 

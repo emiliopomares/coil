@@ -5,7 +5,7 @@
 add_library(coil_example_material_editor
     texture.cpp material_graph.cpp image_library.cpp node_ops.cpp evaluator.cpp document.cpp
     node_layout.cpp canvas.cpp image_resize.cpp preview_surfaces.cpp shell.cpp editor.cpp sample.cpp
-    material_editor_app.cpp)
+    material_file.cpp file_commands.cpp app_shell.cpp material_editor_app.cpp)
 add_library(coil::example_material_editor ALIAS coil_example_material_editor)
 target_include_directories(coil_example_material_editor PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(coil_example_material_editor

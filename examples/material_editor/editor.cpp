@@ -21,6 +21,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <functional>
 #include <iterator>
 #include <optional>
 #include <ostream>
@@ -73,7 +74,14 @@ Editor::Editor(Document& document, EditorViews views, coil::render::RenderBacken
         .addNodeMenu = [this](coil::platform::WindowId /*window*/, Point at,
                               std::optional<Port> wire) { openAddMenu(at, wire); },
         .nodeMenu = [this](coil::platform::WindowId /*window*/, Point at) { openNodeMenu(at); },
-        .chooseImage = [this](NodeId /*id*/) { say("drop a PNG file on the node to show it"); },
+        .chooseImage =
+            [this](NodeId id) {
+                if (m_choosePicture) {
+                    m_choosePicture(id);
+                } else {
+                    say("drop a PNG file on the node to show it");
+                }
+            },
         .dropFiles = [this](const std::vector<std::string>& paths, Point at,
                             std::optional<NodeId> onto) { importImages(paths, at, onto); },
         .viewChanged = [this] { showInfo(); },
@@ -222,13 +230,25 @@ void Editor::openNodeMenu(Point at) {
                            .separatorAbove = true}});
 }
 
+void Editor::setChoosePicture(std::function<void(NodeId)> choose) {
+    m_choosePicture = std::move(choose);
+}
+
+Expected<coil::Image> Editor::readPicture(const std::string& path) const {
+    if (!isPng(path)) {
+        return coil::foundation::makeUnexpected(coil::foundation::ErrorCode::InvalidArgument,
+                                                "not a PNG picture");
+    }
+    return m_loadImage(path);
+}
+
 std::optional<ImageId> Editor::loadPicture(const std::string& path) {
     const std::string name{fileNameOf(path)};
     if (!isPng(path)) {
         say(std::format("not loaded: {} is not a PNG picture", name));
         return std::nullopt;
     }
-    const Expected<coil::Image> image = m_loadImage(path);
+    const Expected<coil::Image> image = readPicture(path);
     if (!image) {
         say(std::format("not loaded: {}: {}", name, image.error()));
         return std::nullopt;

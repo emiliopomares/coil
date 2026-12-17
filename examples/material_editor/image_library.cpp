@@ -6,6 +6,7 @@
 #include <coil/foundation/image.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <string>
 #include <string_view>
@@ -27,6 +28,14 @@ const Picture* ImageLibrary::find(ImageId id) const noexcept {
 std::string_view fileNameOf(std::string_view path) {
     const std::size_t slash = path.find_last_of("/\\");
     return slash == std::string_view::npos ? path : path.substr(slash + 1);
+}
+
+coil::Image missingPicture() {
+    constexpr coil::Pixel kMagenta{.r = 255, .g = 0, .b = 255, .a = 255};
+    constexpr coil::Pixel kBlack{.r = 0, .g = 0, .b = 0, .a = 255};
+    coil::Image image{2, 2};
+    std::ranges::copy(std::array{kMagenta, kBlack, kBlack, kMagenta}, image.pixels().begin());
+    return image;
 }
 
 } // namespace material_editor

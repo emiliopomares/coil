@@ -32,6 +32,9 @@ private:
     std::vector<Picture> m_pictures;
 };
 
+/// What an Image node shows for a picture that cannot be read: magenta and black squares.
+[[nodiscard]] coil::Image missingPicture();
+
 /// The last part of `path`, after its final '/' or '\\'.
 [[nodiscard]] std::string_view fileNameOf(std::string_view path);
 

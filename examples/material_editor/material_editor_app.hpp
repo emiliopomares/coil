@@ -1,11 +1,14 @@
 #pragma once
 
 #include "editor.hpp"
+#include "file_commands.hpp"
 
 #include <coil/core/ui_window.hpp>
 #include <coil/foundation/error.hpp>
 #include <coil/platform/clock.hpp>
+#include <coil/platform/file_dialogs.hpp>
 #include <coil/platform/input_source.hpp>
+#include <coil/platform/menu_bar.hpp>
 #include <coil/platform/window_system.hpp>
 #include <coil/render/render_backend.hpp>
 #include <coil/render/text.hpp>
@@ -58,12 +61,18 @@ struct AppServices {
     const coil::platform::Clock* clock = nullptr;
     std::ostream* log = nullptr; ///< Gets a line for each thing the user does.
     ImageLoader loadImage;
-    std::string_view assets; ///< The folder of the example's own PNG files.
+    FileAccess files;
+    std::string_view assets;                        ///< The folder of the example's own PNG files.
+    coil::platform::FileDialogs* dialogs = nullptr; ///< None: files cannot be chosen.
+    /// None: the menus' actions are in the tool bar and on their shortcuts only.
+    coil::platform::MenuBar* menuBar = nullptr;
 };
 
 /// Opens the material editor in one resizable window (kTitle, kSize) with the sample material:
-/// the canvas over a status bar. Runs until the user closes the window; returns 0, or 1 on an
-/// error (on stderr). Precondition: every pointer in `services` is set.
+/// a tool bar, the canvas and a status bar, with the platform's menus and file dialogs where there
+/// are any. Runs until the user closes the window, which asks first if there are changes to save;
+/// returns 0, or 1 on an error (on stderr). Precondition: every pointer in `services` is set,
+/// except those that say otherwise.
 [[nodiscard]] int runMaterialEditor(const AppServices& services, const RenderingFactory& rendering);
 
 /// As above, drawing with `renderer` and showing each frame's capture.

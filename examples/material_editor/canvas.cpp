@@ -163,7 +163,9 @@ MaterialCanvas::MaterialCanvas(coil::core::UiContext& context, Document& documen
     : Widget(context)
     , m_document(&document)
     , m_shaper(&shaper)
-    , m_font(font) {}
+    , m_font(font) {
+    setFocusable(true); // So that shortcuts apply to it.
+}
 
 void MaterialCanvas::setRequests(CanvasRequests requests) {
     m_requests = std::move(requests);
