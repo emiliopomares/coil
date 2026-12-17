@@ -102,7 +102,8 @@ private:
     coil::foundation::Point m_position{};
 };
 
-/// The content browser: a folder pane (the current folder, its parent as "../" unless at the root,
+/// The content browser: a folder pane (the way to the
+/// current folder, each part clicked to go there, its parent as "../" unless at the root,
 /// then its subfolders, each clicked to go there) beside a scrolling grid of cards, one per image
 /// or FBX file of the folder: a red "Texture" or yellow "FBX" header, the kind's icon and the file
 /// name. A card dragged and released over the drop target calls onDrop with the file and the
@@ -140,6 +141,8 @@ public:
     /// stays where it was. Not from inside the panes' event handling: their clicks defer these.
     void enter(std::size_t index);
     void up();
+    /// Goes `levels` folders up, as up() does.
+    void climb(std::size_t levels);
 
     /// Called with the new location (ContentNavigator::location()) each time enter() or up() moves
     /// to another folder. Replaces any earlier callback.
@@ -152,6 +155,7 @@ public:
 private:
     /// Rebuilds both panes for the current folder; heading shows `problem` if given.
     [[nodiscard]] coil::foundation::Expected<void> show(const std::string* problem);
+    [[nodiscard]] coil::foundation::Expected<void> addHeading(const std::string* problem);
     void showOrReport(coil::foundation::Expected<void> moved);
 
     coil::core::UiContext* m_context;

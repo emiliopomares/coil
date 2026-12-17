@@ -27,6 +27,7 @@
 #include <coil/foundation/error.hpp>
 #include <coil/foundation/geometry.hpp>
 #include <coil/layout/alignment.hpp>
+#include <coil/layout/linear_layout.hpp>
 #include <coil/layout/modifier.hpp>
 #include <coil/platform/app_runner.hpp>
 #include <coil/platform/clock.hpp>
@@ -48,7 +49,9 @@
 #include <coil/widgets/item_drag.hpp>
 #include <coil/widgets/item_selection.hpp>
 #include <coil/widgets/label.hpp>
+#include <coil/widgets/panels.hpp>
 #include <coil/widgets/scroll_view.hpp>
+#include <coil/widgets/search_box.hpp>
 #include <coil/widgets/splitter.hpp>
 #include <coil/widgets/theme.hpp>
 #include <coil/widgets/tree_view.hpp>
@@ -92,8 +95,9 @@ constexpr Color kViewportFill = Color::fromHex(0x101014FFU);
 constexpr float kMargin = 12.0F;
 constexpr float kLine = 22.0F;
 constexpr Color kRowText = Color::fromHex(0xD0D0D8FFU);
-/// Where the outliner's tree starts: below its heading and the "Reset view" button.
-constexpr float kTreeTop = kMargin + kLine + 44.0F;
+/// Where the outliner's search box starts: below its heading and the "Reset view" button.
+constexpr float kSearchTop = kMargin + kLine + 42.0F;
+constexpr float kTreeTop = kSearchTop + 32.0F;
 
 void writeToStderr(std::string_view text) noexcept {
     // A failed write to stderr cannot be reported anywhere, so its result is deliberately unused.
@@ -432,8 +436,9 @@ struct Editor {
     ViewToolbar* toolbar = nullptr;
 };
 
-/// The outliner: a heading, the "Reset view" button, then the scene's objects as a tree that fills
-/// the rest. The button comes first in the tree of widgets, so Tab reaches it first.
+/// The outliner: a heading, the "Reset view" button, a box to search in the names, then the scene's
+/// objects as a tree that fills the rest. The button comes first in the tree of widgets, so Tab
+/// reaches it first.
 Expected<std::unique_ptr<Panel>>
 buildOutliner(coil::core::UiContext& context, const coil::render::TextShaper& shaper,
               coil::render::FontId font, const std::vector<SceneObject>& scene, Editor& editor) {
@@ -471,6 +476,28 @@ buildOutliner(coil::core::UiContext& context, const coil::render::TextShaper& sh
         !placed) {
         return std::unexpected{placed.error()};
     }
+    const coil::widgets::Theme theme{.font = font};
+    Expected<std::unique_ptr<coil::widgets::SearchBox>> search = coil::widgets::SearchBox::create(
+        context, shaper, nullptr, theme.textFieldStyle(), "Search");
+    if (!search) {
+        return std::unexpected{search.error()};
+    }
+    // A column, to be as wide as the panel; it lets the pointer through below the box.
+    auto column = coil::widgets::makeColumn(
+        context, {.crossAxis = coil::layout::CrossAxisAlignment::Stretch});
+    if (Expected<void> placed = column->setModifiers(coil::layout::ModifierChain{}.then(
+            coil::layout::padding(Insets{.left = kMargin, .top = kSearchTop, .right = kMargin})));
+        !placed) {
+        return std::unexpected{placed.error()};
+    }
+    (*search)->setOnChange([shown = tree.get()](const std::string& query) {
+        shown->setFilter(query.empty() ? nullptr
+                                       : std::function{[query = query](const std::string& name) {
+                                             return coil::widgets::matchesSearch(name, query);
+                                         }});
+    });
+    column->addChild(std::move(*search));
+    panel->addChild(std::move(column));
     editor.outliner = &panel->addChild(std::move(tree));
     return panel;
 }

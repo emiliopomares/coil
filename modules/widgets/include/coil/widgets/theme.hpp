@@ -3,6 +3,7 @@
 #include <coil/render/color.hpp>
 #include <coil/render/text.hpp>
 #include <coil/widgets/alert_dialog.hpp>
+#include <coil/widgets/breadcrumbs.hpp>
 #include <coil/widgets/button.hpp>
 #include <coil/widgets/checkbox.hpp>
 #include <coil/widgets/color_picker.hpp>
@@ -76,13 +77,14 @@ struct Theme {
     [[nodiscard]] ItemViewStyle itemViewStyle() const;
     [[nodiscard]] TableViewStyle tableStyle() const;
     [[nodiscard]] TreeViewStyle treeStyle() const;
-    /// For text and number fields.
+    /// For text and number fields, and search boxes.
     [[nodiscard]] TextFieldStyle textFieldStyle() const;
     /// For checkboxes and radio groups.
     [[nodiscard]] CheckStyle checkStyle() const;
     [[nodiscard]] SliderStyle sliderStyle() const;
     [[nodiscard]] ProgressBarStyle progressBarStyle() const;
     [[nodiscard]] ToolbarStyle toolbarStyle() const;
+    [[nodiscard]] BreadcrumbsStyle breadcrumbsStyle() const;
     [[nodiscard]] PopupStyle popupStyle() const;
     [[nodiscard]] ColorPickerStyle colorPickerStyle() const;
     [[nodiscard]] ColorFieldStyle colorFieldStyle() const;

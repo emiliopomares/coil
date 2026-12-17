@@ -671,6 +671,39 @@ TEST(ViewportDemo, AnObjectIsDraggedIntoAGroupInTheOutliner) {
               std::vector<std::string>{});
 }
 
+/// One step per frame: searches for "light", noting what the outliner shows, then empties the box.
+void search(int& step, std::vector<std::string>& found, FakeWindowSystem& windows, WindowId window,
+            const Seen& seen) {
+    if (step == 0 && seen.shows("Search")) {
+        click(windows, window, seen.at("Search"));
+        inject(windows, coil::platform::TextEntered{.window = window, .text = "light"});
+        step = 1;
+    } else if (step == 1) {
+        for (const char* const name : {"Scene", "Lights", "Sun", "Rim light", "Props"}) {
+            if (seen.shows(name)) {
+                found.emplace_back(name);
+            }
+        }
+        inject(windows, KeyPressed{.window = window, .key = Key::Escape});
+        step = 2;
+    } else if (step == 2) {
+        step = 3; // A frame after Escape.
+    }
+}
+
+TEST(ViewportDemo, TheOutlinerIsSearched) {
+    int step = 0;
+    std::vector<std::string> found;
+    const AppRun run{[&](int /*wait*/, FakeWindowSystem& windows, WindowId window,
+                         const Seen& seen) { search(step, found, windows, window, seen); },
+                     [&step](const Seen& /*seen*/) { return step == 3; },
+                     AppRun::Pace::OncePerFrame};
+    EXPECT_EQ(run.result, 0);
+    EXPECT_EQ(found, (std::vector<std::string>{"Scene", "Lights", "Rim light"}));
+    EXPECT_TRUE(run.seen.shows("Props"));
+    EXPECT_FALSE(run.seen.shows("Rim light")) << "folded again, as it was";
+}
+
 /// One step per frame: selects the main camera in the outliner, drags the X of its position 50 DIPs
 /// to the right, types another name over the one in the details, then waits a frame.
 void editTheCamera(int& step, FakeWindowSystem& windows, WindowId window, const Seen& seen) {
@@ -882,7 +915,7 @@ TEST(ContentBrowserDemo, AFolderClickShowsItsYellowFbxCardsAndTheParentGoesBack)
         [&sawMeshes](int /*wait*/, FakeWindowSystem& windows, WindowId window, const Seen& seen) {
             if (seen.shows("Meshes/")) {
                 click(windows, window, seen.at("Meshes/"));
-            } else if (seen.shows("content/Meshes")) {
+            } else if (seen.shows("Meshes")) {
                 sawMeshes = seen.shows("crate.fbx") && seen.shows("barrel.fbx") &&
                             seen.shows("FBX") && seen.shows("Props/") &&
                             seen.fills(viewport_demo::kFbxHeader) &&
@@ -1075,8 +1108,8 @@ void browseDropAndClose(int& step, FakeWindowSystem& windows, WindowId window, c
     if (step == 0 && seen.shows("Meshes/")) {
         click(windows, window, seen.at("Meshes/"));
         step = 1;
-    } else if (step == 1 && seen.shows("content/Meshes")) {
-        click(windows, window, seen.at("../"));
+    } else if (step == 1 && seen.shows("Meshes")) {
+        click(windows, window, seen.at("content"));
         step = 2;
     } else if (step == 2 && seen.shows("logo.png")) {
         drag(windows, window, PointerButton::Primary, seen.at("logo.png"), seen.viewCentre());

@@ -114,6 +114,11 @@ public:
     /// Precondition: every id is unique.
     [[nodiscard]] Expected<void> setItems(const std::vector<TreeItem>& roots);
 
+    /// Shows only the items that `accepts`, all unfolded, and those they are in; nullptr (the
+    /// default) shows all items, folded as they were. setItems asks again. While it is set, items
+    /// do not fold.
+    void setFilter(std::function<bool(const std::string& label)> accepts);
+
     /// Unfolds (or folds) item `id`, without calling onExpand; nothing for an unknown id.
     void setExpanded(TreeItemId id, bool expanded);
 
@@ -206,6 +211,8 @@ private:
 
     [[nodiscard]] const Entry& entry(std::size_t index) const;
     [[nodiscard]] std::optional<std::size_t> indexOf(TreeItemId id) const;
+    /// Whether what is in entry `index` has rows.
+    [[nodiscard]] bool isOpen(std::size_t index) const;
     /// The row of entry `index`, if it has one.
     [[nodiscard]] std::optional<std::size_t> rowOf(std::size_t index) const;
     /// The entry of row `row`. Precondition: row < m_rows.size().
@@ -259,6 +266,9 @@ private:
     std::vector<Entry> m_entries;
     std::vector<std::size_t> m_rows; ///< Entry indices of the visible rows, top to bottom.
     std::set<TreeItemId> m_expanded;
+    std::function<bool(const std::string&)> m_filter;
+    std::set<std::size_t>
+        m_unfiltered; ///< While filtered: the entries with rows of what is in them.
     ItemSelection m_selection;
     std::optional<TreeItemId> m_hovered;
     float m_scroll = 0.0F;

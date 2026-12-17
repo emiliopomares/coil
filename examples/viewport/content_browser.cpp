@@ -19,9 +19,11 @@
 #include <coil/render/surface.hpp>
 #include <coil/render/text.hpp>
 #include <coil/render/text_shaper.hpp>
+#include <coil/widgets/breadcrumbs.hpp>
 #include <coil/widgets/label.hpp>
 #include <coil/widgets/panels.hpp>
 #include <coil/widgets/scroll_view.hpp>
+#include <coil/widgets/theme.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -60,6 +62,7 @@ constexpr Color kDimText = Color::fromHex(0x9A9AA6FFU);
 constexpr Color kDarkText = Color::fromHex(0x1A1A1AFFU);
 constexpr float kTextSize = 13.0F;
 constexpr float kInset = 8.0F;
+constexpr float kHeadingInset = 2.0F; ///< Its parts have room around them.
 constexpr float kCardRadius = 6.0F;
 constexpr float kGhostWidth = 160.0F;
 constexpr float kGhostHeight = 40.0F;
@@ -159,7 +162,16 @@ private:
     bool m_pressed = false;
 };
 
-/// The heading of the folder pane: the folder's location, never clicked.
+/// The folders in `location`, outermost first.
+[[nodiscard]] std::vector<std::string> partsOf(const std::string& location) {
+    std::vector<std::string> parts;
+    for (const std::filesystem::path& part : std::filesystem::path{location}) {
+        parts.push_back(part.string());
+    }
+    return parts;
+}
+
+/// The heading of the folder pane: the way to the folder, or why another one cannot be opened.
 class Heading final : public coil::core::Widget {
 public:
     explicit Heading(coil::core::UiContext& context)
@@ -169,8 +181,8 @@ protected:
     void arrangeContent(Rect contentBounds) override {
         for (std::size_t i = 0; i < childCount(); ++i) {
             place(childAt(i),
-                  makeRect(contentBounds.left() + kInset, contentBounds.top(),
-                           contentBounds.size.width - kInset, contentBounds.size.height));
+                  makeRect(contentBounds.left() + kHeadingInset, contentBounds.top(),
+                           contentBounds.size.width - kHeadingInset, contentBounds.size.height));
         }
     }
 };
@@ -469,6 +481,14 @@ void ContentBrowser::up() {
     showOrReport(m_navigator.up());
 }
 
+void ContentBrowser::climb(std::size_t levels) {
+    Expected<void> moved;
+    for (std::size_t i = 0; i < levels && moved; ++i) {
+        moved = m_navigator.up();
+    }
+    showOrReport(std::move(moved));
+}
+
 void ContentBrowser::showOrReport(Expected<void> moved) {
     const std::string problem =
         moved ? std::string{} : std::format("cannot open: {}", moved.error().message());
@@ -489,6 +509,33 @@ void ContentBrowser::setOnCardMenu(std::function<void(const CardMenuRequest&)> o
     m_onCardMenu = std::move(onCardMenu);
 }
 
+Expected<void> ContentBrowser::addHeading(const std::string* problem) {
+    auto heading = std::make_unique<Heading>(*m_context);
+    if (problem != nullptr) {
+        Expected<std::unique_ptr<coil::widgets::Label>> label =
+            makeLabel(*m_context, *m_shaper, m_font, kDimText, *problem);
+        if (!label) {
+            return std::unexpected{label.error()};
+        }
+        heading->addChild(std::move(*label));
+    } else {
+        const coil::widgets::Theme theme{.font = m_font, .fontSize = kTextSize};
+        const std::vector<std::string> parts = partsOf(m_navigator.location());
+        Expected<std::unique_ptr<coil::widgets::Breadcrumbs>> way =
+            coil::widgets::Breadcrumbs::create(*m_context, *m_shaper, theme.breadcrumbsStyle(),
+                                               parts);
+        if (!way) {
+            return std::unexpected{way.error()};
+        }
+        (*way)->setOnSelect([this, last = parts.size() - 1](std::size_t part) {
+            m_defer([this, levels = last - part] { climb(levels); });
+        });
+        heading->addChild(std::move(*way));
+    }
+    m_folderPane->addChild(std::move(heading));
+    return {};
+}
+
 Expected<void> ContentBrowser::show(const std::string* problem) {
     while (m_folderPane->childCount() > 0) {
         m_folderPane->removeChild(m_folderPane->childAt(m_folderPane->childCount() - 1));
@@ -496,15 +543,9 @@ Expected<void> ContentBrowser::show(const std::string* problem) {
     while (m_cardGrid->childCount() > 0) {
         m_cardGrid->removeChild(m_cardGrid->childAt(m_cardGrid->childCount() - 1));
     }
-    auto heading = std::make_unique<Heading>(*m_context);
-    Expected<std::unique_ptr<coil::widgets::Label>> location =
-        makeLabel(*m_context, *m_shaper, m_font, problem != nullptr ? kDimText : kText,
-                  problem != nullptr ? *problem : m_navigator.location());
-    if (!location) {
-        return std::unexpected{location.error()};
+    if (Expected<void> added = addHeading(problem); !added) {
+        return added;
     }
-    heading->addChild(std::move(*location));
-    m_folderPane->addChild(std::move(heading));
 
     const auto addRow = [this](std::string text, std::function<void()> onClick) -> Expected<void> {
         auto row = std::make_unique<FolderRow>(*m_context, std::move(onClick));

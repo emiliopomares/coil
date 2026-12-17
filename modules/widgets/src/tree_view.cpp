@@ -194,13 +194,37 @@ std::size_t TreeView::entryOfRow(std::size_t row) const {
     return m_rows.at(row);
 }
 
+void TreeView::setFilter(std::function<bool(const std::string&)> accepts) {
+    m_filter = std::move(accepts);
+    rebuildRows();
+    invalidate();
+}
+
+bool TreeView::isOpen(std::size_t index) const {
+    return m_filter ? m_unfiltered.contains(index) : m_expanded.contains(entry(index).id);
+}
+
 void TreeView::rebuildRows() {
     m_rows.clear();
-    std::size_t index = 0;
+    m_unfiltered.clear();
+    if (m_filter) {
+        // Backwards, what is in an item comes before it.
+        for (std::size_t index = m_entries.size(); index-- > 0;) {
+            const Entry& each = entry(index);
+            if (!m_unfiltered.contains(index) && !m_filter(each.label)) {
+                continue;
+            }
+            m_rows.push_back(index);
+            if (each.parent) {
+                m_unfiltered.insert(*each.parent);
+            }
+        }
+        std::ranges::reverse(m_rows);
+    }
+    std::size_t index = m_filter ? m_entries.size() : 0;
     while (index < m_entries.size()) {
         m_rows.push_back(index);
-        const Entry& each = entry(index);
-        index = m_expanded.contains(each.id) ? index + 1 : each.end;
+        index = isOpen(index) ? index + 1 : entry(index).end;
     }
     if (m_hovered) {
         if (const std::optional<std::size_t> hovered = indexOf(*m_hovered);
@@ -286,7 +310,7 @@ std::optional<foundation::Rect> TreeView::rowBounds(TreeItemId id) const {
 std::optional<foundation::Rect> TreeView::disclosureBounds(TreeItemId id) const {
     const std::optional<std::size_t> index = indexOf(id);
     const std::optional<std::size_t> row = index ? rowOf(*index) : std::nullopt;
-    if (!row || !entry(*index).hasChildren(*index)) {
+    if (!row || m_filter || !entry(*index).hasChildren(*index)) {
         return std::nullopt;
     }
     const foundation::Rect rect = rowRect(*row);
@@ -403,6 +427,9 @@ void TreeView::moveBy(std::ptrdiff_t by, bool extend) {
 }
 
 void TreeView::toggle(std::size_t index, bool deep) {
+    if (m_filter) {
+        return;
+    }
     const bool expand = !m_expanded.contains(entry(index).id);
     const std::size_t last = deep ? entry(index).end : index + 1;
     std::vector<TreeItemId> toggled;
@@ -617,14 +644,14 @@ core::Reply TreeView::onNavigate(core::NavigationDirection direction) {
         target = 0;
     } else if (direction == NavigationDirection::Right) {
         const Entry& item = entry(*index);
-        if (item.hasChildren(*index) && !m_expanded.contains(item.id)) {
+        if (item.hasChildren(*index) && !isOpen(*index)) {
             toggle(*index, false);
         } else if (item.hasChildren(*index)) {
             target = *row + 1;
         }
     } else { // Left
         const Entry& item = entry(*index);
-        if (item.hasChildren(*index) && m_expanded.contains(item.id)) {
+        if (item.hasChildren(*index) && !m_filter && isOpen(*index)) {
             toggle(*index, false);
         } else if (item.parent) {
             target = rowOf(*item.parent);
@@ -783,11 +810,11 @@ void TreeView::paintRow(render::Painter& painter, std::size_t row) const {
     }
     const float left = levelLeft(item.depth);
     const float middle = rect.top() + (rect.size.height / 2.0F);
-    if (item.hasChildren(index)) {
+    if (item.hasChildren(index) && (!m_filter || isOpen(index))) {
         const float cx = left + (m_style.indent / 2.0F);
         const float half = m_style.disclosureSize / 2.0F;
         render::Path arrow;
-        if (m_expanded.contains(item.id)) { // Pointing down.
+        if (isOpen(index)) { // Pointing down.
             arrow.moveTo({.x = cx - half, .y = middle - (half / 2.0F)})
                 .lineTo({.x = cx + half, .y = middle - (half / 2.0F)})
                 .lineTo({.x = cx, .y = middle + (half / 2.0F) + 1.0F})

@@ -300,6 +300,33 @@ TEST(TreeView, TheWheelScrollsOnlyWhenTheRowsOverflowAndKeysKeepTheSelectionInVi
     EXPECT_FLOAT_EQ(h.tree->scrollOffset(), 0.0F) << "folding back keeps the scroll in range";
 }
 
+TEST(TreeView, AFilterShowsWhatItAcceptsAndWhereThatIs) {
+    const Harness h;
+    h.tree->setExpanded(kScene, true);
+    const std::vector<TreeItemId> before = h.tree->visibleItems();
+    h.tree->setFilter([](const std::string& label) { return label == "Lid" || label == "Lights"; });
+    EXPECT_EQ(h.tree->visibleItems(),
+              (std::vector<TreeItemId>{kScene, kLights, kProps, kCrate, kLid}));
+    ASSERT_TRUE(h.tree->setItems({leaf(kLid, "Cover"), leaf(kFill, "Lid")}).has_value());
+    EXPECT_EQ(h.tree->visibleItems(), (std::vector<TreeItemId>{kFill})) << "asked again";
+    ASSERT_TRUE(h.tree->setItems(scene()).has_value());
+    h.tree->setFilter(nullptr);
+    h.tree->setExpanded(kScene, true);
+    EXPECT_EQ(h.tree->visibleItems(), before);
+}
+
+TEST(TreeView, NothingFoldsWhileFiltered) {
+    Harness h;
+    h.tree->setFilter([](const std::string& label) { return label == "Lid"; });
+    EXPECT_FALSE(h.tree->disclosureBounds(kScene).has_value());
+    h.pressLabel(kCrate);
+    EXPECT_TRUE(h.key(NavigationDirection::Left).isHandled());
+    EXPECT_EQ(h.selections.back(), kProps);
+    EXPECT_TRUE(h.key(NavigationDirection::Right).isHandled());
+    EXPECT_EQ(h.selections.back(), kCrate);
+    EXPECT_TRUE(h.expansions.empty());
+}
+
 TEST(TreeView, NewItemsKeepTheFoldsAndSelectionOfItemsStillThere) {
     const Harness h;
     h.tree->select(kSun);

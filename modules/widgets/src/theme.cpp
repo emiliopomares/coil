@@ -1,6 +1,7 @@
 #include <coil/foundation/geometry.hpp>
 #include <coil/render/color.hpp>
 #include <coil/widgets/alert_dialog.hpp>
+#include <coil/widgets/breadcrumbs.hpp>
 #include <coil/widgets/button.hpp>
 #include <coil/widgets/checkbox.hpp>
 #include <coil/widgets/color_picker.hpp>
@@ -220,6 +221,18 @@ ExpanderStyle Theme::expanderStyle() const {
     style.arrow = dimText;
     style.focusRing = focusRing;
     style.headerHeight = rowHeight;
+    return style;
+}
+
+BreadcrumbsStyle Theme::breadcrumbsStyle() const {
+    BreadcrumbsStyle style;
+    style.text = dimTextStyle();
+    style.current = text;
+    style.hoveredPart = hovered;
+    style.arrow = disabledText;
+    style.focusRing = focusRing;
+    style.cornerRadius = cornerRadius;
+    style.height = rowHeight;
     return style;
 }
 
