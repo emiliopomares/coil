@@ -16,6 +16,8 @@
 #include <coil/render/text_layout.hpp>
 #include <coil/widgets/button.hpp>
 #include <coil/widgets/checkbox.hpp>
+#include <coil/widgets/color_model.hpp>
+#include <coil/widgets/color_picker.hpp>
 #include <coil/widgets/item_selection.hpp>
 #include <coil/widgets/label.hpp>
 #include <coil/widgets/number_field.hpp>
@@ -197,6 +199,13 @@ public:
                                                  m_theme.checkStyle(), options);
     }
 
+    [[nodiscard]] Expected<std::unique_ptr<coil::widgets::ColorField>>
+    colorField(coil::render::Color color, bool hasAlpha) const {
+        return coil::widgets::ColorField::create(*m_context, *m_services->shaper,
+                                                 m_services->clipboard, m_theme.colorFieldStyle(),
+                                                 color, hasAlpha);
+    }
+
     [[nodiscard]] Expected<std::unique_ptr<coil::widgets::TableView>>
     table(std::vector<coil::widgets::TableColumn> columns,
           coil::widgets::TableSource source) const {
@@ -359,6 +368,25 @@ void addNumbers(Builder& build, coil::widgets::GridPanel& grid, const Report& re
               });
 }
 
+/// Their pickers go into `root`, over everything.
+void addColors(Builder& build, coil::widgets::GridPanel& grid, coil::core::Widget& root,
+               const Report& report) {
+    using coil::render::Color;
+    auto& row = build.row(grid, "Color");
+    for (const bool hasAlpha : {false, true}) {
+        build.add(row,
+                  build.colorField(Color::fromHex(hasAlpha ? 0x8AB4F880U : 0xF2C230FFU), hasAlpha),
+                  [&](coil::widgets::ColorField& field) {
+                      field.setTooltip(hasAlpha ? "A colour with alpha" : "A colour");
+                      field.setOnCommit([report, hasAlpha](Color color) {
+                          report(std::format("{} is {}", hasAlpha ? "Glass" : "Paint",
+                                             coil::widgets::hexOf(color, hasAlpha)));
+                      });
+                      root.addChild(field.takePopup());
+                  });
+    }
+}
+
 /// What the table shows: a row is worked out when it is asked for.
 struct Asset {
     std::string_view kind;
@@ -486,6 +514,7 @@ Expected<Tree> buildTree(coil::core::UiContext& context, const AppServices& serv
     addLabels(build, **grid);
     addText(build, **grid, report);
     addNumbers(build, **grid, report);
+    addColors(build, **grid, *tree.root, report);
     addTable(build, **grid, report);
     scroll.setContent(std::move(*grid));
     tree.tooltips = &tree.root->addChild(std::make_unique<coil::widgets::TooltipLayer>(

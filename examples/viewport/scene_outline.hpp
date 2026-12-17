@@ -30,6 +30,8 @@ struct SceneObject {
     SceneKind kind = SceneKind::Group;
     /// Where it is in the world; groups have no place of their own.
     std::optional<Vec3> position;
+    /// The colour a light shines in; without one, its icon has the colour of its kind.
+    std::optional<coil::render::Color> color = std::nullopt;
     std::vector<SceneObject> children;
 };
 
@@ -54,6 +56,11 @@ void renameObject(std::vector<SceneObject>& objects, coil::widgets::TreeItemId i
 /// Puts the object with `id` among `objects` and their descendants at `position`; nothing for an
 /// unknown id.
 void placeObject(std::vector<SceneObject>& objects, coil::widgets::TreeItemId id, Vec3 position);
+
+/// Gives the object with `id` among `objects` and their descendants a colour; nothing for an
+/// unknown id.
+void colorObject(std::vector<SceneObject>& objects, coil::widgets::TreeItemId id,
+                 coil::render::Color color);
 
 /// Where objects move to: into a group, or beside an object.
 struct ScenePlace {

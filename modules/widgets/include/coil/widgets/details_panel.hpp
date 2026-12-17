@@ -5,8 +5,10 @@
 #include <coil/core/widget_handle.hpp>
 #include <coil/foundation/error.hpp>
 #include <coil/platform/clipboard.hpp>
+#include <coil/render/color.hpp>
 #include <coil/render/text_shaper.hpp>
 #include <coil/widgets/checkbox.hpp>
+#include <coil/widgets/color_picker.hpp>
 #include <coil/widgets/dropdown.hpp>
 #include <coil/widgets/expander.hpp>
 #include <coil/widgets/label.hpp>
@@ -54,6 +56,12 @@ struct TextProperty {
     std::function<void(const std::string&)> set;
 };
 
+struct ColorProperty {
+    bool hasAlpha = false;
+    std::function<render::Color()> get;
+    std::function<void(render::Color)> set;
+};
+
 /// One of some options, by index.
 struct ChoiceProperty {
     std::vector<std::string> options;
@@ -69,8 +77,8 @@ struct CustomProperty {
 /// A row of a DetailsPanel.
 struct Property {
     std::string name;
-    std::variant<BoolProperty, NumberProperty, VectorProperty, TextProperty, ChoiceProperty,
-                 CustomProperty>
+    std::variant<BoolProperty, NumberProperty, VectorProperty, TextProperty, ColorProperty,
+                 ChoiceProperty, CustomProperty>
         value;
     /// Shown over its name.
     std::string tooltip;
@@ -89,6 +97,7 @@ struct DetailsStyle {
     TextFieldStyle field;
     CheckStyle check;
     DropdownStyle dropdown;
+    ColorFieldStyle color;
     ExpanderStyle section;
     /// Between rows, and around them.
     float spacing = 6.0F;
@@ -100,8 +109,8 @@ struct DetailsStyle {
 /// for each group of them, with their names on the left and fields for their values on the right.
 /// The app describes the properties; the panel makes the widgets, reads the values and writes
 /// them. Put it in a ScrollView. UI thread only. Borrows the shaper, the clipboard (which may be
-/// nullptr) and `popups`, a stacking widget that covers the window, for the lists of choices; they
-/// must outlive it.
+/// nullptr) and `popups`, a stacking widget that covers the window, for lists of choices and
+/// colours; they must outlive it.
 class DetailsPanel final : public LinearPanel {
 public:
     DetailsPanel(core::UiContext& context, const render::TextShaper& shaper,
@@ -137,7 +146,7 @@ private:
     DetailsStyle m_style;
     std::vector<PropertySection> m_sections;      ///< What it shows.
     std::vector<std::function<void()>> m_readers; ///< Each shows a value as it is now.
-    std::vector<core::WidgetHandle> m_openLists;  ///< Children of m_popups that belong to it.
+    std::vector<core::WidgetHandle> m_openPopups; ///< Children of m_popups that belong to it.
     std::map<std::string, bool> m_expanded;       ///< By title.
     std::function<void(const std::string&)> m_onCommit;
 };

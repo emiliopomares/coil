@@ -9,6 +9,7 @@
 #include <coil/widgets/tree_view.hpp>
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -32,6 +33,12 @@ NumberFieldOptions axis(std::string_view name, std::uint32_t color) {
 Vec3 positionOf(const std::vector<SceneObject>& scene, TreeItemId id) {
     const SceneObject* const object = findObject(scene, id);
     return object != nullptr ? object->position.value_or(Vec3{}) : Vec3{};
+}
+
+Color lightOf(const std::vector<SceneObject>& scene, TreeItemId id) {
+    const SceneObject* const object = findObject(scene, id);
+    const std::optional<Color> own = object != nullptr ? object->color : std::nullopt;
+    return own.value_or(colorOf(SceneKind::Light).value_or(Color{}));
 }
 
 } // namespace
@@ -83,6 +90,17 @@ std::vector<coil::widgets::PropertySection> detailsOf(const std::vector<SceneObj
                                      }},
                              .tooltip = "Drag a number, or click to type it",
                              .isEnabled = nullptr}}});
+    }
+    if (object->kind == SceneKind::Light) {
+        sections.push_back({.title = "Light",
+                            .properties = {{.name = "Color",
+                                            .value = coil::widgets::ColorProperty{
+                                                .hasAlpha = false,
+                                                .get = [&scene, id] { return lightOf(scene, id); },
+                                                .set = [recolor = edits.recolor,
+                                                        id](Color color) { recolor(id, color); }},
+                                            .tooltip = {},
+                                            .isEnabled = nullptr}}});
     }
     return sections;
 }

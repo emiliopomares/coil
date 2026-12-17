@@ -5,9 +5,11 @@
 #include <coil/layout/linear_layout.hpp>
 #include <coil/layout/modifier.hpp>
 #include <coil/platform/clipboard.hpp>
+#include <coil/render/color.hpp>
 #include <coil/render/text_layout.hpp>
 #include <coil/render/text_shaper.hpp>
 #include <coil/widgets/checkbox.hpp>
+#include <coil/widgets/color_picker.hpp>
 #include <coil/widgets/details_panel.hpp>
 #include <coil/widgets/dropdown.hpp>
 #include <coil/widgets/expander.hpp>
@@ -126,6 +128,23 @@ public:
         return std::move(*field);
     }
 
+    Made operator()(const ColorProperty& property) {
+        const bool isFixed = !property.set;
+        auto field =
+            ColorField::create(m_panel->context(), *m_panel->m_shaper, m_panel->m_clipboard,
+                               m_panel->m_style.color, property.get(), property.hasAlpha);
+        if (!field) {
+            return std::unexpected{field.error()};
+        }
+        ColorField& made = **field;
+        made.setEnabled(!isFixed);
+        made.setOnChange(writing(property.set));
+        made.setOnCommit([commit = committing()](render::Color) { commit(); });
+        read([&made, from = &property] { made.setColor(from->get()); });
+        m_panel->m_openPopups.push_back(m_panel->m_popups->addChild(made.takePopup()).handle());
+        return std::move(*field);
+    }
+
     Made operator()(const ChoiceProperty& property) {
         if (!property.set) {
             return shown([from = &property] { return from->options.at(from->get()); });
@@ -138,7 +157,7 @@ public:
         Dropdown& made = **dropdown;
         made.setOnSelect(changing(property.set));
         read([&made, from = &property] { made.setSelected(from->get()); });
-        m_panel->m_openLists.push_back(m_panel->m_popups->addChild(made.takePopup()).handle());
+        m_panel->m_openPopups.push_back(m_panel->m_popups->addChild(made.takePopup()).handle());
         return std::move(*dropdown);
     }
 
@@ -206,7 +225,7 @@ void DetailsPanel::clear() {
     while (childCount() > 0) {
         removeChild(childAt(childCount() - 1));
     }
-    for (const core::WidgetHandle handle : std::exchange(m_openLists, {})) {
+    for (const core::WidgetHandle handle : std::exchange(m_openPopups, {})) {
         if (core::Widget* const list = context().resolve(handle); list != nullptr) {
             m_popups->removeChild(*list);
         }

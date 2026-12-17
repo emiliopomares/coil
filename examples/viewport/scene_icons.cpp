@@ -253,7 +253,7 @@ void SceneIcons::paint(coil::render::Painter& painter) const {
                                          .join = coil::render::LineJoin::Round};
     for (const Shown& icon : icons) {
         const SceneObject& object = *icon.object;
-        const Color colour = colorOf(object.kind).value_or(kNeutral);
+        const Color colour = object.color.value_or(colorOf(object.kind).value_or(kNeutral));
         const bool selected = m_selected == object.id;
         if (icon.ground) {
             coil::render::Path down;

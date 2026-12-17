@@ -41,6 +41,7 @@
 #include <coil/render/text_shaper.hpp>
 #include <coil/widgets/alert_dialog.hpp>
 #include <coil/widgets/button.hpp>
+#include <coil/widgets/color_model.hpp>
 #include <coil/widgets/context_menu.hpp>
 #include <coil/widgets/details_panel.hpp>
 #include <coil/widgets/drag_layer.hpp>
@@ -540,7 +541,8 @@ void renameInScene(coil::widgets::TreeView& tree, std::vector<SceneObject>& scen
 }
 
 /// Fills the space under the outliner with the details of the selected object, whose name and
-/// position can be changed there: "details: renamed Sun to Moon", "details: Sun is at (2.00, 5.00,
+/// position can be changed there, and the colour of a light: "details: renamed Sun to Moon",
+/// "details: Sun shines in #FFCC88", "details: Sun is at (2.00, 5.00,
 /// -3.00)". Returns what shows the details of another object, or of none; it does so after the
 /// current input batch.
 std::function<void(std::optional<coil::widgets::TreeItemId>)>
@@ -564,6 +566,11 @@ connectDetails(coil::core::UiContext& context, const coil::render::TextShaper& s
             [icons = editor.icons, &scene](coil::widgets::TreeItemId id, Vec3 position) {
                 placeObject(scene, id, position);
                 icons->invalidate();
+            },
+        .recolor =
+            [icons = editor.icons, &scene](coil::widgets::TreeItemId id, Color color) {
+                colorObject(scene, id, color);
+                icons->invalidate();
             }};
     details->setOnCommit([tree = editor.outliner, &scene, &log](const std::string& property) {
         const std::optional<coil::widgets::TreeItemId> id = tree->selected();
@@ -572,6 +579,9 @@ connectDetails(coil::core::UiContext& context, const coil::render::TextShaper& s
             const Vec3 at = object->position.value_or(Vec3{});
             log.add(std::format("details: {} is at ({:.2f}, {:.2f}, {:.2f})", object->name, at.x,
                                 at.y, at.z));
+        } else if (property == "Color" && object != nullptr) {
+            log.add(std::format("details: {} shines in {}", object->name,
+                                coil::widgets::hexOf(object->color.value_or(Color{}), false)));
         }
     });
     return [details, &scene, edits, defer = std::move(defer),

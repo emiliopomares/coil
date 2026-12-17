@@ -3,6 +3,7 @@
 #include "scene_details.hpp"
 #include "scene_outline.hpp"
 
+#include <coil/render/color.hpp>
 #include <coil/widgets/details_panel.hpp>
 #include <coil/widgets/tree_view.hpp>
 
@@ -13,6 +14,7 @@
 
 namespace {
 
+using coil::render::Color;
 using coil::widgets::PropertySection;
 using coil::widgets::TextProperty;
 using coil::widgets::TreeItemId;
@@ -39,19 +41,20 @@ std::vector<SceneObject> smallScene() {
 
 /// Edits that change `scene`.
 SceneEdits editing(std::vector<SceneObject>& scene) {
-    return {
-        .rename =
-            [&scene](TreeItemId id, const std::string& name) {
-                viewport_demo::renameObject(scene, id, name);
-            },
-        .move = [&scene](TreeItemId id, Vec3 to) { viewport_demo::placeObject(scene, id, to); }};
+    return {.rename =
+                [&scene](TreeItemId id, const std::string& name) {
+                    viewport_demo::renameObject(scene, id, name);
+                },
+            .move = [&scene](TreeItemId id, Vec3 to) { viewport_demo::placeObject(scene, id, to); },
+            .recolor = [&scene](TreeItemId id,
+                                Color color) { viewport_demo::colorObject(scene, id, color); }};
 }
 
 TEST(SceneDetails, AnObjectHasANameAKindAndAPosition) {
     std::vector<SceneObject> scene = smallScene();
     const std::vector<PropertySection> sections =
         viewport_demo::detailsOf(scene, kSun, editing(scene));
-    ASSERT_EQ(sections.size(), 2U);
+    ASSERT_EQ(sections.size(), 3U);
     const auto& object = sections.at(0).properties;
     ASSERT_EQ(object.size(), 2U);
     EXPECT_EQ(std::get<TextProperty>(object.at(0).value).get(), "Sun");
@@ -61,11 +64,24 @@ TEST(SceneDetails, AnObjectHasANameAKindAndAPosition) {
     EXPECT_EQ(position.get(), (std::vector<double>{1.0, 2.0, 3.0}));
 }
 
+TEST(SceneDetails, ALightHasAColourThatStartsAsThatOfItsKind) {
+    std::vector<SceneObject> scene = smallScene();
+    const std::vector<PropertySection> sections =
+        viewport_demo::detailsOf(scene, kSun, editing(scene));
+    ASSERT_EQ(sections.size(), 3U);
+    const auto& color =
+        std::get<coil::widgets::ColorProperty>(sections.at(2).properties.at(0).value);
+    EXPECT_EQ(color.get(), viewport_demo::colorOf(SceneKind::Light));
+    color.set(Color::fromHex(0x3366FFFFU));
+    EXPECT_EQ(scene.at(0).children.at(0).color, Color::fromHex(0x3366FFFFU));
+    EXPECT_EQ(color.get(), Color::fromHex(0x3366FFFFU));
+}
+
 TEST(SceneDetails, EditsReachTheObjectWhereverItIs) {
     std::vector<SceneObject> scene = smallScene();
     const std::vector<PropertySection> sections =
         viewport_demo::detailsOf(scene, kSun, editing(scene));
-    ASSERT_EQ(sections.size(), 2U);
+    ASSERT_EQ(sections.size(), 3U);
     // It moves to the top: pointers to it are not valid any more.
     const SceneObject sun = scene.at(0).children.at(0);
     scene.at(0).children.clear();

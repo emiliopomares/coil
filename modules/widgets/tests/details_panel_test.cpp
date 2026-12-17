@@ -8,11 +8,15 @@
 #include <coil/foundation/geometry.hpp>
 #include <coil/layout/box_constraints.hpp>
 #include <coil/layout/layout_element.hpp>
+#include <coil/render/color.hpp>
 #include <coil/render/testing/fake_text_engine.hpp>
+#include <coil/widgets/color_model.hpp>
+#include <coil/widgets/color_picker.hpp>
 #include <coil/widgets/details_panel.hpp>
 #include <coil/widgets/expander.hpp>
 #include <coil/widgets/label.hpp>
 #include <coil/widgets/panels.hpp>
+#include <coil/widgets/popup.hpp>
 #include <coil/widgets/theme.hpp>
 
 #include <gtest/gtest.h>
@@ -263,6 +267,29 @@ TEST(DetailsPanel, WithoutASetterAValueIsOnlyShown) {
                              .isEnabled = {}}}}});
     EXPECT_EQ(h.find(AutomationRole::Label, 2).automationSnapshot().info.name, "1.00, 2.00, 3.00")
         << "after the section's title and the property's name";
+}
+
+TEST(DetailsPanel, AColourIsChosenInAPopupThatGoesWithIt) {
+    Harness h;
+    auto color = coil::render::Color::fromHex(0xFF0000FFU);
+    h.show({{.title = "Light",
+             .properties = {{.name = "Color",
+                             .value = coil::widgets::ColorProperty{
+                                 .hasAlpha = false,
+                                 .get = [&color] { return color; },
+                                 .set = [&color](coil::render::Color to) { color = to; }},
+                             .tooltip = {},
+                             .isEnabled = {}}}}});
+    ASSERT_EQ(h.root.childCount(), 2U);
+    h.clickOn(AutomationRole::Button, 1); // After the section's header.
+    const auto& popup = dynamic_cast<const coil::widgets::Popup&>(h.root.childAt(1));
+    ASSERT_TRUE(popup.isOpen());
+    const auto& picker = dynamic_cast<const coil::widgets::ColorPicker&>(popup.childAt(0));
+    click(h.router, centre(picker.areaBounds()));
+    EXPECT_EQ(coil::widgets::hexOf(color, false), "#804040");
+    EXPECT_EQ(h.commits, (std::vector<std::string>{"Color"}));
+    h.show({});
+    EXPECT_EQ(h.root.childCount(), 1U);
 }
 
 TEST(DetailsPanel, WhatCannotBeMadeIsAnErrorAndLeavesNothing) {

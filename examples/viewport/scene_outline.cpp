@@ -172,6 +172,15 @@ void placeObject(std::vector<SceneObject>& objects, TreeItemId id, Vec3 position
     }
 }
 
+void colorObject(std::vector<SceneObject>& objects, TreeItemId id, Color color) {
+    for (SceneObject& object : objects) {
+        if (object.id == id) {
+            object.color = color;
+        }
+        colorObject(object.children, id, color);
+    }
+}
+
 namespace {
 
 using Objects = std::vector<SceneObject>;

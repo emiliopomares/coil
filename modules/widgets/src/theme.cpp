@@ -3,6 +3,7 @@
 #include <coil/widgets/alert_dialog.hpp>
 #include <coil/widgets/button.hpp>
 #include <coil/widgets/checkbox.hpp>
+#include <coil/widgets/color_picker.hpp>
 #include <coil/widgets/context_menu.hpp>
 #include <coil/widgets/details_panel.hpp>
 #include <coil/widgets/drag_layer.hpp>
@@ -12,6 +13,7 @@
 #include <coil/widgets/label.hpp>
 #include <coil/widgets/line_editor.hpp>
 #include <coil/widgets/panels.hpp>
+#include <coil/widgets/popup.hpp>
 #include <coil/widgets/scroll_view.hpp>
 #include <coil/widgets/slider.hpp>
 #include <coil/widgets/table_view.hpp>
@@ -221,6 +223,34 @@ ExpanderStyle Theme::expanderStyle() const {
     return style;
 }
 
+PopupStyle Theme::popupStyle() const {
+    PopupStyle style;
+    style.background = popup;
+    style.border = border;
+    return style;
+}
+
+ColorPickerStyle Theme::colorPickerStyle() const {
+    ColorPickerStyle style;
+    style.field = textFieldStyle();
+    style.border = border;
+    style.focusRing = focusRing;
+    style.spacing = spacing;
+    return style;
+}
+
+ColorFieldStyle Theme::colorFieldStyle() const {
+    ColorFieldStyle style;
+    style.picker = colorPickerStyle();
+    style.popup = popupStyle();
+    style.border = border;
+    style.hoveredBorder = dimText;
+    style.focusRing = focusRing;
+    style.cornerRadius = cornerRadius;
+    style.size.height = rowHeight - 2.0F;
+    return style;
+}
+
 DetailsStyle Theme::detailsStyle() const {
     DetailsStyle style;
     style.name = dimTextStyle();
@@ -228,6 +258,7 @@ DetailsStyle Theme::detailsStyle() const {
     style.field = textFieldStyle();
     style.check = checkStyle();
     style.dropdown = dropdownStyle();
+    style.color = colorFieldStyle();
     style.section = expanderStyle();
     return style;
 }
