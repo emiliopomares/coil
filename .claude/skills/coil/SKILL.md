@@ -1,6 +1,6 @@
 ---
 name: coil
-description: How to build editor-style widgets in Coil that match the look and feel of the viewport demo — the node editor (nodes, ports, curved wires, palette drag-in), the content browser icons and cards, and the drag ghost. Use when adding or restyling a Coil widget, panel, card, icon, drag-and-drop interaction or node/graph view, so new UI matches the existing aesthetic.
+description: How to build editor-style UI in Coil — which library widgets to use (Theme, lists, tables, trees, fields, actions, toolbar, drag and drop) and how to draw custom ones that match the look and feel of the viewport demo — the node editor (nodes, ports, curved wires, palette drag-in), the content browser icons and cards, and the drag ghost. Use when adding or restyling a Coil widget, panel, card, icon, drag-and-drop interaction or node/graph view, so new UI matches the existing aesthetic.
 ---
 
 # Coil editor look and feel
@@ -18,6 +18,25 @@ The reference implementations are in `examples/viewport/` (and, for paths, gradi
 | Icon source art (PNG, RGBA) | `examples/viewport/assets/` |
 
 Read the matching file before you build something similar. Copy its structure, not just its colours.
+
+## 0. Use the library first
+
+Most of what an editor needs is in `modules/widgets` already. Look there before you draw anything, and write a custom widget only for what is really special (a canvas, a chart, a card).
+
+| Need | Use |
+|---|---|
+| Colours, sizes and widget styles | `Theme` (`theme.hpp`): take styles from `theme.buttonStyle()` and its siblings, and change a colour once, in the theme |
+| Text, wrapped or cut with an ellipsis | `Label` + `setFlow`; in your own `paint`, `render::layoutText` and `drawText` |
+| Values | `TextField`, `NumberField`, `VectorField`, `Slider`, `Checkbox`, `RadioGroup`, `ProgressBar`, `Dropdown` |
+| Commands in menus, tool bars and shortcuts | `ActionSet` + `Toolbar`, `ContextMenu`, `platform::MenuBar`: describe each action once |
+| Many items | `ListView`, `TileView`, `TableView` (only items in view have a widget), `TreeView` |
+| Choosing items | `ItemSelection`, with `SelectionMode::Multiple` for Shift and the command modifier |
+| Dragging | `ItemDragging` on lists and trees; else `Widget::startDrag`, `dragOver`, `dragLeft`, `takeDrop`, with a `DragLayer` at the root |
+| Pictures and icons | `ImageView`; the view of `Painter::drawSurface` for tint, smoothing, a part of the picture and nine-slice |
+| Scrolling, splitting, tabs | `ScrollView`, `Splitter`, `docking::DockSpace` |
+| Questions and hints | `AlertDialog`, `Widget::setTooltip` + `TooltipLayer` |
+
+Examples that use them: `examples/widget_gallery/` (every value widget and a table), `examples/material_editor/` (actions, menus, toolbar, files, dialogs) and `examples/viewport/` (outliner with rename and dragging).
 
 ## 1. Palette
 
@@ -105,7 +124,7 @@ The icons are PNG art in `assets/`, drawn 1:1 as renderer surfaces. They are nev
 
 ## 5. Drag and drop
 
-Every drag works the same way, so the content browser, palette and canvas feel like one app:
+Every drag works the same way, so the content browser, palette and canvas feel like one app. For a new drag between widgets, let the router run it (§0): it does the threshold, the capture and Escape, and these rules say what to show. Follow the steps below by hand only inside one canvas.
 
 1. **Press** on the source: reply `Reply::handled().capturePointer()` and remember the press point. Do nothing visible yet.
 2. **Move** past a 4-DIP threshold (`kDragThreshold`, `kPaletteDragThreshold`): the drag begins. Below the threshold a press-release is a click, and a click must not add or move anything (there is a test for this).
