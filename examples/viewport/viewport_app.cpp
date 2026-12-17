@@ -10,6 +10,7 @@
 #include "node_graph.hpp"
 #include "node_palette.hpp"
 #include "orbit_camera.hpp"
+#include "scene_details.hpp"
 #include "scene_icons.hpp"
 #include "scene_outline.hpp"
 #include "view_toolbar.hpp"
@@ -41,11 +42,14 @@
 #include <coil/widgets/alert_dialog.hpp>
 #include <coil/widgets/button.hpp>
 #include <coil/widgets/context_menu.hpp>
+#include <coil/widgets/details_panel.hpp>
 #include <coil/widgets/drag_layer.hpp>
 #include <coil/widgets/item_drag.hpp>
 #include <coil/widgets/item_selection.hpp>
 #include <coil/widgets/label.hpp>
+#include <coil/widgets/scroll_view.hpp>
 #include <coil/widgets/splitter.hpp>
+#include <coil/widgets/theme.hpp>
 #include <coil/widgets/tree_view.hpp>
 #include <coil/widgets/viewport.hpp>
 
@@ -421,6 +425,8 @@ struct Editor {
     coil::widgets::Label* status = nullptr;
     coil::widgets::Button* reset = nullptr;
     coil::widgets::TreeView* outliner = nullptr;
+    coil::widgets::ScrollView* detailsView = nullptr; ///< Empty until there is a window tree.
+    coil::widgets::DetailsPanel* details = nullptr;
     SceneIcons* icons = nullptr;
     ViewToolbar* toolbar = nullptr;
 };
@@ -516,6 +522,70 @@ buildNodeEditor(coil::core::UiContext& context, const coil::render::TextShaper& 
     return split;
 }
 
+/// Gives the scene's object `id` another name and shows it in `tree`, logging "<who>: renamed Sun
+/// to Moon". Nothing for the name it has, or one that the font cannot show.
+void renameInScene(coil::widgets::TreeView& tree, std::vector<SceneObject>& scene, EventLog& log,
+                   std::string_view who, coil::widgets::TreeItemId id, const std::string& name) {
+    const SceneObject* const object = findObject(scene, id);
+    if (object == nullptr || object->name == name) {
+        return;
+    }
+    const std::string old = object->name;
+    renameObject(scene, id, name);
+    if (const Expected<void> shown = tree.setItems(outlineOf(scene)); !shown) {
+        renameObject(scene, id, old);
+        return;
+    }
+    log.add(std::format("{}: renamed {} to {}", who, old, name));
+}
+
+/// Fills the space under the outliner with the details of the selected object, whose name and
+/// position can be changed there: "details: renamed Sun to Moon", "details: Sun is at (2.00, 5.00,
+/// -3.00)". Returns what shows the details of another object, or of none; it does so after the
+/// current input batch.
+std::function<void(std::optional<coil::widgets::TreeItemId>)>
+connectDetails(coil::core::UiContext& context, const coil::render::TextShaper& shaper,
+               coil::render::FontId font, coil::core::Widget& popups, Editor& editor,
+               std::vector<SceneObject>& scene, EventLog& log, Defer defer,
+               ReportError reportError) {
+    const coil::widgets::Theme theme{.font = font};
+    coil::widgets::DetailsStyle style = theme.detailsStyle();
+    style.nameShare = 0.22F; // The pane is narrow, and a position has three numbers.
+    coil::widgets::DetailsPanel* const details = &editor.detailsView->setContent(
+        std::make_unique<coil::widgets::DetailsPanel>(context, shaper, nullptr, popups, style));
+    editor.details = details;
+    const SceneEdits edits{
+        .rename =
+            [tree = editor.outliner, &scene, &log](coil::widgets::TreeItemId id,
+                                                   const std::string& name) {
+                renameInScene(*tree, scene, log, "details", id, name);
+            },
+        .move =
+            [icons = editor.icons, &scene](coil::widgets::TreeItemId id, Vec3 position) {
+                placeObject(scene, id, position);
+                icons->invalidate();
+            }};
+    details->setOnCommit([tree = editor.outliner, &scene, &log](const std::string& property) {
+        const std::optional<coil::widgets::TreeItemId> id = tree->selected();
+        const SceneObject* const object = id ? findObject(scene, *id) : nullptr;
+        if (property == "Position" && object != nullptr) {
+            const Vec3 at = object->position.value_or(Vec3{});
+            log.add(std::format("details: {} is at ({:.2f}, {:.2f}, {:.2f})", object->name, at.x,
+                                at.y, at.z));
+        }
+    });
+    return [details, &scene, edits, defer = std::move(defer),
+            reportError = std::move(reportError)](std::optional<coil::widgets::TreeItemId> id) {
+        defer([details, &scene, edits, reportError, id] {
+            const Expected<void> shown = details->setSections(
+                id ? detailsOf(scene, *id, edits) : std::vector<coil::widgets::PropertySection>{});
+            if (!shown) {
+                reportError(shown.error());
+            }
+        });
+    };
+}
+
 /// Lets the selected objects of `scene` be dragged into groups and beside others in `tree`, logging
 /// "outliner: moved Sun into Props" or "outliner: moved 2 objects beside Crate".
 void connectSceneDragging(coil::widgets::TreeView& tree, std::vector<SceneObject>& scene,
@@ -559,6 +629,12 @@ void connectSceneDragging(coil::widgets::TreeView& tree, std::vector<SceneObject
              }});
 }
 
+/// How the outliner reaches the details: the panel, and what connectDetails() returned.
+struct OutlinerDetails {
+    coil::widgets::DetailsPanel* panel;
+    std::function<void(std::optional<coil::widgets::TreeItemId>)> show;
+};
+
 /// Reports what the user does in the outliner and on the scene icons to `log`, one line each:
 /// "outliner: selected Sun (light)", "outliner: selection cleared", "outliner: unfolded Lights",
 /// "outliner: folded Lights", "outliner: activated Crate (mesh)", "viewport: selected Sun (light)".
@@ -567,28 +643,26 @@ void connectSceneDragging(coil::widgets::TreeView& tree, std::vector<SceneObject
 /// changes it: "outliner: renamed Sun to Moon".
 void connectOutliner(coil::widgets::TreeView& tree, SceneIcons& icons,
                      std::vector<SceneObject>& scene, EventLog& log,
-                     std::function<void()> viewFromCamera) {
+                     std::function<void()> viewFromCamera, OutlinerDetails details) {
     tree.setRename(
-        [&tree, &scene, &log](coil::widgets::TreeItemId id, const std::string& name) {
-            const SceneObject* const object = findObject(scene, id);
-            const std::string old = object != nullptr ? object->name : std::string{};
-            renameObject(scene, id, name);
-            if (const Expected<void> shown = tree.setItems(outlineOf(scene)); !shown) {
-                renameObject(scene, id, old); // The font cannot show it.
-                return;
-            }
-            log.add(std::format("outliner: renamed {} to {}", old, name));
+        [&tree, &scene, &log, panel = details.panel](coil::widgets::TreeItemId id,
+                                                     const std::string& name) {
+            renameInScene(tree, scene, log, "outliner", id, name);
+            panel->refresh();
         },
         nullptr);
     connectSceneDragging(tree, scene, log);
-    icons.setOnSelect([&tree, &scene, &log](coil::widgets::TreeItemId id) {
+    icons.setOnSelect([&tree, &scene, &log, show = details.show](coil::widgets::TreeItemId id) {
         tree.select(id);
+        show(id);
         if (const SceneObject* object = findObject(scene, id)) {
             log.add(std::format("viewport: selected {}", describe(*object)));
         }
     });
-    tree.setOnSelect([&icons, &scene, &log](std::optional<coil::widgets::TreeItemId> id) {
+    tree.setOnSelect([&icons, &scene, &log,
+                      show = std::move(details.show)](std::optional<coil::widgets::TreeItemId> id) {
         icons.setSelected(id);
+        show(id);
         const SceneObject* object = id ? findObject(scene, *id) : nullptr;
         log.add(object != nullptr ? std::format("outliner: selected {}", describe(*object))
                                   : std::string{"outliner: selection cleared"});
@@ -642,8 +716,8 @@ void connectToolbar(ViewToolbar& toolbar, const coil::widgets::Viewport& viewpor
         });
 }
 
-/// Outliner | (main tab stack / status bar), split by two draggable dividers: the top of the
-/// window.
+/// (outliner / details) | (main tab stack / status bar), split by draggable dividers: the top of
+/// the window.
 Expected<std::unique_ptr<coil::core::Widget>>
 buildEditor(coil::core::UiContext& context, const coil::render::TextShaper& shaper,
             coil::render::FontId font, const std::vector<SceneObject>& scene, Editor& editor,
@@ -652,6 +726,12 @@ buildEditor(coil::core::UiContext& context, const coil::render::TextShaper& shap
     if (!outliner) {
         return std::unexpected{outliner.error()};
     }
+    auto details = std::make_unique<Panel>(context, kPanel);
+    editor.detailsView = &details->addChild(std::make_unique<coil::widgets::ScrollView>(context));
+    std::unique_ptr<coil::widgets::Splitter> left = coil::widgets::Splitter::create(
+        context, coil::widgets::SplitAxis::Vertical, std::move(*outliner), std::move(details));
+    left->setFraction(kOutlinerHeight);
+    left->setMinimums({.first = kMinView, .second = kMinStatus});
     Expected<std::unique_ptr<Panel>> statusBar = buildStatusBar(context, shaper, font, editor);
     if (!statusBar) {
         return std::unexpected{statusBar.error()};
@@ -661,7 +741,7 @@ buildEditor(coil::core::UiContext& context, const coil::render::TextShaper& shap
     right->setFraction(kViewportFraction);
     right->setMinimums({.first = kMinView, .second = kMinStatus});
     std::unique_ptr<coil::widgets::Splitter> root = coil::widgets::Splitter::create(
-        context, coil::widgets::SplitAxis::Horizontal, std::move(*outliner), std::move(right));
+        context, coil::widgets::SplitAxis::Horizontal, std::move(left), std::move(right));
     root->setFraction(kOutlinerFraction);
     root->setMinimums({.first = kMinPanel, .second = kMinView});
     return root;
@@ -1484,10 +1564,14 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
         cameraMoved();
     });
     connectToolbar(*editor.toolbar, *editor.viewport, *editor.icons, controller, log, cameraMoved);
-    connectOutliner(*editor.outliner, *editor.icons, scene, log, [&controller, &cameraMoved] {
-        controller.reset();
-        cameraMoved();
-    });
+    const auto showDetails =
+        connectDetails(context, shaper, font, *main.root, editor, scene, log, defer, reportError);
+    connectOutliner(*editor.outliner, *editor.icons, scene, log,
+                    [&controller, &cameraMoved] {
+                        controller.reset();
+                        cameraMoved();
+                    },
+                    {.panel = editor.details, .show = showDetails});
 
     if (Expected<void> current = main.rendering->makeCurrent(); !current) {
         return current;

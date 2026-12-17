@@ -34,6 +34,8 @@ inline constexpr float kFontSize = 14.0F;
 /// The share of the window's width the outliner starts with, and of the right column's height the
 /// viewport starts with.
 inline constexpr float kOutlinerFraction = 0.22F;
+/// The outliner's share of that height; the details of the selected object get the rest.
+inline constexpr float kOutlinerHeight = 0.6F;
 inline constexpr float kViewportFraction = 0.82F;
 /// The share of the window's height the editor (outliner, viewport, status bar) starts with, above
 /// the content browser, and of the browser's width its folder pane starts with.

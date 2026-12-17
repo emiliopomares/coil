@@ -51,6 +51,10 @@ outlineOf(const std::vector<SceneObject>& objects);
 void renameObject(std::vector<SceneObject>& objects, coil::widgets::TreeItemId id,
                   const std::string& name);
 
+/// Puts the object with `id` among `objects` and their descendants at `position`; nothing for an
+/// unknown id.
+void placeObject(std::vector<SceneObject>& objects, coil::widgets::TreeItemId id, Vec3 position);
+
 /// Where objects move to: into a group, or beside an object.
 struct ScenePlace {
     coil::widgets::TreeItemId target;

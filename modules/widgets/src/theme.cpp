@@ -4,8 +4,10 @@
 #include <coil/widgets/button.hpp>
 #include <coil/widgets/checkbox.hpp>
 #include <coil/widgets/context_menu.hpp>
+#include <coil/widgets/details_panel.hpp>
 #include <coil/widgets/drag_layer.hpp>
 #include <coil/widgets/dropdown.hpp>
+#include <coil/widgets/expander.hpp>
 #include <coil/widgets/item_view.hpp>
 #include <coil/widgets/label.hpp>
 #include <coil/widgets/line_editor.hpp>
@@ -205,6 +207,28 @@ TableViewStyle Theme::tableStyle() const {
     style.headerHeight = rowHeight;
     style.rowHeight = rowHeight;
     style.rows = itemViewStyle();
+    return style;
+}
+
+ExpanderStyle Theme::expanderStyle() const {
+    ExpanderStyle style;
+    style.title = textStyle();
+    style.header = control;
+    style.hoveredHeader = hovered;
+    style.arrow = dimText;
+    style.focusRing = focusRing;
+    style.headerHeight = rowHeight;
+    return style;
+}
+
+DetailsStyle Theme::detailsStyle() const {
+    DetailsStyle style;
+    style.name = dimTextStyle();
+    style.value = textStyle();
+    style.field = textFieldStyle();
+    style.check = checkStyle();
+    style.dropdown = dropdownStyle();
+    style.section = expanderStyle();
     return style;
 }
 

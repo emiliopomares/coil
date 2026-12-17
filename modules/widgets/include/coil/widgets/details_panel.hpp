@@ -1,0 +1,145 @@
+#pragma once
+
+#include <coil/core/ui_context.hpp>
+#include <coil/core/widget.hpp>
+#include <coil/core/widget_handle.hpp>
+#include <coil/foundation/error.hpp>
+#include <coil/platform/clipboard.hpp>
+#include <coil/render/text_shaper.hpp>
+#include <coil/widgets/checkbox.hpp>
+#include <coil/widgets/dropdown.hpp>
+#include <coil/widgets/expander.hpp>
+#include <coil/widgets/label.hpp>
+#include <coil/widgets/line_editor.hpp>
+#include <coil/widgets/number_field.hpp>
+#include <coil/widgets/panels.hpp>
+
+#include <cstddef>
+#include <functional>
+#include <map>
+#include <memory>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace coil::widgets {
+
+// The kinds of value a property has. `get` reads it from the app's data and `set` writes it, after
+// each step of an edit. Without `set` the value is shown but cannot be changed.
+
+struct BoolProperty {
+    std::function<bool()> get;
+    std::function<void(bool)> set;
+};
+
+struct NumberProperty {
+    /// Its value is not used.
+    NumberFieldOptions options;
+    std::function<double()> get;
+    std::function<void(double)> set;
+};
+
+/// Several numbers, e.g. X, Y and Z.
+struct VectorProperty {
+    std::vector<NumberFieldOptions> parts;
+    /// As many numbers as there are parts.
+    std::function<std::vector<double>()> get;
+    std::function<void(const std::vector<double>&)> set;
+};
+
+/// Set when it is committed, not while it is typed.
+struct TextProperty {
+    std::function<std::string()> get;
+    std::function<void(const std::string&)> set;
+};
+
+/// One of some options, by index.
+struct ChoiceProperty {
+    std::vector<std::string> options;
+    std::function<std::size_t()> get;
+    std::function<void(std::size_t)> set;
+};
+
+/// Anything else: a widget of the app's own.
+struct CustomProperty {
+    std::function<foundation::Expected<std::unique_ptr<core::Widget>>()> make;
+};
+
+/// A row of a DetailsPanel.
+struct Property {
+    std::string name;
+    std::variant<BoolProperty, NumberProperty, VectorProperty, TextProperty, ChoiceProperty,
+                 CustomProperty>
+        value;
+    /// Shown over its name.
+    std::string tooltip;
+    /// Empty: always.
+    std::function<bool()> isEnabled;
+};
+
+struct PropertySection {
+    std::string title;
+    std::vector<Property> properties;
+};
+
+struct DetailsStyle {
+    TextStyle name;
+    TextStyle value; ///< Of values that cannot be changed.
+    TextFieldStyle field;
+    CheckStyle check;
+    DropdownStyle dropdown;
+    ExpanderStyle section;
+    /// Between rows, and around them.
+    float spacing = 6.0F;
+    /// The part of the width that the names take, from 0 to 1.
+    float nameShare = 0.35F;
+};
+
+/// Shows and edits the properties of something, e.g. of the selected object: a section that folds
+/// for each group of them, with their names on the left and fields for their values on the right.
+/// The app describes the properties; the panel makes the widgets, reads the values and writes
+/// them. Put it in a ScrollView. UI thread only. Borrows the shaper, the clipboard (which may be
+/// nullptr) and `popups`, a stacking widget that covers the window, for the lists of choices; they
+/// must outlive it.
+class DetailsPanel final : public LinearPanel {
+public:
+    DetailsPanel(core::UiContext& context, const render::TextShaper& shaper,
+                 platform::Clipboard* clipboard, core::Widget& popups, DetailsStyle style);
+
+    /// Shows `sections` in place of what it showed. Sections with the same title stay folded or
+    /// unfolded. Fails, showing nothing, if a widget cannot be made. It changes the tree: call it
+    /// outside event handling.
+    [[nodiscard]] foundation::Expected<void>
+    setSections(const std::vector<PropertySection>& sections);
+
+    /// Reads all values again, e.g. after the data changed elsewhere. What the user is editing
+    /// stays as it is. Every change made in the panel does this too.
+    void refresh();
+
+    /// The user is done with a change of the property with this name: the place to record it for
+    /// undo. Runs inside event handling.
+    void setOnCommit(std::function<void(const std::string&)> onCommit) {
+        m_onCommit = std::move(onCommit);
+    }
+
+private:
+    class Builder;
+
+    void clear();
+    [[nodiscard]] foundation::Expected<void> addSection(const PropertySection& section);
+    [[nodiscard]] foundation::Expected<void> addRow(GridPanel& grid, const Property& property);
+    void commit(const std::string& name);
+
+    const render::TextShaper* m_shaper;
+    platform::Clipboard* m_clipboard;
+    core::Widget* m_popups;
+    DetailsStyle m_style;
+    std::vector<PropertySection> m_sections;      ///< What it shows.
+    std::vector<std::function<void()>> m_readers; ///< Each shows a value as it is now.
+    std::vector<core::WidgetHandle> m_openLists;  ///< Children of m_popups that belong to it.
+    std::map<std::string, bool> m_expanded;       ///< By title.
+    std::function<void(const std::string&)> m_onCommit;
+};
+
+} // namespace coil::widgets

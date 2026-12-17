@@ -636,7 +636,7 @@ TEST(ViewportDemo, ADoubleClickInTheOutlinerRenamesAnObject) {
 }
 
 /// In the outliner, one step per frame: drags the main camera onto Lights, noting whether its name
-/// is shown twice on the way, then waits a frame.
+/// is shown at the pointer too on the way, beside its row and its details; then waits a frame.
 void dragCameraIntoLights(int& step, bool& showedLabel, FakeWindowSystem& windows, WindowId window,
                           const Seen& seen) {
     const std::string camera = "Main camera";
@@ -647,7 +647,7 @@ void dragCameraIntoLights(int& step, bool& showedLabel, FakeWindowSystem& window
                PointerMoved{.window = window, .pointer = kMouse, .position = seen.at("Lights")});
         step = 1;
     } else if (step == 1) {
-        showedLabel = std::ranges::count(seen.texts, camera) == 2;
+        showedLabel = std::ranges::count(seen.texts, camera) == 3;
         inject(windows,
                PointerReleased{.window = window, .pointer = kMouse, .position = seen.at("Lights")});
         step = 2;
@@ -668,6 +668,49 @@ TEST(ViewportDemo, AnObjectIsDraggedIntoAGroupInTheOutliner) {
     EXPECT_TRUE(showedLabel);
     EXPECT_TRUE(run.seen.shows("Sun")) << "Lights unfolded to show it";
     EXPECT_EQ(missing(run.echoed, {"outliner: moved Main camera into Lights"}),
+              std::vector<std::string>{});
+}
+
+/// One step per frame: selects the main camera in the outliner, drags the X of its position 50 DIPs
+/// to the right, types another name over the one in the details, then waits a frame.
+void editTheCamera(int& step, FakeWindowSystem& windows, WindowId window, const Seen& seen) {
+    if (step == 0 && seen.shows("Main camera")) {
+        click(windows, window, seen.at("Main camera"));
+        step = 1;
+    } else if (step == 1 && seen.shows("-5.00")) {
+        const Point x = seen.at("-5.00");
+        drag(windows, window, PointerButton::Primary, x, {.x = x.x + 50.0F, .y = x.y});
+        step = 2;
+    } else if (step == 2) {
+        const Point kind = seen.at("camera"); // The name's field is a row above it.
+        inject(windows, PointerPressed{.window = window,
+                                       .pointer = kMouse,
+                                       .button = PointerButton::Primary,
+                                       .position = {.x = kind.x + 10.0F, .y = kind.y - 28.0F},
+                                       .clicks = 3});
+        step = 3;
+    } else if (step == 3) {
+        inject(windows, coil::platform::TextEntered{.window = window, .text = "Eye"});
+        inject(windows, KeyPressed{.window = window, .key = Key::Enter});
+        step = 4;
+    } else if (step == 4) {
+        step = 5; // A frame after Enter.
+    }
+}
+
+TEST(ViewportDemo, TheDetailsOfTheSelectedObjectAreEdited) {
+    int step = 0;
+    const AppRun run{[&step](int /*wait*/, FakeWindowSystem& windows, WindowId window,
+                             const Seen& seen) { editTheCamera(step, windows, window, seen); },
+                     [&step](const Seen& /*seen*/) { return step == 5; },
+                     AppRun::Pace::OncePerFrame};
+    EXPECT_EQ(run.result, 0);
+    EXPECT_TRUE(run.seen.shows("Object"));
+    EXPECT_TRUE(run.seen.shows("Transform"));
+    EXPECT_TRUE(run.seen.shows("-4.00"));
+    EXPECT_FALSE(run.seen.shows("Main camera")) << "the outliner shows the new name too";
+    EXPECT_EQ(missing(run.echoed, {"details: Main camera is at (-4.00, 2.00, 4.00)",
+                                   "details: renamed Main camera to Eye"}),
               std::vector<std::string>{});
 }
 

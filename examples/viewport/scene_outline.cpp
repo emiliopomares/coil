@@ -163,6 +163,15 @@ void renameObject(std::vector<SceneObject>& objects, TreeItemId id, const std::s
     }
 }
 
+void placeObject(std::vector<SceneObject>& objects, TreeItemId id, Vec3 position) {
+    for (SceneObject& object : objects) {
+        if (object.id == id) {
+            object.position = position;
+        }
+        placeObject(object.children, id, position);
+    }
+}
+
 namespace {
 
 using Objects = std::vector<SceneObject>;

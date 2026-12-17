@@ -6,8 +6,10 @@
 #include <coil/widgets/button.hpp>
 #include <coil/widgets/checkbox.hpp>
 #include <coil/widgets/context_menu.hpp>
+#include <coil/widgets/details_panel.hpp>
 #include <coil/widgets/drag_layer.hpp>
 #include <coil/widgets/dropdown.hpp>
+#include <coil/widgets/expander.hpp>
 #include <coil/widgets/item_view.hpp>
 #include <coil/widgets/label.hpp>
 #include <coil/widgets/line_editor.hpp>
@@ -79,6 +81,8 @@ struct Theme {
     [[nodiscard]] SliderStyle sliderStyle() const;
     [[nodiscard]] ProgressBarStyle progressBarStyle() const;
     [[nodiscard]] ToolbarStyle toolbarStyle() const;
+    [[nodiscard]] ExpanderStyle expanderStyle() const;
+    [[nodiscard]] DetailsStyle detailsStyle() const;
 };
 
 } // namespace coil::widgets
