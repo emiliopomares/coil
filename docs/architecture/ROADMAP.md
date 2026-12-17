@@ -102,3 +102,4 @@ A step is listed here once its commit is on `main`, so the list and the gates ag
 | 4.1 | Done: `Expander`; `DetailsPanel`, built from a description of the properties; it shows the object selected in `viewport` |
 | 4.2 | Done: `ColorPicker`, and `ColorField` that opens it in the new `Popup`; `SearchBox` and a filter for `TreeView`; `Breadcrumbs`; `NotificationLayer` |
 | 4.3 | Done: `GraphCanvas`, which both node editors now use, and `TimelineView`, used by `video_editor`; an application derives from them and keeps its own data |
+| 4.4 | Done: `Curve` and `CurveEditor`; a tone curve over the histogram in `video_editor`, and a row in `widget_gallery`. One key is selected at a time |

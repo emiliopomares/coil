@@ -18,6 +18,8 @@
 #include <coil/widgets/checkbox.hpp>
 #include <coil/widgets/color_model.hpp>
 #include <coil/widgets/color_picker.hpp>
+#include <coil/widgets/curve.hpp>
+#include <coil/widgets/curve_editor.hpp>
 #include <coil/widgets/item_selection.hpp>
 #include <coil/widgets/label.hpp>
 #include <coil/widgets/notification_layer.hpp>
@@ -207,6 +209,12 @@ public:
                                                  color, hasAlpha);
     }
 
+    [[nodiscard]] std::unique_ptr<coil::widgets::CurveEditor>
+    curveEditor(coil::widgets::Curve curve) const {
+        return std::make_unique<coil::widgets::CurveEditor>(
+            *m_context, *m_services->shaper, std::move(curve), m_theme.curveEditorStyle());
+    }
+
     [[nodiscard]] Expected<std::unique_ptr<coil::widgets::TableView>>
     table(std::vector<coil::widgets::TableColumn> columns,
           coil::widgets::TableSource source) const {
@@ -367,6 +375,46 @@ void addNumbers(Builder& build, coil::widgets::GridPanel& grid, const Report& re
                                          values.at(1), values.at(2)));
                   });
               });
+}
+
+/// A curve, and what its selected key does up to the next one.
+void addCurve(Builder& build, coil::widgets::GridPanel& grid, const Report& report) {
+    using coil::widgets::Button;
+    using coil::widgets::Curve;
+    using coil::widgets::CurveEditor;
+    using coil::widgets::CurveKey;
+    using coil::widgets::CurveShape;
+    auto& row = build.row(grid, "Curve");
+    CurveEditor& editor = row.addChild(build.curveEditor(Curve{
+        {{.x = 0.0, .y = 0.0}, {.x = 1.0, .y = 8.0}, {.x = 2.5, .y = 3.0}, {.x = 4.0, .y = 5.0}}}));
+    build.fill(editor);
+    editor.setTooltip("Press the line to add a key; the wheel zooms");
+    editor.setOnCommit([report](const Curve& curve) {
+        report(std::format("The curve has {} keys", curve.keys().size()));
+    });
+    auto& shapes = row.addChild(coil::widgets::makeColumn(build.context(), {.spacing = 4.0F}));
+    const std::array choices{std::pair{"Stepped", CurveShape::Stepped},
+                             std::pair{"Straight", CurveShape::Straight},
+                             std::pair{"Smooth", CurveShape::Smooth}};
+    for (const auto& choice : choices) {
+        build.add(shapes, build.button(choice.first, build.theme().buttonStyle()),
+                  [&editor, &report, &choice](Button& button) {
+                      button.setOnClick([&editor, report, choice] {
+                          const std::optional<std::size_t> selected = editor.selected();
+                          if (!selected) {
+                              report("Select a key of the curve first");
+                              return;
+                          }
+                          Curve curve = editor.curve();
+                          CurveKey key = curve.keys().at(*selected);
+                          key.shape = choice.second;
+                          key.slope.reset();
+                          curve.set(*selected, key);
+                          editor.setCurve(std::move(curve));
+                          report(std::format("Key {} is {}", *selected + 1, choice.first));
+                      });
+                  });
+    }
 }
 
 /// Their pickers go into `root`, over everything.
@@ -550,6 +598,7 @@ Expected<Tree> buildTree(coil::core::UiContext& context, const AppServices& serv
     addText(build, **grid, report);
     addNumbers(build, **grid, report);
     addColors(build, **grid, *tree.root, report);
+    addCurve(build, **grid, report);
     auto notifications = std::make_unique<coil::widgets::NotificationLayer>(
         context, *services.shaper, *services.clock, theme.notificationStyle());
     addNotifications(build, **grid, *notifications, report);

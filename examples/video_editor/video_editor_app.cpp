@@ -30,6 +30,9 @@
 #include <coil/render/text_measure.hpp>
 #include <coil/render/text_shaper.hpp>
 #include <coil/widgets/button.hpp>
+#include <coil/widgets/curve.hpp>
+#include <coil/widgets/curve_editor.hpp>
+#include <coil/widgets/number_range.hpp>
 #include <coil/widgets/splitter.hpp>
 
 #include <algorithm>
@@ -208,6 +211,7 @@ struct Views {
     PreviewView* preview = nullptr;
     ClipTimeline* timeline = nullptr;
     HistogramView* histogram = nullptr;
+    coil::widgets::CurveEditor* tone = nullptr;
     ModeSwitch* mode = nullptr;
     IconButton* play = nullptr;
     std::array<GradeSlider*, 3> sliders{};
@@ -264,6 +268,10 @@ public:
             m_views.histogram->setMode(mode);
             line(std::format("histogram: {}", nameOf(mode)));
         });
+        m_views.tone->setOnChange([this](const coil::widgets::Curve& /*curve*/) { refresh(); });
+        m_views.tone->setOnCommit([this](const coil::widgets::Curve& curve) {
+            line(std::format("tone curve: {} points", curve.keys().size()));
+        });
         for (GradeSlider* slider : m_views.sliders) {
             slider->setOnChanged([this, slider](float value) {
                 switch (slider->channel()) {
@@ -292,6 +300,7 @@ public:
         for (GradeSlider* slider : m_views.sliders) {
             slider->setValue(0.0F);
         }
+        m_views.tone->setCurve(neutralTone());
         refresh();
         line("grade reset");
     }
@@ -399,7 +408,7 @@ public:
         } else {
             std::ranges::fill(frame.pixels(), coil::Pixel{.r = 0, .g = 0, .b = 0, .a = 255});
         }
-        const coil::Image graded = applyGrade(frame, m_grade);
+        const coil::Image graded = applyGrade(frame, m_grade, m_views.tone->curve());
         if (Expected<void> written = m_renderer->writeSurface(m_surface, graded); !written) {
             *m_failure = written.error();
             return;
@@ -496,12 +505,32 @@ Expected<std::unique_ptr<coil::core::Widget>> previewPanel(coil::core::UiContext
     return std::unique_ptr<coil::core::Widget>{std::move(panel)};
 }
 
+/// The tone curve, to lie over the histogram: across are the levels that come in, as in the
+/// histogram, and upwards the ones that go out.
+std::unique_ptr<coil::widgets::CurveEditor> toneCurve(coil::core::UiContext& context,
+                                                      const coil::render::TextShaper& shaper,
+                                                      coil::render::FontId font) {
+    auto tone = std::make_unique<coil::widgets::CurveEditor>(
+        context, shaper, neutralTone(),
+        coil::widgets::CurveEditorStyle{
+            .text = {.font = font, .size = kFontSize, .color = theme::kText},
+            .background = coil::render::Color{.a = 0.0F},
+            .padding = HistogramView::kInset,
+            .showsGrid = false});
+    constexpr coil::widgets::NumberRange kLevels{.min = 0.0, .max = 1.0};
+    tone->setRanges(kLevels, kLevels);
+    tone->setView({.left = 0.0, .right = 1.0, .bottom = 0.0, .top = 1.0});
+    tone->setViewLocked(true);
+    return tone;
+}
+
 Expected<std::unique_ptr<coil::core::Widget>> colorPanel(coil::core::UiContext& context,
                                                          const TextCache& text,
                                                          const coil::render::TextShaper& shaper,
                                                          coil::render::FontId font, Tree& tree) {
     auto panel = std::make_unique<Column>(context, text, "Color", 12.0F, 10.0F);
     tree.views.histogram = &panel->add(std::make_unique<HistogramView>(context), 0.0F);
+    tree.views.tone = &tree.views.histogram->addChild(toneCurve(context, shaper, font));
     tree.views.mode =
         &panel->add(std::make_unique<ModeSwitch>(
                         context, text,

@@ -7,6 +7,7 @@
 #include <coil/foundation/error.hpp>
 #include <coil/foundation/image.hpp>
 #include <coil/render/color.hpp>
+#include <coil/widgets/curve.hpp>
 
 #include <gtest/gtest.h>
 
@@ -96,10 +97,21 @@ TEST(ColorGrade, GradesAreClampedAndANeutralOneCopiesTheImage) {
     coil::Image image{2, 1};
     put(image, 0, coil::Pixel{.r = 10, .g = 200, .b = 30, .a = 255});
     put(image, 1, coil::Pixel{.r = 255, .g = 0, .b = 0, .a = 128});
-    const coil::Image same = applyGrade(image, Grade{});
+    const coil::Image same = applyGrade(image, Grade{}, neutralTone());
     EXPECT_TRUE(std::ranges::equal(same.pixels(), image.pixels()));
-    const coil::Image greener = applyGrade(image, Grade{.hue = 120});
+    const coil::Image greener = applyGrade(image, Grade{.hue = 120}, neutralTone());
     EXPECT_EQ(at(greener, 1), (coil::Pixel{.r = 0, .g = 255, .b = 0, .a = 128})) << "alpha kept";
+}
+
+TEST(ColorGrade, TheToneCurveChangesEveryChannelAfterTheGrade) {
+    coil::Image image{1, 1};
+    put(image, 0, coil::Pixel{.r = 255, .g = 0, .b = 51, .a = 128});
+    const coil::widgets::Curve negative{{{.x = 0.0, .y = 1.0}, {.x = 1.0, .y = 0.0}}};
+    EXPECT_EQ(at(applyGrade(image, Grade{}, negative), 0),
+              (coil::Pixel{.r = 0, .g = 255, .b = 204, .a = 128}));
+    EXPECT_EQ(at(applyGrade(image, Grade{.lightness = -1}, negative), 0),
+              (coil::Pixel{.r = 255, .g = 255, .b = 255, .a = 128}))
+        << "black first, and then its negative";
 }
 
 TEST(ColorGrade, HistogramsCountLevelsPerChannelAndLumaSkippingTransparentPixels) {

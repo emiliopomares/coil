@@ -1,8 +1,10 @@
 #include "color_grade.hpp"
 
 #include <coil/foundation/image.hpp>
+#include <coil/widgets/curve.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -98,17 +100,32 @@ Rgb graded(Rgb color, Grade grade) noexcept {
     return toRgb(hsl);
 }
 
-coil::Image applyGrade(const coil::Image& image, Grade grade) {
+coil::widgets::Curve neutralTone() {
+    return coil::widgets::Curve{{{.x = 0.0, .y = 0.0}, {.x = 1.0, .y = 1.0}}};
+}
+
+coil::Image applyGrade(const coil::Image& image, Grade grade, const coil::widgets::Curve& tone) {
     coil::Image out = image;
-    if (clamped(grade) == Grade{}) {
-        return out;
+    if (clamped(grade) != Grade{}) {
+        for (coil::Pixel& pixel : out.pixels()) {
+            const Rgb color = graded(
+                Rgb{.r = toUnit(pixel.r), .g = toUnit(pixel.g), .b = toUnit(pixel.b)}, grade);
+            pixel.r = toByte(color.r);
+            pixel.g = toByte(color.g);
+            pixel.b = toByte(color.b);
+        }
     }
-    for (coil::Pixel& pixel : out.pixels()) {
-        const Rgb color =
-            graded(Rgb{.r = toUnit(pixel.r), .g = toUnit(pixel.g), .b = toUnit(pixel.b)}, grade);
-        pixel.r = toByte(color.r);
-        pixel.g = toByte(color.g);
-        pixel.b = toByte(color.b);
+    if (tone != neutralTone()) {
+        std::array<std::uint8_t, 256> levels{};
+        for (std::size_t level = 0; level < levels.size(); ++level) {
+            levels.at(level) =
+                toByte(static_cast<float>(tone.at(static_cast<double>(level) / 255.0)));
+        }
+        for (coil::Pixel& pixel : out.pixels()) {
+            pixel.r = levels.at(pixel.r);
+            pixel.g = levels.at(pixel.g);
+            pixel.b = levels.at(pixel.b);
+        }
     }
     return out;
 }

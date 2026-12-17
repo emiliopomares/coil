@@ -19,7 +19,7 @@
 namespace widget_gallery {
 
 inline constexpr std::string_view kTitle = "Coil widget gallery";
-inline constexpr coil::platform::WindowSize kSize{.width = 720, .height = 700};
+inline constexpr coil::platform::WindowSize kSize{.width = 720, .height = 840};
 /// The shortest time between two frames (about 60 Hz).
 inline constexpr coil::platform::Clock::Duration kFrameInterval = std::chrono::milliseconds{16};
 inline constexpr float kUiFontSize = 13.0F;

@@ -6,6 +6,7 @@
 #include <coil/widgets/checkbox.hpp>
 #include <coil/widgets/color_picker.hpp>
 #include <coil/widgets/context_menu.hpp>
+#include <coil/widgets/curve_editor.hpp>
 #include <coil/widgets/details_panel.hpp>
 #include <coil/widgets/drag_layer.hpp>
 #include <coil/widgets/dropdown.hpp>
@@ -334,6 +335,21 @@ TimelineStyle Theme::timelineStyle() const {
     style.border = border;
     style.playhead = warning;
     style.selected = onAccent;
+    return style;
+}
+
+CurveEditorStyle Theme::curveEditorStyle() const {
+    CurveEditorStyle style;
+    style.text = dimTextStyle();
+    style.text.size = fontSize * 0.8F;
+    style.background = field;
+    style.grid = control;
+    style.line = text;
+    style.key = text;
+    style.selected = warning;
+    style.disabled = disabledText;
+    style.focusRing = focusRing;
+    style.cornerRadius = cornerRadius;
     return style;
 }
 

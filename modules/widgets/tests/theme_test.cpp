@@ -24,10 +24,15 @@ TEST(Theme, EveryStyleUsesItsFontSizeAndTextColour) {
                     theme.timelineStyle().text}) {
         EXPECT_EQ(style, expected);
     }
+}
+
+TEST(Theme, TitlesAndAsidesHaveTheirOwnColours) {
+    const Theme theme{.font = {.value = 9}, .text = Color::fromHex(0x123456FFU)};
     EXPECT_EQ(theme.dialogStyle().message, theme.dimTextStyle());
     EXPECT_EQ(theme.primaryButtonStyle().text.color, theme.onAccent);
     EXPECT_EQ(theme.graphCanvasStyle().text, theme.dimTextStyle());
-    EXPECT_EQ(theme.graphCanvasStyle().title, ink);
+    EXPECT_EQ(theme.graphCanvasStyle().title, theme.text);
+    EXPECT_EQ(theme.curveEditorStyle().text.color, theme.dimTextStyle().color);
 }
 
 TEST(Theme, OneAccentReachesButtonsAndMenus) {

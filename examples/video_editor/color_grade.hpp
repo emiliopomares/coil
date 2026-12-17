@@ -1,6 +1,7 @@
 #pragma once
 
 #include <coil/foundation/image.hpp>
+#include <coil/widgets/curve.hpp>
 
 #include <array>
 #include <cstdint>
@@ -41,8 +42,13 @@ struct Rgb {
 /// black when negative.
 [[nodiscard]] Rgb graded(Rgb color, Grade grade) noexcept;
 
-/// `image` with every pixel graded; alpha is kept. A neutral grade returns an exact copy.
-[[nodiscard]] coil::Image applyGrade(const coil::Image& image, Grade grade);
+/// The tone curve that changes nothing: what comes in, 0 to 1, goes out.
+[[nodiscard]] coil::widgets::Curve neutralTone();
+
+/// `image` with every pixel graded, and then each of its channels put through `tone` (0 to 1 in and
+/// out); alpha is kept. A neutral grade and tone return an exact copy.
+[[nodiscard]] coil::Image applyGrade(const coil::Image& image, Grade grade,
+                                     const coil::widgets::Curve& tone);
 
 /// How many pixels have each 8-bit value, per channel; `luma` uses Rec. 709 weights.
 struct Histogram {

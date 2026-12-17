@@ -8,6 +8,7 @@
 #include <coil/widgets/checkbox.hpp>
 #include <coil/widgets/color_picker.hpp>
 #include <coil/widgets/context_menu.hpp>
+#include <coil/widgets/curve_editor.hpp>
 #include <coil/widgets/details_panel.hpp>
 #include <coil/widgets/drag_layer.hpp>
 #include <coil/widgets/dropdown.hpp>
@@ -98,6 +99,7 @@ struct Theme {
     [[nodiscard]] DetailsStyle detailsStyle() const;
     [[nodiscard]] GraphCanvasStyle graphCanvasStyle() const;
     [[nodiscard]] TimelineStyle timelineStyle() const;
+    [[nodiscard]] CurveEditorStyle curveEditorStyle() const;
 };
 
 } // namespace coil::widgets

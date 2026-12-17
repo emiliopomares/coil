@@ -31,8 +31,12 @@ enum class HistogramMode : std::uint8_t { Compound, Rgb };
 /// A histogram scope: each curve is a filled area over the 256 levels (dark on the left), scaled
 /// so the fullest level shown reaches the top, with its outline stroked on top. Compound shows the
 /// luma in white; RGB overlays red, green and blue translucently. Quarter lines are dashed.
+/// A child covers it, so that a tone curve can lie over the levels.
 class HistogramView final : public coil::core::Widget {
 public:
+    /// Between the edges and the levels.
+    static constexpr float kInset = 6.0F;
+
     explicit HistogramView(coil::core::UiContext& context);
 
     void setHistogram(const Histogram& histogram);

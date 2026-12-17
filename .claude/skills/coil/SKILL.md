@@ -37,6 +37,7 @@ Most of what an editor needs is in `modules/widgets` already. Look there before 
 | Choosing items | `ItemSelection`, with `SelectionMode::Multiple` for Shift and the command modifier |
 | Nodes and wires | `GraphCanvas`: derive from it, give it the graph with `setGraph`, and take its hooks (connect, move, menu, a node's body); see `node_canvas.cpp` (small) and `material_editor/canvas.cpp` (sliders and previews in nodes) |
 | Clips over time | `TimelineView`, in the same way; see `video_editor/timeline_view.cpp` |
+| A value along a line (animation, falloff, tone) | `Curve` + `CurveEditor`; without background and grid it lies over something else, as over the histogram in `video_editor` |
 | Short texts in your own `paint` | `TextCache` |
 | Dragging | `ItemDragging` on lists and trees; else `Widget::startDrag`, `dragOver`, `dragLeft`, `takeDrop`, with a `DragLayer` at the root |
 | Pictures and icons | `ImageView`; the view of `Painter::drawSurface` for tint, smoothing, a part of the picture and nine-slice |

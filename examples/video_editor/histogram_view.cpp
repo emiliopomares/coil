@@ -37,7 +37,6 @@ using coil::foundation::Point;
 using coil::foundation::Rect;
 using coil::render::Color;
 
-constexpr float kInset = 6.0F;
 constexpr coil::render::CornerRadii kRounding = coil::render::CornerRadii::all(6.0F);
 
 Color withAlpha(Color color, float alpha) {

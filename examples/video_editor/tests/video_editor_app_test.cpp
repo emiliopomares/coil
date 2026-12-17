@@ -294,6 +294,44 @@ TEST(VideoEditor, GradeSlidersRegradeThePreviewAndResetUndoesIt) {
     expectHistogramFollowsTheGrade(snapshots, run.seen);
 }
 
+/// The middle of the histogram, from its luma area: where the neutral tone curve passes.
+Point middleOfTheHistogram(const Seen& seen) {
+    if (seen.gradientMeshes.empty()) {
+        return Point{.x = -1000, .y = -1000};
+    }
+    const auto& vertices = seen.gradientMeshes.front().vertices;
+    Point least = vertices.front().position;
+    Point most = least;
+    for (const coil::render::MeshVertex& vertex : vertices) {
+        least = {.x = std::min(least.x, vertex.position.x),
+                 .y = std::min(least.y, vertex.position.y)};
+        most = {.x = std::max(most.x, vertex.position.x), .y = std::max(most.y, vertex.position.y)};
+    }
+    return Point{.x = (least.x + most.x) / 2.0F, .y = (least.y + most.y) / 2.0F};
+}
+
+TEST(VideoEditor, TheToneCurveOverTheHistogramRegradesThePreviewAndResetUndoesIt) {
+    std::optional<coil::Image> before;
+    std::optional<coil::Image> graded;
+    const AppRun run{
+        [&](int wait, AppRun& app, WindowId window, const Seen& seen) {
+            if (wait == 2) {
+                before = app.preview;
+                const Point from = middleOfTheHistogram(seen);
+                app.drag(window, from, {.x = from.x, .y = from.y - 40.0F});
+            } else if (wait == 4) {
+                graded = app.preview;
+                app.click(window, seen.at("Reset grade"));
+            }
+        },
+        [](const AppRun& app, const Seen& /*seen*/) { return app.logged("grade reset"); }};
+    EXPECT_EQ(run.result, 0);
+    EXPECT_TRUE(run.logged("tone curve: 3 points")) << run.log.str();
+    EXPECT_TRUE(before.has_value() && graded.has_value());
+    EXPECT_FALSE(samePixels(before, graded)) << "regraded";
+    EXPECT_TRUE(samePixels(before, run.preview)) << "reset";
+}
+
 /// Drops `paths` on the window at `at`.
 void dropFiles(AppRun& app, WindowId window, Point at, std::vector<std::string> paths) {
     EXPECT_TRUE(app.windows

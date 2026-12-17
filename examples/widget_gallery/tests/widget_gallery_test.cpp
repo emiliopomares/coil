@@ -13,6 +13,7 @@
 #include <coil/render/render_backend.hpp>
 #include <coil/render/testing/fake_text_engine.hpp>
 #include <coil/render/testing/recording_render_backend.hpp>
+#include <coil/widgets/curve_editor.hpp>
 
 #include <gtest/gtest.h>
 
@@ -118,7 +119,10 @@ struct AppRun {
     void click(const std::string& text) {
         const auto found = seen.find(text);
         ASSERT_NE(found, seen.end()) << text;
-        const Point at{.x = found->second.x + 2.0F, .y = found->second.y - 3.0F};
+        clickAt({.x = found->second.x + 2.0F, .y = found->second.y - 3.0F});
+    }
+
+    void clickAt(Point at) {
         inject(coil::platform::PointerPressed{.window = window, .pointer = kMouse, .position = at});
         inject(
             coil::platform::PointerReleased{.window = window, .pointer = kMouse, .position = at});
@@ -189,6 +193,38 @@ TEST(WidgetGallery, TextAndNumbersAreTyped) {
                 {.report = "Name is \"Oak\"", .text = "40.0", .typed = "75", .key = Key::Enter},
                 {.report = "Amount is 75.0 %", .text = "-2.50", .typed = "4", .key = Key::Tab},
                 {.report = "Location is 1.00, 4.00, 0.00", .text = {}, .typed = {}, .key = {}}});
+}
+
+/// The middles of the discs that mark the keys of a curve, from left to right.
+std::vector<Point> curveKeys(const AppRun& app) {
+    std::vector<Point> found;
+    const Expected<std::vector<DrawList>> frames = app.renderer.frames(kTarget);
+    if (!frames || frames->empty()) {
+        return found;
+    }
+    constexpr float kSide = 2.0F * coil::widgets::CurveEditorStyle{}.keyRadius;
+    for (const auto& command : frames->back().commands()) {
+        if (const auto* disc = std::get_if<coil::render::FillRoundedRect>(&command);
+            disc != nullptr && disc->rect.size.width == kSide && disc->rect.size.height == kSide) {
+            found.push_back(
+                {.x = disc->rect.left() + (kSide / 2.0F), .y = disc->rect.top() + (kSide / 2.0F)});
+        }
+    }
+    return found;
+}
+
+TEST(WidgetGallery, TheShapeOfACurveChangesAtItsSelectedKey) {
+    const AppRun run{{Use{.report = {}, .text = "Stepped", .typed = {}, .key = {}},
+                      [](AppRun& app) {
+                          EXPECT_TRUE(app.shows("Select a key of the curve first"));
+                          const std::vector<Point> keys = curveKeys(app);
+                          ASSERT_EQ(keys.size(), 4U);
+                          app.clickAt(keys.at(2));
+                      },
+                      Use{.report = {}, .text = "Stepped", .typed = {}, .key = {}},
+                      Use{.report = "Key 3 is Stepped", .text = {}, .typed = {}, .key = {}}}};
+    EXPECT_EQ(run.result, 0);
+    EXPECT_EQ(run.next, 4U);
 }
 
 TEST(WidgetGallery, ANotificationComesUpAndItsActionClosesIt) {
