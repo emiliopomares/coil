@@ -4,7 +4,8 @@
 #   tools/check.sh format [files…]  format gate only (default: all sources)
 #   tools/check.sh layering [args…] include-layering gate only (args go to tools/check_layering.py)
 #   tools/check.sh tidy [files…]    lint gate only (default: all sources; needs a configured build)
-# Environment: COIL_PRESET (default: dev), CLANG_FORMAT and CLANG_TIDY (tool path overrides).
+# Environment: COIL_PRESET (default: dev), CLANG_FORMAT and CLANG_TIDY (tool path overrides),
+# TIDY_JOBS (clang-tidy processes at once; default: the number of CPUs).
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -75,9 +76,17 @@ run_tidy() {
         echo "check.sh: ${build_dir}/compile_commands.json not found; configure first" >&2
         return 1
     fi
-    set -- $(all_sources | grep '\.cpp$')
-    echo "== tidy ($# translation units)"
-    "${clang_tidy}" --quiet -p "${build_dir}" "${sysroot_arg}" "$@"
+    # Objective-C++ (.mm) files exist, and are built, only on macOS.
+    local pattern='\.cpp$'
+    if [[ "$(uname)" == "Darwin" ]]; then
+        pattern='\.(cpp|mm)$'
+    fi
+    set -- $(all_sources | grep -E "${pattern}")
+    # Several clang-tidy processes at once, a few files each; xargs fails if any of them does.
+    local jobs="${TIDY_JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}"
+    echo "== tidy ($# translation units, ${jobs} at a time)"
+    printf '%s\0' "$@" |
+        xargs -0 -n 4 -P "${jobs}" "${clang_tidy}" --quiet -p "${build_dir}" "${sysroot_arg}"
 }
 
 run_layering() {

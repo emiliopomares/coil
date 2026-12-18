@@ -76,12 +76,11 @@
 ## Needs the user
 | | Decision | Recommended | Blocks |
 |-|----------|-------------|--------|
-| A | Accept [ADR-0021](../adr/0021-native-menu-bar-and-file-dialogs.md) | Accept | Nothing; the menu kind was already chosen |
-| B | Let `docking` depend on `json` in `tools/layering.json`. OVERVIEW §3 already lists it, the checker does not | Allow | 3.4 |
-| C | A library for right-to-left text (ADR-0018) | Choose when 5.5 is done | 5.6 |
-| D | Let `tools/check.sh` run clang-tidy on several files at once, and cover `.mm` files | Allow | Nothing; lint takes most of the gate time |
-| E | Accept [ADR-0022](../adr/0022-vulkan-render-backend.md) (Vulkan backend), and how macOS gets MoltenVK | Accept; Homebrew `vulkan-loader molten-vk` | 5.7 |
-| F | Accept [ADR-0023](../adr/0023-plugin-host.md) (plugin host), and test the shared build in the gates | Accept; one integration test | 5.9 (plugins) |
+| C | A library for right-to-left text (ADR-0018) | SheenBidi (Apache-2.0) for the bidirectional order, libunibreak (zlib) for line breaks; HarfBuzz already shapes | 5.6 |
+
+Decided on 2026-12-18 by the user: A (ADR-0021 accepted), B (`docking` may depend on `json`), D
+(clang-tidy runs several files at once and covers `.mm` files), E (ADR-0022 accepted; MoltenVK from
+Homebrew), F (ADR-0023 accepted; one integration test of the shared build in the gates).
 
 ## Progress
 A step is listed here once its commit is on `main`, so the list and the gates agree.

@@ -1,6 +1,6 @@
 # ADR-0021: Native menu bar and file dialogs
-Status: Proposed (2026-12-16). The user chose the native macOS menu bar over a bar drawn by Coil on
-2026-12-16; the rest of this record awaits their review.
+Status: Accepted (2026-12-18, by the user). The user chose the native macOS menu bar over a bar
+drawn by Coil on 2026-12-16.
 
 ## Context
 An editor needs File, Edit and Window menus, and a way to pick files. On macOS the menus belong in

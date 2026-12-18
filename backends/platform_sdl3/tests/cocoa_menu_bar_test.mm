@@ -48,10 +48,10 @@ protected:
             {.videoDriver = "cocoa", .hiddenWindows = true});
         EXPECT_TRUE(made.has_value());
         if (made) {
-            system = std::move(*made);
-            auto menus = coil::platform_sdl3::menuBarOf(*system);
+            m_system = std::move(*made);
+            auto menus = coil::platform_sdl3::menuBarOf(*m_system);
             EXPECT_TRUE(menus.has_value());
-            bar = menus ? &menus->get() : nullptr;
+            m_bar = menus ? &menus->get() : nullptr;
         }
     }
 
@@ -71,14 +71,18 @@ protected:
         [menu performActionForItemAtIndex:[menu indexOfItemWithTitle:title]];
     }
 
-    std::unique_ptr<coil::platform::WindowSystem> system;
-    coil::platform::MenuBar* bar = nullptr;
+    [[nodiscard]] coil::platform::WindowSystem* system() const { return m_system.get(); }
+    [[nodiscard]] coil::platform::MenuBar* bar() const { return m_bar; }
+
+private:
+    std::unique_ptr<coil::platform::WindowSystem> m_system;
+    coil::platform::MenuBar* m_bar = nullptr;
 };
 
 TEST_F(CocoaMenuBarTest, MenusSitBetweenTheApplicationAndWindowMenus) {
-    ASSERT_NE(bar, nullptr);
+    ASSERT_NE(bar(), nullptr);
     const std::vector<std::string> before = titles(NSApp.windowsMenu);
-    bar->setMenus(sampleMenus());
+    bar()->setMenus(sampleMenus());
     ASSERT_EQ(NSApp.mainMenu.numberOfItems, 3);
     EXPECT_STREQ([NSApp.mainMenu itemAtIndex:1].title.UTF8String, "File");
     EXPECT_EQ(titles(menuNamed(@"File")),
@@ -90,17 +94,17 @@ TEST_F(CocoaMenuBarTest, MenusSitBetweenTheApplicationAndWindowMenus) {
     std::vector<Menu> other = sampleMenus();
     other.pop_back();
     other.front().title = "Tools";
-    bar->setMenus(other);
+    bar()->setMenus(other);
     EXPECT_EQ(menuNamed(@"File"), nil);
     EXPECT_NE(menuNamed(@"Tools"), nil);
     EXPECT_EQ(titles(NSApp.windowsMenu), before);
-    bar->setMenus({});
+    bar()->setMenus({});
     EXPECT_EQ(NSApp.mainMenu.numberOfItems, 2);
 }
 
 TEST_F(CocoaMenuBarTest, ItemsShowTheirShortcutCheckMarkAndState) {
-    ASSERT_NE(bar, nullptr);
-    bar->setMenus(sampleMenus());
+    ASSERT_NE(bar(), nullptr);
+    bar()->setMenus(sampleMenus());
     NSMenu* const file = menuNamed(@"File");
     [file update];
     EXPECT_STREQ([file itemAtIndex:0].keyEquivalent.UTF8String, "s");
@@ -117,22 +121,22 @@ TEST_F(CocoaMenuBarTest, ItemsShowTheirShortcutCheckMarkAndState) {
 }
 
 TEST_F(CocoaMenuBarTest, ChoosingReportsTheCommandAndEndsTheWait) {
-    ASSERT_NE(bar, nullptr);
-    bar->setMenus(sampleMenus());
-    static_cast<void>(system->pollEvents());
+    ASSERT_NE(bar(), nullptr);
+    bar()->setMenus(sampleMenus());
+    static_cast<void>(system()->pollEvents());
     EXPECT_FALSE(SDL_HasEvent(SDL_EVENT_USER));
     choose(menuNamed(@"File"), @"Save");
     EXPECT_TRUE(SDL_HasEvent(SDL_EVENT_USER)) << "what ends the wait";
     choose(NSApp.windowsMenu, @"Previews");
     // Would outlast the test's time limit if choosing did not end it.
-    EXPECT_TRUE(system->waitEvents(std::chrono::hours{1}).empty());
-    EXPECT_EQ(bar->pollChosen(), (std::vector<MenuCommand>{{.value = 10}, {.value = 20}}));
-    EXPECT_TRUE(bar->pollChosen().empty());
+    EXPECT_TRUE(system()->waitEvents(std::chrono::hours{1}).empty());
+    EXPECT_EQ(bar()->pollChosen(), (std::vector<MenuCommand>{{.value = 10}, {.value = 20}}));
+    EXPECT_TRUE(bar()->pollChosen().empty());
 }
 
 TEST_F(CocoaMenuBarTest, AShortcutIsLeftToTheKeyPress) {
-    ASSERT_NE(bar, nullptr);
-    bar->setMenus(sampleMenus());
+    ASSERT_NE(bar(), nullptr);
+    bar()->setMenus(sampleMenus());
     NSEvent* const press = [NSEvent keyEventWithType:NSEventTypeKeyDown
                                             location:NSZeroPoint
                                        modifierFlags:NSEventModifierFlagCommand
@@ -143,9 +147,10 @@ TEST_F(CocoaMenuBarTest, AShortcutIsLeftToTheKeyPress) {
                          charactersIgnoringModifiers:@"s"
                                            isARepeat:NO
                                              keyCode:1];
+    ASSERT_NE(press, nil);
     [NSApp postEvent:press atStart:YES];
-    static_cast<void>(system->pollEvents());
-    EXPECT_TRUE(bar->pollChosen().empty());
+    static_cast<void>(system()->pollEvents());
+    EXPECT_TRUE(bar()->pollChosen().empty());
 }
 
 TEST(CocoaMenuBar, LeavesWithTheWindowSystem) {

@@ -9,7 +9,7 @@
         "core": ["foundation", "layout", "platform", "render", "tasks"],
         "widgets": ["core", "layout", "platform", "render"],
         "automation": ["core"],
-        "docking": ["core", "widgets", "layout", "render", "platform"],
+        "docking": ["core", "widgets", "layout", "render", "platform", "json"],
         "mcp": ["automation", "core", "json"],
         "remote": ["core"],
         "plugin": ["core"],

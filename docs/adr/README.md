@@ -26,6 +26,6 @@ a new ADR that supersedes it.
 | [0018](0018-third-party-dependencies.md) | Third-party dependencies | Accepted (OpenGL loader row amended by 0020) |
 | [0019](0019-layout-engine-and-modifiers.md) | Layout engine module, box constraints, modifier chains (amends 0006) | Accepted |
 | [0020](0020-opengl-render-backend.md) | OpenGL render backend, standalone and embedded (amends 0009, 0018) | Accepted |
-| [0021](0021-native-menu-bar-and-file-dialogs.md) | Native menu bar and file dialogs | Proposed |
-| [0022](0022-vulkan-render-backend.md) | Vulkan render backend (amends 0018, layering) | Proposed |
-| [0023](0023-plugin-host.md) | Plugin host: loading, registries and the first plugin (builds on 0011; amends layering) | Proposed |
+| [0021](0021-native-menu-bar-and-file-dialogs.md) | Native menu bar and file dialogs | Accepted |
+| [0022](0022-vulkan-render-backend.md) | Vulkan render backend (amends 0018, layering) | Accepted |
+| [0023](0023-plugin-host.md) | Plugin host: loading, registries and the first plugin (builds on 0011; amends layering) | Accepted |

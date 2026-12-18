@@ -1,5 +1,5 @@
 # ADR-0022: Vulkan render backend
-Status: Proposed (2026-12-18). Amends ADR-0018 (Vulkan row) and `tools/layering.json`. Roadmap step
+Status: Accepted (2026-12-18, by the user, with decision E: MoltenVK from Homebrew). Amends ADR-0018 (Vulkan row) and `tools/layering.json`. Roadmap step
 5.7.
 
 ## Context

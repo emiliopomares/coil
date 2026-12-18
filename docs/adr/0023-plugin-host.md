@@ -1,5 +1,6 @@
 # ADR-0023: Plugin host: loading, registries and the first plugin
-Status: Proposed (2026-12-18). Builds on ADR-0011, which it does not change. Amends
+Status: Accepted (2026-12-18, by the user, with decision F: one integration test of the shared
+build in the gates). Builds on ADR-0011, which it does not change. Amends
 `tools/layering.json` (one edge) and OVERVIEW §3. Roadmap step 5.9.
 
 ## Context

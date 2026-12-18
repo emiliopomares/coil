@@ -189,7 +189,7 @@ private:
             item.keyEquivalentModifierMask = modifierMask(shortcut.modifiers);
             item.target = m_target;
             item.tag = static_cast<NSInteger>(entry.command.value);
-            item.representedObject = @(entry.enabled);
+            item.representedObject = [NSNumber numberWithBool:entry.enabled];
             item.state = entry.checked ? NSControlStateValueOn : NSControlStateValueOff;
             insert(item, into, row++);
         }
