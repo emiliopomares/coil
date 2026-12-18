@@ -144,6 +144,9 @@ public:
     /// Precondition: `factor` is finite and above 0.
     void scale(std::size_t first, float factor, Point fixed);
 
+    /// Moves everything recorded from command `first` on by `by`.
+    void translate(std::size_t first, Point by);
+
     friend bool operator==(const DrawList&, const DrawList&) = default;
 
 private:

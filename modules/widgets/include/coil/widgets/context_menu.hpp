@@ -81,9 +81,11 @@ struct ContextMenuStyle {
 /// focused, Navigate Up/Down moves the highlight over the enabled items, Activate chooses the
 /// highlighted one, Right opens its submenu, Left closes the last submenu and Cancel closes the
 /// last submenu or the menu. Submenus open to the right of their item, or to the left of their
-/// menu where there is no room. Automation: role Menu, name = the highlighted
-/// item's label (in the last open submenu that has one), enabled while open. UI thread only.
-/// Borrows `shaper`, which must outlive the menu.
+/// menu where there is no room. Where the menu would stick out of its bounds and popup windows are
+/// available (UiContext::popupWindowsAvailable), it is not moved: it and its submenus go past the
+/// edge in a popup window of their own, square and without a shadow. Automation: role Menu, name =
+/// the highlighted item's label (in the last open submenu that has one), enabled while open. UI
+/// thread only. Borrows `shaper`, which must outlive the menu.
 class ContextMenu : public core::Widget {
 protected:
     struct ConstructionKey {
@@ -136,6 +138,8 @@ protected:
     /// close it.
     [[nodiscard]] bool hitTest(foundation::Point position) const override;
     void paint(render::Painter& painter) const override;
+    /// Asks for a popup window while it goes past its bounds (see the class).
+    void arrangeContent(foundation::Rect contentBounds) override;
     [[nodiscard]] core::AutomationInfo automationInfo() const override;
 
 private:
@@ -180,6 +184,9 @@ private:
 
     const render::TextShaper* m_shaper;
     ContextMenuStyle m_style;
+    /// Whether the menu would stick out of its bounds and goes past them, in a popup window.
+    [[nodiscard]] bool isLifted() const;
+
     std::vector<Level> m_levels; ///< Empty until the menu is first opened.
     foundation::Point m_at;
     bool m_open = false;

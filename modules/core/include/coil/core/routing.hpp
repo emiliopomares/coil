@@ -100,6 +100,15 @@ struct HoveredTooltip {
     Point position;      ///< Where the pointer is (root coordinates, DIPs).
 };
 
+/// A part of the tree shown above the rest, in a popup window of its own: points in `area` (root
+/// DIPs) hit `widget`'s subtree first, even where they are outside its bounds.
+struct Overlay {
+    WidgetHandle widget;
+    Rect area;
+
+    friend constexpr bool operator==(Overlay, Overlay) = default;
+};
+
 /// Delivers intents into one widget tree (ADR-0007, SPEC-0041). Not copyable or movable.
 class IntentRouter {
 public:
@@ -148,6 +157,10 @@ public:
     /// Precondition: on the UI thread.
     [[nodiscard]] std::optional<HoveredTooltip> tooltip() const;
 
+    /// The overlays that pointer positions are tested against before the tree, the last on top.
+    /// UiWindow sets them for its popup windows. Precondition: on the UI thread.
+    void setOverlays(std::vector<Overlay> overlays);
+
     /// How far a pressed pointer moves before it drags what it pressed, in DIPs.
     static constexpr float kDragDistance = 4.0F;
 
@@ -160,6 +173,9 @@ public:
     void cancelDrag();
 
 private:
+    /// The widget at `position`: in the overlays first, then in `root`'s tree.
+    [[nodiscard]] Widget* hitAt(Point position, Widget& root) const;
+
     /// A press that may become a drag: the widgets under it, deepest first.
     struct Press {
         platform::PointerId pointer;
@@ -236,6 +252,8 @@ private:
     WidgetHandle m_focused;
     /// See cursor() (SPEC-0051).
     platform::CursorShape m_cursor = platform::CursorShape::Arrow;
+    /// See setOverlays().
+    std::vector<Overlay> m_overlays;
 };
 
 } // namespace coil::core

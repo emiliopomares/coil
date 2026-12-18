@@ -174,7 +174,7 @@ Reply IntentRouter::route(const Intent& intent) {
         return Reply::handled();
     }
     if (start == nullptr) {
-        start = root->findWidgetAt(*position);
+        start = hitAt(*position, *root);
     }
     if (start == nullptr) {
         if (context.has_value()) {
@@ -277,6 +277,25 @@ bool IntentRouter::routeDrag(const Intent& intent, Widget& root) {
     return true;
 }
 
+void IntentRouter::setOverlays(std::vector<Overlay> overlays) {
+    COIL_EXPECTS(m_context->isUiThread());
+    m_overlays = std::move(overlays);
+}
+
+Widget* IntentRouter::hitAt(Point position, Widget& root) const {
+    for (const Overlay& overlay : std::views::reverse(m_overlays)) {
+        if (Widget* const widget = m_context->resolve(overlay.widget);
+            widget != nullptr && position.x >= overlay.area.left() &&
+            position.x < overlay.area.right() && position.y >= overlay.area.top() &&
+            position.y < overlay.area.bottom()) {
+            if (Widget* const hit = widget->findWidgetAtWithin(position, overlay.area)) {
+                return hit;
+            }
+        }
+    }
+    return root.findWidgetAt(position);
+}
+
 void IntentRouter::moveDrag(Point position, Widget& root) {
     if (!m_drag) {
         return;
@@ -284,7 +303,7 @@ void IntentRouter::moveDrag(Point position, Widget& root) {
     m_drag->position = position;
     const ActiveDrag drag = *m_drag;
     WidgetHandle target;
-    if (const Widget* const start = root.findWidgetAt(position); start != nullptr) {
+    if (const Widget* const start = hitAt(position, root); start != nullptr) {
         for (const WidgetHandle handle : pathFrom(*start, root)) {
             Widget* const widget = m_context->resolve(handle);
             if (widget != nullptr && widget->isEnabled() &&

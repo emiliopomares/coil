@@ -29,6 +29,7 @@
 #include <expected>
 #include <format>
 #include <memory>
+#include <optional>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -636,6 +637,30 @@ TEST(SdlInputSource, CompositionCountsInBytes) {
         (std::vector<RawInputEvent>{
             TextComposing{.window = *id, .text = "a\u65E5\u672C\u8A9E", .cursor = 4, .selected = 3},
             TextComposing{.window = *id, .text = "", .cursor = 0, .selected = 0}}));
+}
+
+TEST(SdlWindowSystem, HeadlessDriversHaveNoPopups) {
+    auto system = createSdlWindowSystem(headless());
+    ASSERT_TRUE(system.has_value()) << std::format("{}", system.error());
+    const auto parent =
+        (*system)->createWindow({.title = "A", .size = {.width = 100, .height = 80}});
+    ASSERT_TRUE(succeeds(parent));
+    const auto code = [&system](const WindowDesc& desc) -> std::optional<ErrorCode> {
+        const auto made = (*system)->createWindow(desc);
+        if (made) {
+            return std::nullopt;
+        }
+        return made.error().code();
+    };
+    const coil::platform::PopupPlacement placement{
+        .parent = *parent, .x = 0, .y = 0, .kind = coil::platform::PopupKind::Menu};
+    EXPECT_EQ(code({.size = {.width = 10, .height = 10}, .popup = placement}),
+              ErrorCode::Unavailable);
+    EXPECT_EQ(code({.size = {.width = 10, .height = 10}, .resizable = true, .popup = placement}),
+              ErrorCode::InvalidArgument);
+    coil::platform::PopupPlacement orphan = placement;
+    orphan.parent = WindowId{.value = 99};
+    EXPECT_EQ(code({.size = {.width = 10, .height = 10}, .popup = orphan}), ErrorCode::NotFound);
 }
 
 TEST(SdlWindowSystem, TellsSdlWhereTextIsTyped) {

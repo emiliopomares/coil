@@ -16,12 +16,16 @@
 #include <coil/render/render_backend.hpp>
 #include <coil/tasks/async_result.hpp>
 
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <expected>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <utility>
 #include <variant>
+#include <vector>
 
 namespace coil::core {
 
@@ -42,6 +46,15 @@ Expected<render::RenderTargetDesc> currentDesc(const platform::WindowSystem& win
         .size = foundation::Size{.width = static_cast<float>(size->width),
                                  .height = static_cast<float>(size->height)},
         .scale = *scale};
+}
+
+/// The root of `widget`'s tree.
+const Widget* rootOf(const Widget& widget) {
+    const Widget* root = &widget;
+    while (root->parent() != nullptr) {
+        root = root->parent();
+    }
+    return root;
 }
 
 /// Whether `key` types a character where text is edited.
@@ -81,6 +94,9 @@ UiWindow::create(UiContext& context, platform::WindowSystem& windows,
     if (!target) {
         return std::unexpected{target.error()};
     }
+    if (!direct) {
+        context.setPopupWindowsPossible(); // Rule 9.
+    }
     auto created = std::make_unique<UiWindow>(ConstructionKey{}, context, windows, renderer, window,
                                               *target, *desc, std::move(root), std::move(direct));
     context.frameScheduler()->requestFrame();
@@ -103,6 +119,9 @@ UiWindow::UiWindow(ConstructionKey /*key*/, UiContext& context, platform::Window
 
 UiWindow::~UiWindow() {
     COIL_EXPECTS(m_context->isUiThread());
+    for (const PopupWindow& popup : m_popups) {
+        closePopup(popup);
+    }
     // Rule 6: a destructor can't report the error; the target is gone either way for the caller.
     const bool destroyed = m_renderer->destroyTarget(m_target).has_value();
     static_cast<void>(destroyed);
@@ -128,8 +147,9 @@ void UiWindow::handleInput(const platform::RawInputEvent& event) {
     static_cast<void>(offerInput(event));
 }
 
-bool UiWindow::offerInput(const platform::RawInputEvent& event) {
+bool UiWindow::offerInput(const platform::RawInputEvent& received) {
     COIL_EXPECTS(m_context->isUiThread());
+    const platform::RawInputEvent event = fromPopup(received);
     const platform::WindowId target = std::visit([](const auto& raw) { return raw.window; }, event);
     if (target != m_window) {
         return false; // SPEC-0049 rule 1
@@ -201,6 +221,9 @@ Expected<void> UiWindow::renderFrame() {
     if (Expected<void> shown = m_direct ? m_direct->frameDone() : showCapture(); !shown) {
         return shown;
     }
+    if (Expected<void> shown = drawPopups(); !shown) {
+        return shown;
+    }
     m_context->frameScheduler()->frameRendered();
     syncTextInput(); // The caret may have moved with the layout.
     return {};
@@ -229,6 +252,7 @@ Expected<void> UiWindow::drawFrame() {
             return prepared; // rule 8
         }
     }
+    syncPopups();
     render::DrawList frame;
     m_root->paintTree(frame);
     if (Expected<void> submitted = m_renderer->submit(m_target, frame); !submitted) {
@@ -237,8 +261,153 @@ Expected<void> UiWindow::drawFrame() {
     return m_renderer->present(m_target);
 }
 
+void UiWindow::syncPopups() {
+    std::vector<PopupWindow> kept;
+    std::vector<Overlay> overlays;
+    for (const WidgetHandle handle : m_context->popupRequests()) {
+        Widget* const widget = m_context->resolve(handle);
+        const bool ours = widget != nullptr && rootOf(*widget) == m_root.get();
+        if (!ours || !widget->popupRequest() || !widget->isVisible()) {
+            continue;
+        }
+        const Rect asked = widget->popupRequest()->area;
+        const float left = std::floor(asked.left());
+        const float top = std::floor(asked.top());
+        const Rect area{.origin = {.x = left, .y = top},
+                        .size = {.width = std::max(std::ceil(asked.right()) - left, 1.0F),
+                                 .height = std::max(std::ceil(asked.bottom()) - top, 1.0F)}};
+        const auto open = std::ranges::find(m_popups, handle, &PopupWindow::widget);
+        std::optional<PopupWindow> popup;
+        if (open != m_popups.end()) {
+            popup = *open;
+            m_popups.erase(open);
+            movePopup(*popup, area);
+        } else {
+            popup = openPopup(*widget, area, widget->popupRequest()->kind);
+        }
+        if (popup) {
+            widget->setInPopupWindow(true);
+            overlays.push_back({.widget = handle, .area = popup->area});
+            kept.push_back(*popup);
+        }
+    }
+    for (const PopupWindow& closed : m_popups) {
+        closePopup(closed);
+    }
+    m_popups = std::move(kept);
+    m_router.setOverlays(std::move(overlays));
+}
+
+std::optional<UiWindow::PopupWindow> UiWindow::openPopup(const Widget& widget, Rect area,
+                                                         platform::PopupKind kind) {
+    if (m_direct || !m_context->popupWindowsAvailable()) {
+        return std::nullopt; // Direct presentation shows one window only.
+    }
+    const platform::WindowSize size{.width = static_cast<int>(area.size.width),
+                                    .height = static_cast<int>(area.size.height)};
+    const Expected<platform::WindowId> window = m_windows->createWindow(
+        {.size = size,
+         .popup = platform::PopupPlacement{.parent = m_window,
+                                           .x = static_cast<std::int32_t>(area.left()),
+                                           .y = static_cast<std::int32_t>(area.top()),
+                                           .kind = kind}});
+    if (!window) {
+        if (window.error().code() == ErrorCode::Unavailable) {
+            m_context->setPopupWindowsUnavailable();
+            m_context->frameScheduler()->requestFrame(); // To lay it out within the window.
+        }
+        return std::nullopt;
+    }
+    const float scale = m_windows->displayScale(*window).value_or(m_desc.scale);
+    const Expected<render::RenderTargetId> target =
+        m_renderer->createTarget({.size = area.size, .scale = scale});
+    if (!target) {
+        const bool destroyed = m_windows->destroyWindow(*window).has_value();
+        static_cast<void>(destroyed);
+        return std::nullopt;
+    }
+    return PopupWindow{
+        .widget = widget.handle(), .window = *window, .target = *target, .area = area};
+}
+
+void UiWindow::movePopup(PopupWindow& popup, Rect area) {
+    if (area.size != popup.area.size) {
+        const platform::WindowSize size{.width = static_cast<int>(area.size.width),
+                                        .height = static_cast<int>(area.size.height)};
+        const float scale = m_windows->displayScale(popup.window).value_or(m_desc.scale);
+        const bool resized =
+            m_windows->setSize(popup.window, size).has_value() &&
+            m_renderer->resizeTarget(popup.target, {.size = area.size, .scale = scale}).has_value();
+        static_cast<void>(resized); // Shown at its old size until the next change.
+    }
+    if (area.origin != popup.area.origin) {
+        const bool moved =
+            m_windows
+                ->setPosition(popup.window, {.x = static_cast<std::int32_t>(area.left()),
+                                             .y = static_cast<std::int32_t>(area.top())})
+                .has_value();
+        static_cast<void>(moved);
+    }
+    popup.area = area;
+}
+
+void UiWindow::closePopup(const PopupWindow& popup) {
+    if (Widget* const widget = m_context->resolve(popup.widget)) {
+        widget->setInPopupWindow(false);
+    }
+    // Errors are ignored: the popup is gone for the caller either way.
+    const bool destroyed = m_renderer->destroyTarget(popup.target).has_value() &&
+                           m_windows->destroyWindow(popup.window).has_value();
+    static_cast<void>(destroyed);
+}
+
+Expected<void> UiWindow::drawPopups() {
+    for (const PopupWindow& popup : m_popups) {
+        const Widget* const widget = m_context->resolve(popup.widget);
+        if (widget == nullptr) {
+            continue;
+        }
+        render::DrawList frame;
+        widget->paintArea(frame, popup.area);
+        frame.translate(0, {.x = -popup.area.left(), .y = -popup.area.top()});
+        if (Expected<void> submitted = m_renderer->submit(popup.target, frame); !submitted) {
+            return submitted;
+        }
+        if (Expected<void> presented = m_renderer->present(popup.target); !presented) {
+            return presented;
+        }
+        if (Expected<void> shown = showCaptureOf(popup.target, popup.window); !shown) {
+            return shown;
+        }
+    }
+    return {};
+}
+
+platform::RawInputEvent UiWindow::fromPopup(const platform::RawInputEvent& event) const {
+    const platform::WindowId from = std::visit([](const auto& raw) { return raw.window; }, event);
+    const auto popup = std::ranges::find(m_popups, from, &PopupWindow::window);
+    if (popup == m_popups.end()) {
+        return event;
+    }
+    platform::RawInputEvent moved = event;
+    std::visit(
+        [this, &popup](auto& raw) {
+            raw.window = m_window;
+            if constexpr (requires { raw.position; }) {
+                raw.position.x += popup->area.left();
+                raw.position.y += popup->area.top();
+            }
+        },
+        moved);
+    return moved;
+}
+
 Expected<void> UiWindow::showCapture() {
-    tasks::AsyncResult<render::CapturedFrame> capture = m_renderer->capture(m_target);
+    return showCaptureOf(m_target, m_window);
+}
+
+Expected<void> UiWindow::showCaptureOf(render::RenderTargetId target, platform::WindowId window) {
+    tasks::AsyncResult<render::CapturedFrame> capture = m_renderer->capture(target);
     if (!capture.isReady()) {
         // Rule 5: presenting a capture that completes later needs a UI dispatcher (Q3).
         capture.cancel();
@@ -249,7 +418,7 @@ Expected<void> UiWindow::showCapture() {
     if (!outcome->has_value()) {
         return std::unexpected{outcome->error()};
     }
-    return m_windows->presentImage(m_window, (*outcome)->image);
+    return m_windows->presentImage(window, (*outcome)->image);
 }
 
 } // namespace coil::core

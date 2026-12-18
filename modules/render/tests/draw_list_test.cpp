@@ -1,6 +1,7 @@
 #include <coil/foundation/geometry.hpp>
 #include <coil/render/color.hpp>
 #include <coil/render/draw_list.hpp>
+#include <coil/render/paint.hpp>
 #include <coil/render/text.hpp>
 
 #include <gtest/gtest.h>
@@ -69,6 +70,25 @@ TEST(DrawList, ScalesWhatWasRecordedSeenFromAPoint) {
     DrawList expected;
     expected.append(text(4.0F, 5.0F, 10.0F, 6.0F));
     expected.append(text(10.0F, 13.0F, 30.0F, 18.0F));
+    EXPECT_EQ(list, expected);
+}
+
+TEST(DrawList, MovesWhatWasRecorded) {
+    using coil::render::FillRect;
+    using coil::render::LinearGradient;
+    const auto fill = [](float x, float y) {
+        return FillRect{
+            .rect = {.origin = {.x = x, .y = y}, .size = {.width = 2.0F, .height = 3.0F}},
+            .paint = LinearGradient{
+                .start = {.x = x, .y = y}, .end = {.x = x + 2.0F, .y = y}, .stops = {}}};
+    };
+    DrawList list;
+    list.append(fill(1.0F, 1.0F));
+    list.append(fill(1.0F, 1.0F));
+    list.translate(1, {.x = -1.0F, .y = 10.0F});
+    DrawList expected;
+    expected.append(fill(1.0F, 1.0F));
+    expected.append(fill(0.0F, 11.0F));
     EXPECT_EQ(list, expected);
 }
 

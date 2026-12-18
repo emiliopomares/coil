@@ -6,6 +6,7 @@
 #include <coil/foundation/assert.hpp>
 #include <coil/foundation/error.hpp>
 #include <coil/foundation/geometry.hpp>
+#include <coil/platform/window_system.hpp>
 #include <coil/render/color.hpp>
 #include <coil/render/draw_list.hpp>
 #include <coil/render/painter.hpp>
@@ -120,7 +121,48 @@ void ContextMenu::close() {
     highlight(0, std::nullopt);
     m_open = false;
     setFocusable(false);
+    requestPopupWindow(std::nullopt);
     invalidate();
+}
+
+namespace {
+
+/// The smallest rectangle around `a` and `b`.
+foundation::Rect unite(foundation::Rect a, foundation::Rect b) {
+    const float left = std::min(a.left(), b.left());
+    const float top = std::min(a.top(), b.top());
+    return foundation::Rect{.origin = {.x = left, .y = top},
+                            .size = {.width = std::max(a.right(), b.right()) - left,
+                                     .height = std::max(a.bottom(), b.bottom()) - top}};
+}
+
+} // namespace
+
+bool ContextMenu::isLifted() const {
+    if (!m_open || m_levels.empty() || !context().popupWindowsAvailable()) {
+        return false;
+    }
+    const foundation::Size size = menuSize(m_levels.front());
+    const foundation::Rect area = bounds();
+    const foundation::Point at = fromRoot(m_at);
+    return at.x + size.width > area.right() || at.y + size.height > area.bottom();
+}
+
+void ContextMenu::arrangeContent(foundation::Rect /*contentBounds*/) {
+    if (!isLifted()) {
+        requestPopupWindow(std::nullopt);
+        return;
+    }
+    // One popup window for every menu that is open: they lie side by side.
+    std::optional<foundation::Rect> all;
+    for (std::size_t level = 0; level < openLevels(); ++level) {
+        if (const std::optional<foundation::Rect> menu = menuBounds(level)) {
+            all = all ? unite(*all, *menu) : *menu;
+        }
+    }
+    requestPopupWindow(
+        all ? std::optional{core::PopupRequest{.kind = platform::PopupKind::Menu, .area = *all}}
+            : std::nullopt);
 }
 
 std::size_t ContextMenu::itemCount(std::size_t level) const {
@@ -188,9 +230,12 @@ std::optional<foundation::Rect> ContextMenu::menuBounds(std::size_t level) const
         if (!before || !row) {
             return std::nullopt;
         }
-        const bool fits = row->right() + size.width <= area.right();
+        const bool fits = isLifted() || row->right() + size.width <= area.right();
         at = {.x = fits ? row->right() : row->left() - size.width,
               .y = row->top() - m_style.menuPadding};
+    }
+    if (isLifted()) {
+        return foundation::Rect{.origin = at, .size = size}; // Past the edge, in a popup window.
     }
     // Moved left or up if it would stick out, but never past the top-left corner.
     return foundation::Rect{
@@ -417,8 +462,12 @@ void ContextMenu::paintLevel(render::Painter& painter, std::size_t level) const 
     if (!menu) {
         return;
     }
-    const render::CornerRadii radii = render::CornerRadii::all(m_style.cornerRadius);
-    painter.drawShadow(*menu, radii, m_style.shadow);
+    // A popup window is square, and the OS gives it its shadow.
+    const bool own = isInPopupWindow();
+    const render::CornerRadii radii = render::CornerRadii::all(own ? 0.0F : m_style.cornerRadius);
+    if (!own) {
+        painter.drawShadow(*menu, radii, m_style.shadow);
+    }
     painter.fillRoundedRect(*menu, radii, m_style.background);
     painter.pushClip(*menu);
     for (std::size_t index = 0; index < itemCount(level); ++index) {

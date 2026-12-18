@@ -378,6 +378,7 @@ private:
         platform::WindowSizeLimits limits; ///< As last set through the port.
         float reportedScale = 0.0F;        ///< Last scale reported: at creation or by ScaleChanged.
         platform::CursorShape cursor = platform::CursorShape::Arrow; ///< As last set (SPEC-0051).
+        platform::WindowId parent; ///< A popup's; 0 for a window of its own.
     };
 
     /// The live window with `id`, or nullptr.
@@ -655,7 +656,11 @@ public:
 
     ~SdlWindowSystem() override {
         m_menuBar.reset();
-        m_windows.clear(); // Windows and cursors must go before the video subsystem shuts down.
+        // Windows and cursors must go before the video subsystem shuts down; popups, which come
+        // after their parents, before them.
+        while (!m_windows.empty()) {
+            m_windows.pop_back();
+        }
         m_cursors = {};
         SDL_QuitSubSystem(SDL_INIT_VIDEO);
     }
@@ -677,6 +682,9 @@ public:
             return makeUnexpected(ErrorCode::InvalidArgument,
                                   std::format("window size {}x{} is outside its limits",
                                               desc.size.width, desc.size.height));
+        }
+        if (desc.popup) {
+            return createPopup(desc, *desc.popup);
         }
         // Full-density back buffer where the display has one, e.g. Retina (SPEC-0013 rule 9).
         SDL_WindowFlags flags = SDL_WINDOW_HIGH_PIXEL_DENSITY;
@@ -702,19 +710,68 @@ public:
         if (!SDL_StartTextInput(handle.get())) {
             return sdlFailure(ErrorCode::Internal, "SDL_StartTextInput failed");
         }
+        return adopt(std::move(handle), desc.limits, {});
+    }
+
+    /// Creates the popup `desc` describes.
+    [[nodiscard]] Expected<platform::WindowId>
+    createPopup(const platform::WindowDesc& desc, const platform::PopupPlacement& placement) {
+        const Window* parent = find(placement.parent);
+        if (parent == nullptr) {
+            return notFound(placement.parent);
+        }
+        if (desc.position || desc.resizable) {
+            return makeUnexpected(ErrorCode::InvalidArgument,
+                                  "a popup window has neither a position nor a frame to resize");
+        }
+        SDL_WindowFlags flags = SDL_WINDOW_HIGH_PIXEL_DENSITY;
+        flags |= placement.kind == platform::PopupKind::Menu ? SDL_WINDOW_POPUP_MENU
+                                                             : SDL_WINDOW_TOOLTIP;
+        if (m_options.openGl) {
+            flags |= SDL_WINDOW_OPENGL;
+        }
+        if (m_options.hiddenWindows) {
+            flags |= SDL_WINDOW_HIDDEN;
+        }
+        SdlWindowPtr handle{SDL_CreatePopupWindow(parent->handle.get(), placement.x, placement.y,
+                                                  desc.size.width, desc.size.height, flags)};
+        if (!handle) {
+            // Most likely a video driver without popups, such as the headless ones.
+            return sdlFailure(ErrorCode::Unavailable, "SDL_CreatePopupWindow failed");
+        }
+        return adopt(std::move(handle), desc.limits, placement.parent);
+    }
+
+    /// Keeps `handle` as a new window.
+    [[nodiscard]] platform::WindowId adopt(SdlWindowPtr handle,
+                                           const platform::WindowSizeLimits& limits,
+                                           platform::WindowId parent) {
         const platform::WindowId id{.value = m_nextId++};
         const float scale = SDL_GetWindowDisplayScale(handle.get());
-        m_windows.push_back(Window{
-            .id = id, .handle = std::move(handle), .limits = desc.limits, .reportedScale = scale});
+        m_windows.push_back(Window{.id = id,
+                                   .handle = std::move(handle),
+                                   .limits = limits,
+                                   .reportedScale = scale,
+                                   .parent = parent});
         return id;
     }
 
     [[nodiscard]] Expected<void> destroyWindow(platform::WindowId id) override {
-        const auto removed =
-            std::erase_if(m_windows, [id](const Window& window) { return window.id == id; });
-        if (removed == 0) {
+        if (find(id) == nullptr) {
             return notFound(id);
         }
+        // Its popups first: SDL would destroy them with it, under the handles kept for them.
+        std::vector<platform::WindowId> children;
+        for (const Window& window : m_windows) {
+            if (window.parent == id) {
+                children.push_back(window.id);
+            }
+        }
+        for (const platform::WindowId child : children) {
+            const bool destroyed = destroyWindow(child).has_value();
+            static_cast<void>(destroyed);
+        }
+        std::erase_if(m_windows, [id](const Window& window) { return window.id == id; });
         return {};
     }
 

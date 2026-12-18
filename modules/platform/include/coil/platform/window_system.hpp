@@ -48,6 +48,24 @@ struct WindowSizeLimits {
     friend constexpr bool operator==(const WindowSizeLimits&, const WindowSizeLimits&) = default;
 };
 
+/// What a popup window is for.
+enum class PopupKind : std::uint8_t {
+    Menu,    ///< A menu or a list to choose from: it takes the keyboard while it shows.
+    Tooltip, ///< Something to read: it never takes the keyboard.
+};
+
+/// Where a popup window goes: it belongs to `parent`, and its content top-left is (`x`, `y`) DIPs
+/// from the parent's. A popup has no frame, is not listed with the application's windows, shows
+/// above its parent and goes when its parent goes. Its parent may be a popup too.
+struct PopupPlacement {
+    WindowId parent;
+    std::int32_t x = 0;
+    std::int32_t y = 0;
+    PopupKind kind = PopupKind::Menu;
+
+    friend constexpr bool operator==(PopupPlacement, PopupPlacement) = default;
+};
+
 /// Parameters for creating a window.
 struct WindowDesc {
     std::string title;         ///< UTF-8. May be empty.
@@ -56,6 +74,9 @@ struct WindowDesc {
     WindowSizeLimits limits{}; ///< Applies to every size change.
     /// Where the window's content top-left goes; nullopt lets the OS choose (SPEC-0052).
     std::optional<ScreenPoint> position;
+    /// For a popup window, where it goes; `position` is then left out and `resizable` false.
+    /// Empty for a window of its own.
+    std::optional<PopupPlacement> popup;
 };
 
 /// The OS or the user asked to close a window (close button, Cmd+W, Alt+F4, ...).
@@ -108,10 +129,13 @@ public:
     WindowSystem(WindowSystem&&) = delete;
     WindowSystem& operator=(WindowSystem&&) = delete;
 
-    /// Creates a window. Fails with InvalidArgument if a size dimension is <= 0.
+    /// Creates a window. Fails with InvalidArgument if a size dimension is <= 0. A popup window
+    /// (`desc.popup`) fails with NotFound for a parent that is not a live window, InvalidArgument
+    /// with a position or resizable, and Unavailable where the window system has no popups: then
+    /// show what it would have shown inside its parent.
     [[nodiscard]] virtual Expected<WindowId> createWindow(const WindowDesc& desc) = 0;
 
-    /// Destroys a window. Fails with NotFound if `id` is not a live window.
+    /// Destroys a window, and its popups first. Fails with NotFound if `id` is not a live window.
     [[nodiscard]] virtual Expected<void> destroyWindow(WindowId id) = 0;
 
     /// Live windows, in creation order.
@@ -161,12 +185,14 @@ public:
     /// window. Default: Unavailable, for window systems without a mouse cursor.
     [[nodiscard]] virtual Expected<void> setCursor(WindowId id, CursorShape shape);
 
-    /// The screen position of the window's content top-left (SPEC-0052). Fails with NotFound for
-    /// an unknown window. Default: Unavailable, for window systems without a desktop.
+    /// The screen position of the window's content top-left (SPEC-0052); for a popup, its offset
+    /// from its parent's. Fails with NotFound for an unknown window. Default: Unavailable, for
+    /// window systems without a desktop.
     [[nodiscard]] virtual Expected<ScreenPoint> position(WindowId id) const;
 
-    /// Moves the window so its content top-left is at `point` (SPEC-0052). Fails with NotFound for
-    /// an unknown window. Default: Unavailable, for window systems without a desktop.
+    /// Moves the window so its content top-left is at `point` (SPEC-0052); a popup, so that it is
+    /// `point` from its parent's. Fails with NotFound for an unknown window. Default: Unavailable,
+    /// for window systems without a desktop.
     [[nodiscard]] virtual Expected<void> setPosition(WindowId id, ScreenPoint point);
 
     /// Tells the input method where the text typed into the window is: `area` (DIPs in the window)

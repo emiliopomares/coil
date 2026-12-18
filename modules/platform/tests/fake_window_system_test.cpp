@@ -344,6 +344,58 @@ TEST(FakeWindowSystem, AM1_PendingInputEndsTheWait) {
     }
 }
 
+TEST(FakeWindowSystem, PopupsBelongToTheirParentAndGoWithIt) {
+    testing::FakeWindowSystem windows;
+    const Expected<WindowId> parent = windows.createWindow(windowDesc());
+    ASSERT_TRUE(succeeds(parent));
+    const PopupPlacement placement{.parent = *parent, .x = 10, .y = 20, .kind = PopupKind::Menu};
+    const Expected<WindowId> menu =
+        windows.createWindow(WindowDesc{.size = {.width = 50, .height = 40}, .popup = placement});
+    ASSERT_TRUE(succeeds(menu));
+    EXPECT_EQ(windows.popup(*menu).value_or(std::nullopt), placement);
+    EXPECT_EQ(windows.popup(*parent).value_or(placement), std::nullopt);
+    EXPECT_EQ(windows.position(*menu).value_or(ScreenPoint{}), (ScreenPoint{.x = 10, .y = 20}))
+        << "from its parent";
+    ASSERT_TRUE(succeeds(windows.setPosition(*menu, {.x = 5, .y = 6})));
+    EXPECT_EQ(windows.popup(*menu).value_or(std::nullopt).value_or(PopupPlacement{}).x, 5);
+
+    const Expected<WindowId> submenu = windows.createWindow(WindowDesc{
+        .size = {.width = 50, .height = 40},
+        .popup = PopupPlacement{.parent = *menu, .x = 50, .y = 0, .kind = PopupKind::Menu}});
+    ASSERT_TRUE(succeeds(submenu));
+    const Expected<WindowId> other = windows.createWindow(windowDesc());
+    ASSERT_TRUE(succeeds(other));
+    ASSERT_TRUE(succeeds(windows.destroyWindow(*parent)));
+    EXPECT_EQ(windows.windows(), std::vector<WindowId>{*other}) << "its popups, and theirs, went";
+}
+
+TEST(FakeWindowSystem, PopupsAreChecked) {
+    testing::FakeWindowSystem windows;
+    const Expected<WindowId> parent = windows.createWindow(windowDesc());
+    ASSERT_TRUE(succeeds(parent));
+    const auto popup = [&windows](const WindowDesc& desc) -> std::optional<ErrorCode> {
+        const Expected<WindowId> made = windows.createWindow(desc);
+        if (made) {
+            return std::nullopt;
+        }
+        return made.error().code();
+    };
+    const PopupPlacement placement{.parent = *parent, .x = 0, .y = 0, .kind = PopupKind::Tooltip};
+    constexpr WindowSize kSize{.width = 10, .height = 10};
+    EXPECT_EQ(
+        popup({.size = kSize,
+               .popup =
+                   PopupPlacement{
+                       .parent = WindowId{.value = 99}, .x = 0, .y = 0, .kind = PopupKind::Menu}}),
+        ErrorCode::NotFound);
+    EXPECT_EQ(popup({.size = kSize, .position = ScreenPoint{}, .popup = placement}),
+              ErrorCode::InvalidArgument);
+    EXPECT_EQ(popup({.size = kSize, .resizable = true, .popup = placement}),
+              ErrorCode::InvalidArgument);
+    windows.setPopups(false);
+    EXPECT_EQ(popup({.size = kSize, .popup = placement}), ErrorCode::Unavailable);
+}
+
 TEST(FakeWindowSystem, RecordsTheTextInputAreaAndCancelledCompositions) {
     testing::FakeWindowSystem windows;
     const Expected<WindowId> id = windows.createWindow(windowDesc());

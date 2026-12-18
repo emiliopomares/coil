@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <limits>
 #include <thread>
+#include <vector>
 
 namespace coil::core {
 
@@ -50,9 +51,23 @@ WidgetHandle UiContext::add(Widget& widget, WidgetRegistration /*key*/) {
     return WidgetHandle{index, slot.generation};
 }
 
-void UiContext::remove(WidgetHandle handle, WidgetRegistration /*key*/) {
+const std::vector<WidgetHandle>& UiContext::popupRequests() const {
+    expectUiThread();
+    return m_popupRequests;
+}
+
+void UiContext::setPopupRequested(WidgetHandle handle, bool requested, WidgetRegistration /*key*/) {
+    expectUiThread();
+    std::erase(m_popupRequests, handle);
+    if (requested) {
+        m_popupRequests.push_back(handle);
+    }
+}
+
+void UiContext::remove(WidgetHandle handle, WidgetRegistration key) {
     expectUiThread();
     COIL_EXPECTS(resolve(handle) != nullptr);
+    setPopupRequested(handle, false, key);
     Slot& slot = m_slots.at(handle.m_slot);
     slot.widget = nullptr;
     --m_liveCount;

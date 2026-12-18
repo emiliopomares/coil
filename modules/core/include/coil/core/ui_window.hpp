@@ -14,6 +14,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <vector>
 
 namespace coil::core {
 
@@ -58,8 +59,8 @@ public:
              render::RenderTargetId target, render::RenderTargetDesc desc,
              std::unique_ptr<Widget> root, std::optional<DirectPresentation> direct);
 
-    /// Destroys the render target (an error is ignored) and the tree (rule 6). Precondition: on the
-    /// UI thread.
+    /// Destroys the popup windows, the render target (an error is ignored) and the tree (rule 6).
+    /// Precondition: on the UI thread.
     ~UiWindow();
     UiWindow(const UiWindow&) = delete;
     UiWindow& operator=(const UiWindow&) = delete;
@@ -77,7 +78,13 @@ public:
 
     /// Renders and presents one frame: lays out, paints, submits, presents, captures, shows the
     /// capture in the window and tells the scheduler (rule 3); with direct presentation, calls
-    /// frameDone instead of capturing and showing (rule 7). Returns the first failing step's
+    /// frameDone instead of capturing and showing (rule 7). Rule 9: after layout, each widget of
+    /// the tree that asks for a popup window (Widget::requestPopupWindow) gets one, a popup of this
+    /// window placed where its area is, which shows that part of the tree and whose input reaches
+    /// it as if it were this window's; it goes when the widget no longer asks. Where the window
+    /// system has no popups, the context learns that there are none
+    /// (UiContext::popupWindowsAvailable), and the widget paints with the rest; so too with direct
+    /// presentation. Returns the first failing step's
     /// error, leaving the frame due (rule 4); Unavailable if the capture is not complete at once
     /// (rule 5). Precondition: on the UI thread.
     [[nodiscard]] Expected<void> renderFrame();
@@ -97,7 +104,7 @@ public:
     /// handleInput, telling whether the key pressed is used up: a widget handled it, it moved
     /// focus, or it types into the focused widget. The application runs its shortcuts on the keys
     /// that are not. Always false for other events. Precondition: on the UI thread.
-    [[nodiscard]] bool offerInput(const platform::RawInputEvent& event);
+    [[nodiscard]] bool offerInput(const platform::RawInputEvent& received);
     /// The window's input mapper (default bindings at creation), e.g. to change bindings
     /// (SPEC-0049 rule 4).
     [[nodiscard]] InputMapper& inputMapper() noexcept;
@@ -113,6 +120,32 @@ private:
     [[nodiscard]] Expected<void> showCapture();
     /// Tells the window system about the focused widget's text input area (see handleInput).
     void syncTextInput();
+
+    /// A popup window showing part of the tree (Widget::requestPopupWindow, rule 9).
+    struct PopupWindow {
+        WidgetHandle widget;
+        platform::WindowId window;
+        render::RenderTargetId target;
+        foundation::Rect area; ///< What it shows, in root DIPs, on whole DIPs.
+    };
+
+    /// Makes, moves and closes popup windows as the widgets of the tree ask, after layout.
+    void syncPopups();
+    /// A popup window for `widget` showing `area` of kind `kind`, or nullopt where there can be
+    /// none.
+    [[nodiscard]] std::optional<PopupWindow> openPopup(const Widget& widget, foundation::Rect area,
+                                                       platform::PopupKind kind);
+    /// Moves `popup` to show `area`.
+    void movePopup(PopupWindow& popup, foundation::Rect area);
+    /// Destroys its target and its window, and lets its widget paint with the rest again.
+    void closePopup(const PopupWindow& popup);
+    /// Draws and shows each popup window.
+    [[nodiscard]] Expected<void> drawPopups();
+    /// Captures `target` and shows the image in `window`.
+    [[nodiscard]] Expected<void> showCaptureOf(render::RenderTargetId target,
+                                               platform::WindowId window);
+    /// `event` as if it were this window's, if it is one of its popup windows'.
+    [[nodiscard]] platform::RawInputEvent fromPopup(const platform::RawInputEvent& event) const;
 
     UiContext* m_context;
     platform::WindowSystem* m_windows;
@@ -133,6 +166,7 @@ private:
     bool m_textFocusTakesText = false;
     /// The text input area the window system last accepted.
     std::optional<foundation::Rect> m_shownTextArea;
+    std::vector<PopupWindow> m_popups;
 };
 
 } // namespace coil::core

@@ -258,3 +258,4 @@ because the stub doesn't die. The `UiContext` scheduler accessors are written in
 | 2026-12-08 | Green: UiWindow implemented as planned; tests unchanged since the Red commit; 411/411 on `dev` and `asan`, all gates pass. Done | — |
 | 2026-12-12 | Rule 7: direct presentation (ADR-0020 decision 5, accepted); tests AC9-AC12 | Emilio Pomares (ADR-0020) |
 | 2026-12-12 | Rule 8: the after-layout callback (ADR-0020 slice 5); test AC13 | Emilio Pomares (ADR-0020) |
+| 2026-12-18 | Rule 9 (roadmap step 5.8): widgets that ask for a popup window (`Widget::requestPopupWindow`) get one from their UiWindow, which paints that part of the tree there and passes its input on (`IntentRouter::setOverlays`); without popups, or with direct presentation, they paint with the rest | |

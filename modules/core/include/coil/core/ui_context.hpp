@@ -52,6 +52,23 @@ public:
     /// True when called on this context's UI thread, the thread that created it (ADR-0010).
     [[nodiscard]] bool isUiThread() const;
 
+    /// The widgets that ask for a popup window (Widget::requestPopupWindow), in the order they
+    /// asked; some may be gone. Precondition: on the UI thread.
+    [[nodiscard]] const std::vector<WidgetHandle>& popupRequests() const;
+    /// For Widget only: `handle` asks for a popup window, or no longer does.
+    void setPopupRequested(WidgetHandle handle, bool requested, WidgetRegistration key);
+
+    /// Whether widgets may ask for popup windows: once a UiWindow that can make them exists, until
+    /// one finds that it cannot. Otherwise widgets keep what they show inside their window.
+    [[nodiscard]] bool popupWindowsAvailable() const noexcept {
+        return m_popupWindowsPossible && !m_noPopupWindows;
+    }
+
+    /// For UiWindow: it can make popup windows; or it found that it cannot, from now on.
+    void setPopupWindowsPossible() noexcept { m_popupWindowsPossible = true; }
+
+    void setPopupWindowsUnavailable() noexcept { m_noPopupWindows = true; }
+
     /// Registers `widget` and returns its new handle. Called by Widget's constructor only.
     /// Precondition: on the UI thread.
     [[nodiscard]] WidgetHandle add(Widget& widget, WidgetRegistration key);
@@ -68,6 +85,10 @@ private:
     };
 
     void expectUiThread() const;
+
+    std::vector<WidgetHandle> m_popupRequests;
+    bool m_popupWindowsPossible = false;
+    bool m_noPopupWindows = false;
 
     std::vector<Slot> m_slots;
     /// Indices of free slots, reused last-in first-out. Retired slots are never listed.

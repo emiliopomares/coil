@@ -41,6 +41,7 @@ Most of what an editor needs is in `modules/widgets` already. Look there before 
 | Other scripts and emoji | `text_freetype::useSystemFallbacks(engine)` and `engine.setPngDecoder(image_spng::decodePng)` in `main`; nothing else changes |
 | Text in several styles (key hints, names in another colour) | `widgets::RichLabel::create(context, shaper, baseStyle, {{"key", keyStyle}}, "Press <key>Cmd+E</> to export")`; it wraps at its width like a wrapped Label |
 | Text on several lines (notes, descriptions) | `TextField::createMultiLine(context, shaper, clipboard, style, rows, text)`: same callbacks as a one-line field; it commits when focus leaves, not on Enter |
+| A widget of your own that shows something past the window's edge | `requestPopupWindow(core::PopupRequest{.kind = platform::PopupKind::Menu, .area = box})` while it would cross the edge and `context().popupWindowsAvailable()`; nullopt when it closes. Paint square when `isInPopupWindow()`. `Popup` and `ContextMenu` already do this |
 | Input methods in a widget of your own that takes text | Handle `core::ComposeText` (show `text` at the caret, replacing the selection, until a `TextInput` enters it or an empty one drops it), and return the caret from `textInputArea()`. `LineEditor` does both |
 | Short texts in your own `paint` | `TextCache` |
 | Dragging | `ItemDragging` on lists and trees; else `Widget::startDrag`, `dragOver`, `dragLeft`, `takeDrop`, with a `DragLayer` at the root |

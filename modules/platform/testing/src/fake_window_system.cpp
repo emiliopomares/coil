@@ -142,9 +142,23 @@ Expected<WindowId> FakeWindowSystem::createWindow(const WindowDesc& desc) {
                               std::format("window size {}x{} is outside its limits",
                                           desc.size.width, desc.size.height));
     }
+    if (desc.popup) {
+        if (!m_popups) {
+            return makeUnexpected(ErrorCode::Unavailable, "this window system has no popups");
+        }
+        if (find(desc.popup->parent) == nullptr) {
+            return notFound(desc.popup->parent);
+        }
+        if (desc.position || desc.resizable) {
+            return makeUnexpected(ErrorCode::InvalidArgument,
+                                  "a popup window has neither a position nor a frame to resize");
+        }
+    }
     const WindowId id{.value = m_nextId++};
     ScreenPoint position = kDefaultPosition;
-    if (desc.position.has_value()) {
+    if (desc.popup) {
+        position = ScreenPoint{.x = desc.popup->x, .y = desc.popup->y};
+    } else if (desc.position.has_value()) {
         position = *desc.position;
     } else {
         position.x += m_cascaded * kCascade;
@@ -157,17 +171,41 @@ Expected<WindowId> FakeWindowSystem::createWindow(const WindowDesc& desc) {
                                .resizable = desc.resizable,
                                .limits = desc.limits,
                                .frame = showOnBlack(desc.size, Image{}),
-                               .position = position});
+                               .position = position,
+                               .popup = desc.popup});
     return id;
 }
 
 Expected<void> FakeWindowSystem::destroyWindow(WindowId id) {
-    const auto removed =
-        std::erase_if(m_windows, [id](const Window& window) { return window.id == id; });
-    if (removed == 0) {
+    if (find(id) == nullptr) {
         return notFound(id);
     }
+    // Its popups go first, and theirs before them.
+    std::vector<WindowId> children;
+    for (const Window& window : m_windows) {
+        if (window.popup && window.popup->parent == id) {
+            children.push_back(window.id);
+        }
+    }
+    for (const WindowId child : children) {
+        const bool destroyed = destroyWindow(child).has_value();
+        static_cast<void>(destroyed);
+    }
+    std::erase_if(m_windows, [id](const Window& window) { return window.id == id; });
     return {};
+}
+
+Expected<std::optional<PopupPlacement>> FakeWindowSystem::popup(WindowId id) const {
+    const Window* window = find(id);
+    if (window == nullptr) {
+        return notFound(id);
+    }
+    std::optional<PopupPlacement> placement = window->popup;
+    if (placement) {
+        placement->x = window->position.x;
+        placement->y = window->position.y;
+    }
+    return placement;
 }
 
 std::vector<WindowId> FakeWindowSystem::windows() const {

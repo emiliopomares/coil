@@ -35,6 +35,14 @@ enum class Visibility : std::uint8_t {
     Collapsed ///< Takes no space either.
 };
 
+/// What a widget asks to show in a popup window of its own (Widget::requestPopupWindow).
+struct PopupRequest {
+    platform::PopupKind kind = platform::PopupKind::Menu;
+    foundation::Rect area; ///< The part of its subtree to show, in root DIPs.
+
+    friend constexpr bool operator==(PopupRequest, PopupRequest) = default;
+};
+
 /// Base class of every widget, built-in or custom (ADR-0005 Amendment 1, SPEC-0035). Construction
 /// registers the widget in its context; destruction unregisters it and destroys its children
 /// (SPEC-0036). Every widget is a layout element (ADR-0019 §6, SPEC-0037): it has a modifier chain,
@@ -98,6 +106,27 @@ public:
     /// them would show. Precondition: on the UI thread.
     void paintTree(render::DrawList& target) const;
 
+    /// paintTree for what of this widget's subtree lies in `area` (root DIPs), with a clip to
+    /// `area` in place of its bounds: for a part of the tree shown in a popup window of its own,
+    /// which may reach past the bounds. Precondition: on the UI thread.
+    void paintArea(render::DrawList& target, foundation::Rect area) const;
+
+    /// Asks to show this widget's subtree, cut to `request->area`, in a popup window of its own
+    /// above its window, so that it may reach past the window's edges; nullopt takes it back.
+    /// UiWindow does so from the next frame on, where it can: isInPopupWindow() says whether it
+    /// does, and its parent then leaves it out of paintTree. Precondition: on the UI thread.
+    void requestPopupWindow(std::optional<PopupRequest> request);
+
+    [[nodiscard]] const std::optional<PopupRequest>& popupRequest() const noexcept {
+        return m_popupRequest;
+    }
+
+    /// Whether it shows in a popup window of its own (see requestPopupWindow).
+    [[nodiscard]] bool isInPopupWindow() const noexcept { return m_inPopupWindow; }
+
+    /// For UiWindow only.
+    void setInPopupWindow(bool shown) noexcept { m_inPopupWindow = shown; }
+
     /// Sets this widget's own automation id segment (SPEC-0039 rule 3). Fails with InvalidArgument,
     /// keeping the current one, if `segment` is empty or contains '/' or '#'.
     [[nodiscard]] Expected<void> setAutomationId(std::string_view segment);
@@ -160,6 +189,9 @@ public:
     /// subtree, or nullptr (SPEC-0040). Uses the bounds from the last layout. The pointer is valid
     /// only for the current call (ADR-0005). Precondition: on the UI thread.
     [[nodiscard]] Widget* findWidgetAt(foundation::Point position);
+    /// findWidgetAt with `area` (root DIPs) in place of this widget's bounds, for a part of the
+    /// tree shown in a popup window of its own (IntentRouter::setOverlays).
+    [[nodiscard]] Widget* findWidgetAtWithin(foundation::Point position, foundation::Rect area);
 
     /// Handles an intent delivered by an IntentRouter (ADR-0007, SPEC-0041): synchronous and fast;
     /// slow work goes through a command (ADR-0014). Default: unhandled.
@@ -270,8 +302,8 @@ private:
     [[nodiscard]] foundation::Rect shownBounds() const;
     /// paintTree for a widget of which only what is in `visible` can show.
     void paintWithin(render::DrawList& target, Rect visible) const;
-    /// The same without its opacity and scale.
-    void paintOwn(render::DrawList& target, Rect visible) const;
+    /// The same without its opacity and scale, clipped to `clip`.
+    void paintOwn(render::DrawList& target, Rect visible, Rect clip) const;
     /// Non-template part of insertChild. Precondition: `child` is not null.
     void insertOwned(std::size_t index, std::unique_ptr<Widget> child);
     /// Calls enabledChanged() on this widget and on every descendant that is not disabled itself or
@@ -282,6 +314,8 @@ private:
     /// have the same explicit segment.
     /// findWidgetAt without the thread check (rules 2-4 of SPEC-0040).
     [[nodiscard]] Widget* findWidgetAtUnchecked(foundation::Point around);
+    /// The same, with `within` in place of the bounds for this widget alone.
+    [[nodiscard]] Widget* findWidgetAtIn(foundation::Point around, foundation::Rect within);
     [[nodiscard]] AutomationNode snapshotAs(std::string_view parentId, std::size_t index,
                                             std::size_t repeats) const;
 
@@ -294,6 +328,8 @@ private:
     std::string m_tooltip;
     float m_opacity = 1.0F;
     float m_renderScale = 1.0F;
+    std::optional<PopupRequest> m_popupRequest;
+    bool m_inPopupWindow = false;
     bool m_focusable = false;
     bool m_enabled = true;
     Visibility m_visibility = Visibility::Visible;

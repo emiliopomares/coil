@@ -5,9 +5,11 @@
 #include <coil/render/paint.hpp>
 #include <coil/render/text.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <ranges>
+#include <span>
 #include <utility>
 #include <variant>
 
@@ -29,14 +31,15 @@ void fadePaint(Paint& paint, float opacity) {
         paint);
 }
 
-/// A scale seen from a point.
+/// A scale seen from a point, then a move.
 struct Scaling {
     float factor = 1.0F;
     Point fixed;
+    Point offset;
 
     [[nodiscard]] Point operator()(Point point) const {
-        return {.x = fixed.x + ((point.x - fixed.x) * factor),
-                .y = fixed.y + ((point.y - fixed.y) * factor)};
+        return {.x = fixed.x + ((point.x - fixed.x) * factor) + offset.x,
+                .y = fixed.y + ((point.y - fixed.y) * factor) + offset.y};
     }
 
     [[nodiscard]] Rect operator()(Rect rect) const {
@@ -81,32 +84,9 @@ void scaleMesh(Mesh& mesh, const Scaling& by) {
     }
 }
 
-} // namespace
-
-void DrawList::append(DrawCommand command) {
-    m_commands.push_back(std::move(command));
-}
-
-void DrawList::fade(std::size_t first, float opacity) {
-    for (DrawCommand& command : m_commands | std::views::drop(first)) {
-        std::visit(
-            [opacity](auto& drawn) {
-                if constexpr (requires { drawn.paint; }) {
-                    fadePaint(drawn.paint, opacity);
-                } else if constexpr (requires { drawn.color; }) {
-                    drawn.color.a *= opacity;
-                } else if constexpr (requires { drawn.view; }) {
-                    drawn.view.tint.a *= opacity;
-                }
-            },
-            command);
-    }
-}
-
-void DrawList::scale(std::size_t first, float factor, Point fixed) {
-    COIL_EXPECTS(std::isfinite(factor) && factor > 0.0F);
-    const Scaling by{.factor = factor, .fixed = fixed};
-    for (DrawCommand& command : m_commands | std::views::drop(first)) {
+/// Applies `by` to `commands`.
+void transformAll(std::span<DrawCommand> commands, const Scaling& by) {
+    for (DrawCommand& command : commands) {
         std::visit(
             [&by](auto& drawn) {
                 if constexpr (requires { drawn.rect; }) {
@@ -133,6 +113,39 @@ void DrawList::scale(std::size_t first, float factor, Point fixed) {
             },
             command);
     }
+}
+
+} // namespace
+
+void DrawList::append(DrawCommand command) {
+    m_commands.push_back(std::move(command));
+}
+
+void DrawList::fade(std::size_t first, float opacity) {
+    for (DrawCommand& command : m_commands | std::views::drop(first)) {
+        std::visit(
+            [opacity](auto& drawn) {
+                if constexpr (requires { drawn.paint; }) {
+                    fadePaint(drawn.paint, opacity);
+                } else if constexpr (requires { drawn.color; }) {
+                    drawn.color.a *= opacity;
+                } else if constexpr (requires { drawn.view; }) {
+                    drawn.view.tint.a *= opacity;
+                }
+            },
+            command);
+    }
+}
+
+void DrawList::scale(std::size_t first, float factor, Point fixed) {
+    COIL_EXPECTS(std::isfinite(factor) && factor > 0.0F);
+    transformAll(std::span{m_commands}.subspan(std::min(first, m_commands.size())),
+                 Scaling{.factor = factor, .fixed = fixed, .offset = {}});
+}
+
+void DrawList::translate(std::size_t first, Point by) {
+    transformAll(std::span{m_commands}.subspan(std::min(first, m_commands.size())),
+                 Scaling{.factor = 1.0F, .fixed = {}, .offset = by});
 }
 
 } // namespace coil::render

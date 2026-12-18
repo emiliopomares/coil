@@ -182,12 +182,34 @@ void Widget::paintTree(render::DrawList& target) const {
     paintWithin(target, bounds());
 }
 
+void Widget::paintArea(render::DrawList& target, foundation::Rect area) const {
+    COIL_EXPECTS(m_context->isUiThread());
+    if (m_visibility != Visibility::Visible || m_opacity <= 0.0F) {
+        return;
+    }
+    const std::size_t first = target.commands().size();
+    paintOwn(target, area, area);
+    if (m_opacity < 1.0F) {
+        target.fade(first, m_opacity);
+    }
+}
+
+void Widget::requestPopupWindow(std::optional<PopupRequest> request) {
+    COIL_EXPECTS(m_context->isUiThread());
+    if (request == m_popupRequest) {
+        return;
+    }
+    m_popupRequest = request;
+    m_context->setPopupRequested(m_handle, request.has_value(), WidgetRegistration{});
+    invalidate();
+}
+
 void Widget::paintWithin(render::DrawList& target, foundation::Rect visible) const {
     if (m_visibility != Visibility::Visible || m_opacity <= 0.0F) {
         return;
     }
     const std::size_t first = target.commands().size();
-    paintOwn(target, visible);
+    paintOwn(target, visible, bounds());
     if (m_opacity < 1.0F) {
         target.fade(first, m_opacity);
     }
@@ -196,9 +218,10 @@ void Widget::paintWithin(render::DrawList& target, foundation::Rect visible) con
     }
 }
 
-void Widget::paintOwn(render::DrawList& target, foundation::Rect visible) const {
+void Widget::paintOwn(render::DrawList& target, foundation::Rect visible,
+                      foundation::Rect clipTo) const {
     render::Painter clip{target};
-    clip.pushClip(bounds());
+    clip.pushClip(clipTo);
     {
         // Rule 3: a painter of its own, so the widget's open clips close here and its extra pops
         // can't reach the clips around it.
@@ -206,6 +229,9 @@ void Widget::paintOwn(render::DrawList& target, foundation::Rect visible) const 
         paint(own);
     }
     for (const std::unique_ptr<Widget>& child : m_children) {
+        if (child->m_inPopupWindow) {
+            continue; // Its popup window shows it.
+        }
         // Rule 7: what lies outside is clipped away, with everything in it. In a long list that is
         // scrolled, that is nearly everything.
         if (const std::optional<foundation::Rect> shown = overlap(visible, child->shownBounds())) {
@@ -414,10 +440,19 @@ Widget* Widget::findWidgetAt(foundation::Point position) {
     return findWidgetAtUnchecked(position);
 }
 
+Widget* Widget::findWidgetAtWithin(foundation::Point position, foundation::Rect area) {
+    COIL_EXPECTS(m_context->isUiThread());
+    return findWidgetAtIn(position, area);
+}
+
 Widget* Widget::findWidgetAtUnchecked(foundation::Point around) {
+    return findWidgetAtIn(around, bounds());
+}
+
+Widget* Widget::findWidgetAtIn(foundation::Point around, foundation::Rect within) {
     const foundation::Point position = unscaled(around);
     // Rule 2: nothing outside this widget's bounds can be hit, its subtree included.
-    if (m_visibility != Visibility::Visible || !contains(bounds(), position)) {
+    if (m_visibility != Visibility::Visible || !contains(within, position)) {
         return nullptr;
     }
     // Rule 3a: the widget may claim the point ahead of its children.

@@ -257,6 +257,37 @@ TEST(MaterialEditorApp, ARightClickOffersNodesAndAddsTheChosenOneThere) {
     EXPECT_EQ(run.last.previews.size(), 9U);
 }
 
+/// Clicks on `text` in the one popup window, whose target is the second one made.
+void chooseInPopup(AppRun& app, const std::string& text) {
+    const std::vector<WindowId> open = app.windows.windows();
+    ASSERT_EQ(open.size(), 2U);
+    const Expected<std::vector<DrawList>> frames =
+        app.renderer.frames(coil::render::RenderTargetId{.value = 2});
+    ASSERT_TRUE(frames.has_value() && !frames->empty());
+    const Seen menu = seenIn(frames->back());
+    ASSERT_TRUE(menu.shows(text));
+    app.inject(coil::platform::PointerPressed{
+        .window = open.back(), .pointer = kMouse, .position = menu.at(text)});
+    app.inject(coil::platform::PointerReleased{
+        .window = open.back(), .pointer = kMouse, .position = menu.at(text)});
+}
+
+TEST(MaterialEditorApp, AMenuThatWouldCrossTheWindowsEdgeGoesPastItInAPopupWindow) {
+    const AppRun run{{[](AppRun& app, const Seen&) {
+                          app.click({.x = 1340, .y = 300}, PointerButton::Secondary);
+                      },
+                      [](AppRun& app, const Seen& seen) {
+                          EXPECT_FALSE(seen.shows("Checker")) << "not in the window";
+                          chooseInPopup(app, "Checker");
+                      },
+                      [](AppRun& app, const Seen&) {
+                          EXPECT_EQ(app.windows.windows().size(), 1U)
+                              << "the menu and its window are gone";
+                      }}};
+    EXPECT_EQ(run.result, 0);
+    EXPECT_TRUE(run.logged("added: Checker #9")) << run.log.str();
+}
+
 TEST(MaterialEditorApp, ANodesMenuDuplicatesAndDeletesIt) {
     std::size_t doubled = 0;
     const AppRun run{{[](AppRun& app, const Seen& seen) {

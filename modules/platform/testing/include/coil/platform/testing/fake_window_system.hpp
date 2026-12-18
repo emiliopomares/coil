@@ -98,6 +98,14 @@ public:
     [[nodiscard]] Expected<std::optional<Rect>> textInputArea(WindowId id) const;
     [[nodiscard]] Expected<int> cancelledCompositions(WindowId id) const;
 
+    /// Test control: whether createWindow makes popup windows (default) or fails with Unavailable
+    /// for them, as a window system without popups does.
+    void setPopups(bool supported) { m_popups = supported; }
+
+    /// Test control: what makes `id` a popup (nullopt for a window of its own), with its offset as
+    /// it is now. Fails with NotFound for an unknown window.
+    [[nodiscard]] Expected<std::optional<PopupPlacement>> popup(WindowId id) const;
+
     /// Test control: runs each time waitEvents would block (no pending events or input, timeout >
     /// 0), before time advances. If it queues events or injects input, waitEvents returns (the
     /// events, if any) without advancing time (SPEC-0046 fake rule F1).
@@ -119,6 +127,7 @@ private:
         int cursorChanges = 0;                   ///< Successful setCursor calls.
         ScreenPoint position;                    ///< Content top-left on the desktop.
         std::optional<Rect> textInputArea;       ///< As last set.
+        std::optional<PopupPlacement> popup;     ///< Its offset follows setPosition.
         int cancelledCompositions = 0;           ///< cancelComposition calls.
     };
 
@@ -138,6 +147,7 @@ private:
     FakeClock* m_clock;                 ///< The clock waits advance (never null).
     std::atomic<bool> m_woken = false;  ///< wake() was called since the last wait.
     std::function<void()> m_waitHook;   ///< Optional; see setWaitHook().
+    bool m_popups = true;               ///< See setPopups().
 };
 
 } // namespace coil::platform::testing

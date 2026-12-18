@@ -4,6 +4,7 @@
 #include <coil/core/widget.hpp>
 #include <coil/foundation/geometry.hpp>
 #include <coil/layout/box_constraints.hpp>
+#include <coil/platform/window_system.hpp>
 #include <coil/render/draw_list.hpp>
 #include <coil/render/painter.hpp>
 #include <coil/widgets/popup.hpp>
@@ -58,6 +59,7 @@ void Popup::close() {
     if (!std::exchange(m_anchor, std::nullopt)) {
         return;
     }
+    requestPopupWindow(std::nullopt);
     if (childCount() > 0) {
         childAt(0).setVisibility(core::Visibility::Collapsed);
     }
@@ -116,8 +118,22 @@ void Popup::arrangeContent(Rect area) {
     const Size size{.width = room.width + around, .height = room.height + around};
     const float below = anchor.bottom() + m_style.gap;
     const float above = anchor.top() - m_style.gap - size.height;
-    const bool isBelow = below + size.height <= area.bottom() ||
-                         area.bottom() - below >= anchor.top() - m_style.gap - area.top();
+    const bool fitsBelow = below + size.height <= area.bottom();
+    const bool fitsAcross =
+        anchor.left() >= area.left() && anchor.left() + size.width <= area.right();
+    const bool crosses = (!fitsBelow && above < area.top()) || !fitsAcross;
+    if (crosses && context().popupWindowsAvailable()) {
+        // It would cross the window's edge: past it, in a popup window of its own.
+        m_box = Rect{
+            .origin = {.x = anchor.left(), .y = fitsBelow || above < area.top() ? below : above},
+            .size = size};
+        requestPopupWindow(core::PopupRequest{.kind = platform::PopupKind::Menu, .area = m_box});
+        arrangeIn(content, room);
+        return;
+    }
+    requestPopupWindow(std::nullopt);
+    const bool isBelow =
+        fitsBelow || area.bottom() - below >= anchor.top() - m_style.gap - area.top();
     const auto within = [](float at, float from, float to) {
         return std::max(std::min(at, to), from);
     };
@@ -125,6 +141,10 @@ void Popup::arrangeContent(Rect area) {
         .origin = {.x = within(anchor.left(), area.left(), area.right() - size.width),
                    .y = within(isBelow ? below : above, area.top(), area.bottom() - size.height)},
         .size = size};
+    arrangeIn(content, room);
+}
+
+void Popup::arrangeIn(core::Widget& content, Size room) const {
     content.arrange(
         Rect{.origin = {.x = m_box.left() + m_style.padding, .y = m_box.top() + m_style.padding},
              .size = room});
@@ -134,14 +154,18 @@ void Popup::paint(render::Painter& painter) const {
     if (!isOpen()) {
         return;
     }
-    const render::CornerRadii radii = render::CornerRadii::all(m_style.cornerRadius);
-    painter.drawShadow(m_box, radii, m_style.shadow);
+    // A popup window is square, and the OS gives it its shadow.
+    const bool own = isInPopupWindow();
+    const render::CornerRadii radii = render::CornerRadii::all(own ? 0.0F : m_style.cornerRadius);
+    if (!own) {
+        painter.drawShadow(m_box, radii, m_style.shadow);
+    }
     painter.fillRoundedRect(m_box, radii, m_style.background);
     painter.strokeBorder(m_box, radii, 1.0F, m_style.border);
 }
 
 bool Popup::hitTest(Point position) const {
-    return isOpen() && contains(contentBounds(), position);
+    return isOpen() && (contains(contentBounds(), position) || contains(m_box, position));
 }
 
 } // namespace coil::widgets

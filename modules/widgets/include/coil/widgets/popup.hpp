@@ -34,7 +34,9 @@ struct PopupStyle {
 /// A box over the other widgets with any content, next to what it was opened from, until a press
 /// outside it or Cancel closes it. The press goes no further. Place it over the widgets the box may
 /// cover, with bounds that cover them, e.g. as a child of a stacking root; closed, it draws nothing
-/// and lets every point through. UI thread only.
+/// and lets every point through. Where the box would cross the edge of its bounds and popup windows
+/// are available (UiContext::popupWindowsAvailable), it goes past the edge in a popup window of its
+/// own, with square corners and no shadow. UI thread only.
 class Popup final : public core::Widget {
 public:
     explicit Popup(core::UiContext& context, PopupStyle style = {});
@@ -75,6 +77,8 @@ protected:
 
 private:
     void adopt(std::unique_ptr<core::Widget> content);
+    /// Arranges `content`, which wants `room`, in the box.
+    void arrangeIn(core::Widget& content, foundation::Size room) const;
 
     PopupStyle m_style;
     std::optional<foundation::Rect> m_anchor; ///< While open.
