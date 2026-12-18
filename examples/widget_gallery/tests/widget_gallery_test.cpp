@@ -188,6 +188,20 @@ TEST(WidgetGallery, ClicksReachTheirWidgetsAndAreReported) {
                 {.report = "Plain was clicked", .text = {}, .typed = {}, .key = {}}});
 }
 
+TEST(WidgetGallery, AGamepadMovesTheFocusAndPresses) {
+    using coil::platform::GamepadButton;
+    const auto pad = [](GamepadButton button) {
+        return [button](AppRun& app) {
+            app.inject(coil::platform::GamepadPressed{.window = app.window, .button = button});
+            app.inject(coil::platform::GamepadReleased{.window = app.window, .button = button});
+        };
+    };
+    const AppRun run{{pad(GamepadButton::RightShoulder), pad(GamepadButton::South),
+                      [](const AppRun& app) { EXPECT_TRUE(app.shows("Plain was clicked")); }}};
+    EXPECT_EQ(run.result, 0);
+    EXPECT_EQ(run.next, 3U);
+}
+
 TEST(WidgetGallery, RichTextShowsEachStyleAsItsOwnRun) {
     const AppRun run{{[](const AppRun& app) {
         EXPECT_TRUE(app.shows("Cmd+E"));

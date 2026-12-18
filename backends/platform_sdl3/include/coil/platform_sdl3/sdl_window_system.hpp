@@ -24,6 +24,9 @@ struct SdlWindowSystemOptions {
     bool openGl = false;
     /// Windows are created hidden, for tests and offscreen GL work.
     bool hiddenWindows = false;
+    /// Gamepads are opened as they are connected, and their buttons come as GamepadPressed and
+    /// GamepadReleased. Where SDL cannot open its gamepad subsystem there are none.
+    bool gamepads = true;
 };
 
 /// Creates a WindowSystem backed by SDL3. Initializes SDL's video subsystem; the returned object

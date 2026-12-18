@@ -20,8 +20,12 @@ struct PointerId {
     friend constexpr bool operator==(PointerId, PointerId) = default;
 };
 
-/// Pointer buttons by role. Primary is the main (usually left) button.
+/// Pointer buttons by role. Primary is the main (usually left) button; a pen's tip, or a finger on
+/// a touch screen, is Primary too, and a pen's barrel buttons are Secondary and Middle.
 enum class PointerButton : std::uint8_t { Primary, Secondary, Middle, Back, Forward };
+
+/// The kind of device a pointer is.
+enum class PointerKind : std::uint8_t { Mouse, Touch, Pen };
 
 /// Monotonic time of an input event, from an adapter-defined origin. Only differences between
 /// events of the same source are meaningful.
@@ -37,12 +41,16 @@ struct KeyModifiers {
     friend constexpr bool operator==(KeyModifiers, KeyModifiers) = default;
 };
 
-/// The pointer moved. `position` is in DIPs from the window's top-left corner.
+/// The pointer moved. `position` is in DIPs from the window's top-left corner. `pressure` is how
+/// hard a pen presses, from 0 to 1; for other pointers, 1 while a button is down and 0 when none
+/// is. Each finger on a touch screen is a pointer of its own, from when it touches until it lifts.
 struct PointerMoved {
     WindowId window;
     PointerId pointer;
     Point position;
     InputTimestamp time{};
+    PointerKind kind = PointerKind::Mouse;
+    float pressure = 0.0F;
 
     friend constexpr bool operator==(const PointerMoved&, const PointerMoved&) = default;
 };
@@ -58,6 +66,8 @@ struct PointerPressed {
     KeyModifiers modifiers{};
     std::uint32_t clicks = 1;
     InputTimestamp time{};
+    PointerKind kind = PointerKind::Mouse;
+    float pressure = 1.0F; ///< As for PointerMoved.
 
     friend constexpr bool operator==(const PointerPressed&, const PointerPressed&) = default;
 };
@@ -69,6 +79,7 @@ struct PointerReleased {
     PointerButton button = PointerButton::Primary;
     Point position;
     InputTimestamp time{};
+    PointerKind kind = PointerKind::Mouse;
 
     friend constexpr bool operator==(const PointerReleased&, const PointerReleased&) = default;
 };
@@ -160,10 +171,56 @@ struct FilesDropped {
     friend bool operator==(const FilesDropped&, const FilesDropped&) = default;
 };
 
+/// Gamepad buttons by place, whatever the labels on them: South is A on an Xbox pad and Cross on a
+/// PlayStation one.
+enum class GamepadButton : std::uint8_t {
+    South,
+    East,
+    West,
+    North,
+    Back,
+    Start,
+    LeftShoulder,
+    RightShoulder,
+    LeftStick,
+    RightStick,
+    DPadUp,
+    DPadDown,
+    DPadLeft,
+    DPadRight,
+};
+
+/// Identifies a gamepad while it is connected.
+struct GamepadId {
+    std::uint64_t value = 0;
+
+    friend constexpr bool operator==(GamepadId, GamepadId) = default;
+};
+
+/// A gamepad button went down, for the window with the keyboard focus (or else the first one).
+struct GamepadPressed {
+    WindowId window;
+    GamepadId gamepad;
+    GamepadButton button = GamepadButton::South;
+    InputTimestamp time{};
+
+    friend constexpr bool operator==(const GamepadPressed&, const GamepadPressed&) = default;
+};
+
+/// A gamepad button went up; the window as for GamepadPressed.
+struct GamepadReleased {
+    WindowId window;
+    GamepadId gamepad;
+    GamepadButton button = GamepadButton::South;
+    InputTimestamp time{};
+
+    friend constexpr bool operator==(const GamepadReleased&, const GamepadReleased&) = default;
+};
+
 /// A raw input event, typed per device class (ADR-0007 Amendment 1). New classes add alternatives.
-using RawInputEvent =
-    std::variant<PointerMoved, PointerPressed, PointerReleased, PointerScrolled, KeyPressed,
-                 KeyReleased, TextEntered, FilesDropped, TextComposing>;
+using RawInputEvent = std::variant<PointerMoved, PointerPressed, PointerReleased, PointerScrolled,
+                                   KeyPressed, KeyReleased, TextEntered, FilesDropped,
+                                   TextComposing, GamepadPressed, GamepadReleased>;
 
 /// Port: raw input from the user's devices (ADR-0007). Implemented by adapters in backends/. Used
 /// from the UI thread.

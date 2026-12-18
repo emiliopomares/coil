@@ -238,6 +238,49 @@ TEST(InputMapper, AC5_Text) {
               (std::vector<Intent>{coil::core::TextInput{.window = kWindow, .text = "\xC3\xA9"}}));
 }
 
+TEST(InputMapper, GamepadPressesGiveTheirButtonsActions) {
+    InputMapper mapper;
+    using coil::platform::GamepadButton;
+    const auto press = [](GamepadButton button) {
+        return coil::platform::GamepadPressed{.window = kWindow, .button = button};
+    };
+    EXPECT_EQ(mapper.map(press(GamepadButton::South)),
+              (std::vector<Intent>{coil::core::Activate{.window = kWindow}}));
+    EXPECT_EQ(mapper.map(press(GamepadButton::DPadDown)),
+              (std::vector<Intent>{coil::core::Navigate{
+                  .window = kWindow, .direction = coil::core::NavigationDirection::Down}}));
+    EXPECT_EQ(mapper.map(press(GamepadButton::North)), std::vector<Intent>{}) << "not bound";
+    EXPECT_EQ(mapper.map(coil::platform::GamepadReleased{.window = kWindow,
+                                                         .button = GamepadButton::South}),
+              std::vector<Intent>{});
+    Bindings rebound = Bindings::defaults();
+    rebound.bind(GamepadButton::North, IntentAction::Cancel);
+    rebound.unbind(GamepadButton::South);
+    mapper.setBindings(rebound);
+    EXPECT_EQ(mapper.map(press(GamepadButton::North)),
+              (std::vector<Intent>{coil::core::Cancel{.window = kWindow}}));
+    EXPECT_EQ(mapper.map(press(GamepadButton::South)), std::vector<Intent>{});
+}
+
+TEST(InputMapper, PointersSayWhatDeviceTheyAreAndHowHardTheyPress) {
+    const InputMapper mapper;
+    using coil::platform::PointerKind;
+    const std::vector<Intent> pressed = mapper.map(coil::platform::PointerPressed{
+        .window = kWindow, .kind = PointerKind::Pen, .pressure = 0.25F});
+    ASSERT_EQ(pressed.size(), 1U);
+    const auto* down = std::get_if<coil::core::PointerDown>(&pressed.front());
+    ASSERT_NE(down, nullptr);
+    EXPECT_EQ(down->kind, PointerKind::Pen);
+    EXPECT_EQ(down->pressure, 0.25F);
+    const std::vector<Intent> moved = mapper.map(coil::platform::PointerMoved{
+        .window = kWindow, .kind = PointerKind::Touch, .pressure = 0.5F});
+    ASSERT_EQ(moved.size(), 1U);
+    const auto* move = std::get_if<coil::core::PointerMove>(&moved.front());
+    ASSERT_NE(move, nullptr);
+    EXPECT_EQ(move->kind, PointerKind::Touch);
+    EXPECT_EQ(move->pressure, 0.5F);
+}
+
 TEST(InputMapper, TextBeingComposedBecomesComposeText) {
     const InputMapper mapper;
     EXPECT_EQ(mapper.map(coil::platform::TextComposing{
@@ -333,9 +376,28 @@ TEST(Bindings, AC7_Defaults) {
         {KeyChord{.key = Key::Z, .modifiers = kControlShift}, EditAction::Redo},
         {KeyChord{.key = Key::Y, .modifiers = kControl}, EditAction::Redo},
     }};
+    using coil::platform::GamepadButton;
+    const std::array<std::pair<GamepadButton, IntentAction>, 8> gamepad{{
+        {GamepadButton::DPadUp, IntentAction::NavigateUp},
+        {GamepadButton::DPadDown, IntentAction::NavigateDown},
+        {GamepadButton::DPadLeft, IntentAction::NavigateLeft},
+        {GamepadButton::DPadRight, IntentAction::NavigateRight},
+        {GamepadButton::South, IntentAction::Activate},
+        {GamepadButton::East, IntentAction::Cancel},
+        {GamepadButton::RightShoulder, IntentAction::NavigateNext},
+        {GamepadButton::LeftShoulder, IntentAction::NavigatePrevious},
+    }};
+    for (const auto& [button, action] : gamepad) {
+        EXPECT_EQ(defaults.find(button), std::optional<IntentAction>{action})
+            << "button " << static_cast<int>(button);
+    }
+    EXPECT_EQ(defaults.find(GamepadButton::North), std::nullopt);
     Bindings rebuilt;
     for (const auto& [chord, action] : table) {
         rebuilt.bind(chord, action);
+    }
+    for (const auto& [button, action] : gamepad) {
+        rebuilt.bind(button, action);
     }
     for (const auto& [chord, action] : editing) {
         rebuilt.bind(chord, action);

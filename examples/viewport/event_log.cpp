@@ -161,6 +161,12 @@ std::string describe(const coil::platform::RawInputEvent& event) {
                 return std::format("text entered \"{}\"", input.text);
             } else if constexpr (std::is_same_v<T, coil::platform::TextComposing>) {
                 return std::format("text composing \"{}\"", input.text);
+            } else if constexpr (std::is_same_v<T, coil::platform::GamepadPressed>) {
+                return std::format("gamepad {} pressed button {}", input.gamepad.value,
+                                   std::to_underlying(input.button));
+            } else if constexpr (std::is_same_v<T, coil::platform::GamepadReleased>) {
+                return std::format("gamepad {} released button {}", input.gamepad.value,
+                                   std::to_underlying(input.button));
             } else {
                 return std::format("{} file{} dropped at ({:.0f}, {:.0f})", input.paths.size(),
                                    input.paths.size() == 1 ? "" : "s", input.position.x,

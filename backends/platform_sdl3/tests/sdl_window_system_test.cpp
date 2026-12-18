@@ -10,11 +10,13 @@
 
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_events.h>
+#include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_init.h>
 #include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_keycode.h>
 #include <SDL3/SDL_mouse.h>
+#include <SDL3/SDL_pen.h>
 #include <SDL3/SDL_rect.h>
 #include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_surface.h>
@@ -28,6 +30,7 @@
 #include <cstdlib>
 #include <expected>
 #include <format>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <thread>
@@ -637,6 +640,77 @@ TEST(SdlInputSource, CompositionCountsInBytes) {
         (std::vector<RawInputEvent>{
             TextComposing{.window = *id, .text = "a\u65E5\u672C\u8A9E", .cursor = 4, .selected = 3},
             TextComposing{.window = *id, .text = "", .cursor = 0, .selected = 0}}));
+}
+
+TEST(SdlInputSource, FingersPensAndGamepadsComeAsThemselves) {
+    auto system = createSdlWindowSystem(headless());
+    ASSERT_TRUE(system.has_value()) << std::format("{}", system.error());
+    const auto id = (*system)->createWindow({.title = "A", .size = {.width = 100, .height = 80}});
+    ASSERT_TRUE(succeeds(id));
+    const auto source = platform_sdl3::inputSourceOf(**system);
+    ASSERT_TRUE(succeeds(source));
+    const SDL_WindowID window = sdlIdOf(**system, *id);
+    using coil::platform::PointerKind;
+
+    SDL_Event finger{};
+    finger.type = SDL_EVENT_FINGER_DOWN;
+    finger.tfinger.windowID = window;
+    finger.tfinger.fingerID = 3;
+    finger.tfinger.x = 0.5F; // from 0 to 1 across the window
+    finger.tfinger.y = 0.25F;
+    finger.tfinger.pressure = 1.0F;
+    push(finger);
+    finger.type = SDL_EVENT_FINGER_UP;
+    push(finger);
+    SDL_Event madeUp{}; // the mouse SDL would make from that finger
+    madeUp.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+    madeUp.button.windowID = window;
+    madeUp.button.which = std::numeric_limits<SDL_MouseID>::max();
+    madeUp.button.button = SDL_BUTTON_LEFT;
+    madeUp.button.down = true;
+    push(madeUp);
+
+    SDL_Event pen{};
+    pen.type = SDL_EVENT_PEN_AXIS;
+    pen.paxis.windowID = window;
+    pen.paxis.which = 9;
+    pen.paxis.axis = SDL_PEN_AXIS_PRESSURE;
+    pen.paxis.value = 0.5F;
+    pen.paxis.x = 10.0F;
+    pen.paxis.y = 20.0F;
+    push(pen);
+    pen = {};
+    pen.type = SDL_EVENT_PEN_DOWN;
+    pen.ptouch.windowID = window;
+    pen.ptouch.which = 9;
+    pen.ptouch.x = 10.0F;
+    pen.ptouch.y = 20.0F;
+    pen.ptouch.down = true;
+    push(pen);
+
+    SDL_Event pad{};
+    pad.type = SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+    pad.gbutton.which = 7;
+    pad.gbutton.button = SDL_GAMEPAD_BUTTON_SOUTH;
+    pad.gbutton.down = true;
+    push(pad);
+
+    const Point at{.x = 50.0F, .y = 20.0F};
+    const Point penAt{.x = 10.0F, .y = 20.0F};
+    EXPECT_EQ(withoutTimeOrDevice(source->get().pollInput()),
+              (std::vector<RawInputEvent>{
+                  PointerPressed{
+                      .window = *id, .position = at, .kind = PointerKind::Touch, .pressure = 1.0F},
+                  PointerReleased{.window = *id, .position = at, .kind = PointerKind::Touch},
+                  PointerMoved{
+                      .window = *id, .position = penAt, .kind = PointerKind::Pen, .pressure = 0.5F},
+                  PointerPressed{
+                      .window = *id, .position = penAt, .kind = PointerKind::Pen, .pressure = 0.5F},
+                  coil::platform::GamepadPressed{.window = *id,
+                                                 .gamepad = {.value = 7},
+                                                 .button = coil::platform::GamepadButton::South},
+              }))
+        << "the made-up mouse press is left out; the gamepad's goes to the only window";
 }
 
 TEST(SdlWindowSystem, HeadlessDriversHaveNoPopups) {

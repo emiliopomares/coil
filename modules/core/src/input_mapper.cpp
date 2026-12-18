@@ -106,7 +106,29 @@ Bindings Bindings::defaults(platform::ShortcutStyle style) {
     bindings.bind(KeyChord{.key = Key::Left}, IntentAction::NavigateLeft);
     bindings.bind(KeyChord{.key = Key::Right}, IntentAction::NavigateRight);
     bindEditing(bindings, style);
+    using platform::GamepadButton;
+    bindings.bind(GamepadButton::DPadUp, IntentAction::NavigateUp);
+    bindings.bind(GamepadButton::DPadDown, IntentAction::NavigateDown);
+    bindings.bind(GamepadButton::DPadLeft, IntentAction::NavigateLeft);
+    bindings.bind(GamepadButton::DPadRight, IntentAction::NavigateRight);
+    bindings.bind(GamepadButton::South, IntentAction::Activate);
+    bindings.bind(GamepadButton::East, IntentAction::Cancel);
+    bindings.bind(GamepadButton::RightShoulder, IntentAction::NavigateNext);
+    bindings.bind(GamepadButton::LeftShoulder, IntentAction::NavigatePrevious);
     return bindings;
+}
+
+void Bindings::bind(platform::GamepadButton button, IntentAction action) {
+    m_gamepad.insert_or_assign(button, action);
+}
+
+void Bindings::unbind(platform::GamepadButton button) {
+    m_gamepad.erase(button);
+}
+
+std::optional<IntentAction> Bindings::find(platform::GamepadButton button) const {
+    const auto found = m_gamepad.find(button);
+    return found != m_gamepad.end() ? std::optional{found->second} : std::nullopt;
 }
 
 void Bindings::bind(KeyChord chord, IntentAction action) {
@@ -150,6 +172,12 @@ void InputMapper::setBindings(Bindings bindings) {
 
 std::vector<Intent> InputMapper::map(const platform::RawInputEvent& event) const {
     std::vector<Intent> intents;
+    if (const auto* pad = std::get_if<platform::GamepadPressed>(&event)) {
+        if (const auto action = m_bindings.find(pad->button)) {
+            intents.push_back(toIntent(*action, pad->window));
+        }
+        return intents;
+    }
     if (const auto* key = std::get_if<platform::KeyPressed>(&event)) {
         // Exact chords only; releases give nothing (rule 3).
         const KeyChord chord{.key = key->key, .modifiers = key->modifiers};
@@ -163,20 +191,26 @@ std::vector<Intent> InputMapper::map(const platform::RawInputEvent& event) const
             intents.emplace_back(Edit{.window = key->window, .action = *edit});
         }
     } else if (const auto* moved = std::get_if<platform::PointerMoved>(&event)) {
-        intents.emplace_back(PointerMove{
-            .window = moved->window, .pointer = moved->pointer, .position = moved->position});
+        intents.emplace_back(PointerMove{.window = moved->window,
+                                         .pointer = moved->pointer,
+                                         .position = moved->position,
+                                         .kind = moved->kind,
+                                         .pressure = moved->pressure});
     } else if (const auto* pressed = std::get_if<platform::PointerPressed>(&event)) {
         intents.emplace_back(PointerDown{.window = pressed->window,
                                          .pointer = pressed->pointer,
                                          .button = pressed->button,
                                          .position = pressed->position,
                                          .modifiers = pressed->modifiers,
-                                         .clicks = pressed->clicks});
+                                         .clicks = pressed->clicks,
+                                         .kind = pressed->kind,
+                                         .pressure = pressed->pressure});
     } else if (const auto* released = std::get_if<platform::PointerReleased>(&event)) {
         intents.emplace_back(PointerUp{.window = released->window,
                                        .pointer = released->pointer,
                                        .button = released->button,
-                                       .position = released->position});
+                                       .position = released->position,
+                                       .kind = released->kind});
         if (released->button == platform::PointerButton::Secondary) {
             // A secondary release also asks for a context menu, after the release itself.
             intents.emplace_back(

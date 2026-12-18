@@ -15,11 +15,13 @@
 
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_events.h>
+#include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_init.h>
 #include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_keycode.h>
 #include <SDL3/SDL_mouse.h>
+#include <SDL3/SDL_pen.h>
 #include <SDL3/SDL_pixels.h>
 #include <SDL3/SDL_platform_defines.h>
 #include <SDL3/SDL_properties.h>
@@ -65,6 +67,79 @@ struct SdlCursorDeleter {
 };
 
 using SdlCursorPtr = std::unique_ptr<SDL_Cursor, SdlCursorDeleter>;
+
+struct SdlGamepadDeleter {
+    void operator()(SDL_Gamepad* gamepad) const noexcept { SDL_CloseGamepad(gamepad); }
+};
+
+using SdlGamepadPtr = std::unique_ptr<SDL_Gamepad, SdlGamepadDeleter>;
+
+/// Pointer ids of fingers and pens, apart from those of mice.
+constexpr std::uint64_t kTouchPointers = std::uint64_t{1} << 62U;
+constexpr std::uint64_t kPenPointers = std::uint64_t{1} << 63U;
+/// SDL_TOUCH_MOUSEID and SDL_PEN_MOUSEID, -1 and -2 as mouse ids, without their C casts.
+constexpr SDL_MouseID kTouchMouse = std::numeric_limits<SDL_MouseID>::max();
+constexpr SDL_MouseID kPenMouse = std::numeric_limits<SDL_MouseID>::max() - 1U;
+
+/// Whether `event` is a mouse event that SDL made up from a finger or a pen.
+bool madeUpByTouchOrPen(const SDL_Event& event) {
+    SDL_MouseID which = 0;
+    if (event.type == SDL_EVENT_MOUSE_MOTION) {
+        which = event.motion.which;
+    } else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
+               event.type == SDL_EVENT_MOUSE_BUTTON_UP) {
+        which = event.button.which;
+    }
+    return which == kTouchMouse || which == kPenMouse;
+}
+
+/// The pointer button for a pen's barrel button `button` (1 and 2), if it is one of those.
+std::optional<platform::PointerButton> penButton(Uint8 button) {
+    if (button == 1) {
+        return platform::PointerButton::Secondary;
+    }
+    if (button == 2) {
+        return platform::PointerButton::Middle;
+    }
+    return std::nullopt;
+}
+
+/// The Coil button for an SDL gamepad button, if there is one.
+std::optional<platform::GamepadButton> toGamepadButton(Uint8 button) {
+    using platform::GamepadButton;
+    switch (static_cast<SDL_GamepadButton>(button)) {
+    case SDL_GAMEPAD_BUTTON_SOUTH:
+        return GamepadButton::South;
+    case SDL_GAMEPAD_BUTTON_EAST:
+        return GamepadButton::East;
+    case SDL_GAMEPAD_BUTTON_WEST:
+        return GamepadButton::West;
+    case SDL_GAMEPAD_BUTTON_NORTH:
+        return GamepadButton::North;
+    case SDL_GAMEPAD_BUTTON_BACK:
+        return GamepadButton::Back;
+    case SDL_GAMEPAD_BUTTON_START:
+        return GamepadButton::Start;
+    case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER:
+        return GamepadButton::LeftShoulder;
+    case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER:
+        return GamepadButton::RightShoulder;
+    case SDL_GAMEPAD_BUTTON_LEFT_STICK:
+        return GamepadButton::LeftStick;
+    case SDL_GAMEPAD_BUTTON_RIGHT_STICK:
+        return GamepadButton::RightStick;
+    case SDL_GAMEPAD_BUTTON_DPAD_UP:
+        return GamepadButton::DPadUp;
+    case SDL_GAMEPAD_BUTTON_DPAD_DOWN:
+        return GamepadButton::DPadDown;
+    case SDL_GAMEPAD_BUTTON_DPAD_LEFT:
+        return GamepadButton::DPadLeft;
+    case SDL_GAMEPAD_BUTTON_DPAD_RIGHT:
+        return GamepadButton::DPadRight;
+    default:
+        return std::nullopt;
+    }
+}
 
 /// How many CursorShape values there are; Move is the last.
 constexpr std::size_t kCursorShapeCount = static_cast<std::size_t>(platform::CursorShape::Move) + 1;
@@ -490,6 +565,15 @@ private:
             translateDrop(event, input);
             return;
         }
+        if (translateTouch(event, input) || translatePen(event, input) ||
+            translateGamepad(event, input)) {
+            return;
+        }
+        // Mouse events that SDL made up from fingers or pens: those come as themselves.
+        const bool fromTouchOrPen = madeUpByTouchOrPen(event);
+        if (fromTouchOrPen) {
+            return;
+        }
         if (event.type != SDL_EVENT_MOUSE_MOTION && event.type != SDL_EVENT_MOUSE_BUTTON_DOWN &&
             event.type != SDL_EVENT_MOUSE_BUTTON_UP && event.type != SDL_EVENT_MOUSE_WHEEL &&
             event.type != SDL_EVENT_KEY_DOWN && event.type != SDL_EVENT_KEY_UP &&
@@ -577,6 +661,170 @@ private:
         return at;
     }
 
+    /// Appends the pointer events of a finger on a touch screen; false if `event` is not one.
+    bool translateTouch(const SDL_Event& event, std::vector<platform::RawInputEvent>& input) const {
+        if (event.type != SDL_EVENT_FINGER_DOWN && event.type != SDL_EVENT_FINGER_MOTION &&
+            event.type != SDL_EVENT_FINGER_UP && event.type != SDL_EVENT_FINGER_CANCELED) {
+            return false;
+        }
+        const SDL_TouchFingerEvent& finger = event.tfinger;
+        const Window* window = findByHandle(SDL_GetWindowFromID(finger.windowID));
+        int width = 0;
+        int height = 0;
+        if (window == nullptr || !SDL_GetWindowSize(window->handle.get(), &width, &height)) {
+            return true;
+        }
+        // SDL gives fingers from 0 to 1 across the window.
+        const Point at{.x = finger.x * static_cast<float>(width),
+                       .y = finger.y * static_cast<float>(height)};
+        const platform::PointerId pointer{.value = kTouchPointers |
+                                                   (finger.fingerID & (kTouchPointers - 1U))};
+        const platform::InputTimestamp time{event.common.timestamp};
+        if (event.type == SDL_EVENT_FINGER_DOWN) {
+            input.emplace_back(platform::PointerPressed{.window = window->id,
+                                                        .pointer = pointer,
+                                                        .position = at,
+                                                        .modifiers = toModifiers(SDL_GetModState()),
+                                                        .time = time,
+                                                        .kind = platform::PointerKind::Touch,
+                                                        .pressure = finger.pressure});
+        } else if (event.type == SDL_EVENT_FINGER_MOTION) {
+            input.emplace_back(platform::PointerMoved{.window = window->id,
+                                                      .pointer = pointer,
+                                                      .position = at,
+                                                      .time = time,
+                                                      .kind = platform::PointerKind::Touch,
+                                                      .pressure = finger.pressure});
+        } else {
+            input.emplace_back(platform::PointerReleased{.window = window->id,
+                                                         .pointer = pointer,
+                                                         .position = at,
+                                                         .time = time,
+                                                         .kind = platform::PointerKind::Touch});
+        }
+        return true;
+    }
+
+    /// Appends the pointer events of a pen; false if `event` is not one. The tip is Primary, the
+    /// first two barrel buttons Secondary and Middle.
+    bool translatePen(const SDL_Event& event, std::vector<platform::RawInputEvent>& input) {
+        const bool pen = event.type == SDL_EVENT_PEN_DOWN || event.type == SDL_EVENT_PEN_UP ||
+                         event.type == SDL_EVENT_PEN_MOTION ||
+                         event.type == SDL_EVENT_PEN_BUTTON_DOWN ||
+                         event.type == SDL_EVENT_PEN_BUTTON_UP || event.type == SDL_EVENT_PEN_AXIS;
+        if (!pen) {
+            return false;
+        }
+        const Window* window = findByHandle(SDL_GetWindowFromEvent(&event));
+        if (window == nullptr) {
+            return true;
+        }
+        const platform::InputTimestamp time{event.common.timestamp};
+        if (event.type == SDL_EVENT_PEN_AXIS) {
+            if (event.paxis.axis == SDL_PEN_AXIS_PRESSURE) {
+                pressureOf(event.paxis.which) = event.paxis.value;
+                input.emplace_back(penMoved(*window, event.paxis.which,
+                                            {.x = event.paxis.x, .y = event.paxis.y}, time));
+            }
+            return true;
+        }
+        if (event.type == SDL_EVENT_PEN_MOTION) {
+            input.emplace_back(penMoved(*window, event.pmotion.which,
+                                        {.x = event.pmotion.x, .y = event.pmotion.y}, time));
+            return true;
+        }
+        std::optional<platform::PointerButton> button = platform::PointerButton::Primary;
+        bool down = event.ptouch.down;
+        Point at{.x = event.ptouch.x, .y = event.ptouch.y};
+        if (event.type == SDL_EVENT_PEN_BUTTON_DOWN || event.type == SDL_EVENT_PEN_BUTTON_UP) {
+            button = penButton(event.pbutton.button);
+            down = event.pbutton.down;
+            at = {.x = event.pbutton.x, .y = event.pbutton.y};
+        }
+        if (!button) {
+            return true;
+        }
+        const platform::PointerId pointer{.value = kPenPointers | event.ptouch.which};
+        if (down) {
+            input.emplace_back(
+                platform::PointerPressed{.window = window->id,
+                                         .pointer = pointer,
+                                         .button = *button,
+                                         .position = at,
+                                         .modifiers = toModifiers(SDL_GetModState()),
+                                         .time = time,
+                                         .kind = platform::PointerKind::Pen,
+                                         .pressure = pressureOf(event.ptouch.which)});
+        } else {
+            input.emplace_back(platform::PointerReleased{.window = window->id,
+                                                         .pointer = pointer,
+                                                         .button = *button,
+                                                         .position = at,
+                                                         .time = time,
+                                                         .kind = platform::PointerKind::Pen});
+        }
+        return true;
+    }
+
+    /// How hard pen `pen` pressed last, 0 until it says.
+    float& pressureOf(SDL_PenID pen) {
+        const auto known =
+            std::ranges::find(m_penPressures, pen, &std::pair<SDL_PenID, float>::first);
+        if (known != m_penPressures.end()) {
+            return known->second;
+        }
+        return m_penPressures.emplace_back(pen, 0.0F).second;
+    }
+
+    platform::PointerMoved penMoved(const Window& window, SDL_PenID pen, Point at,
+                                    platform::InputTimestamp time) {
+        return platform::PointerMoved{.window = window.id,
+                                      .pointer = {.value = kPenPointers | pen},
+                                      .position = at,
+                                      .time = time,
+                                      .kind = platform::PointerKind::Pen,
+                                      .pressure = pressureOf(pen)};
+    }
+
+    /// Opens and closes gamepads as they come and go, and appends their button events for the
+    /// window with the keyboard focus, or else the first; false if `event` is not a gamepad's.
+    bool translateGamepad(const SDL_Event& event, std::vector<platform::RawInputEvent>& input) {
+        if (event.type == SDL_EVENT_GAMEPAD_ADDED) {
+            if (SDL_Gamepad* opened = SDL_OpenGamepad(event.gdevice.which)) {
+                m_gamepads.emplace_back(opened);
+            }
+            return true;
+        }
+        if (event.type == SDL_EVENT_GAMEPAD_REMOVED) {
+            std::erase_if(m_gamepads, [&event](const SdlGamepadPtr& gamepad) {
+                return SDL_GetGamepadID(gamepad.get()) == event.gdevice.which;
+            });
+            return true;
+        }
+        if (event.type != SDL_EVENT_GAMEPAD_BUTTON_DOWN &&
+            event.type != SDL_EVENT_GAMEPAD_BUTTON_UP) {
+            return false;
+        }
+        const Window* window = findByHandle(SDL_GetKeyboardFocus());
+        if (window == nullptr && !m_windows.empty()) {
+            window = &m_windows.front();
+        }
+        const std::optional<platform::GamepadButton> button = toGamepadButton(event.gbutton.button);
+        if (window == nullptr || !button) {
+            return true;
+        }
+        const platform::GamepadId gamepad{.value = event.gbutton.which};
+        const platform::InputTimestamp time{event.common.timestamp};
+        if (event.gbutton.down) {
+            input.emplace_back(platform::GamepadPressed{
+                .window = window->id, .gamepad = gamepad, .button = *button, .time = time});
+        } else {
+            input.emplace_back(platform::GamepadReleased{
+                .window = window->id, .gamepad = gamepad, .button = *button, .time = time});
+        }
+        return true;
+    }
+
     /// Appends KeyPressed or KeyReleased for a key in the enum (SPEC-0027 rules 1-3).
     static void translateKey(const SDL_KeyboardEvent& event, platform::WindowId window,
                              platform::InputTimestamp time,
@@ -642,7 +890,9 @@ private:
     std::vector<platform::RawInputEvent> m_pendingInput; ///< Translated, not yet polled.
     /// Drops under way (begun, not yet complete), one per window.
     std::vector<platform::FilesDropped> m_drops;
-    bool m_woken = false;                         ///< wakeWait() was called since the last wait.
+    bool m_woken = false;                  ///< wakeWait() was called since the last wait.
+    std::vector<SdlGamepadPtr> m_gamepads; ///< Those connected.
+    std::vector<std::pair<SDL_PenID, float>> m_penPressures; ///< Each pen's last pressure.
     std::uint64_t m_nextId = 1;                   ///< Next id to issue; ids are never reused.
     std::unique_ptr<platform::MenuBar> m_menuBar; ///< Made when first asked for.
     SdlClipboard m_clipboard;
@@ -662,6 +912,10 @@ public:
             m_windows.pop_back();
         }
         m_cursors = {};
+        m_gamepads.clear();
+        if (m_options.gamepads) {
+            SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
+        }
         SDL_QuitSubSystem(SDL_INIT_VIDEO);
     }
 
@@ -1092,9 +1346,16 @@ createSdlWindowSystem(const SdlWindowSystemOptions& options) {
     // Text being composed comes as TextComposing for the widget to show; the input method still
     // shows its own list of suggestions.
     SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "composition");
+    // Fingers and pens come as pointers of their own kind, not as a mouse SDL makes up.
+    SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
+    SDL_SetHint(SDL_HINT_PEN_MOUSE_EVENTS, "0");
+    SDL_SetHint(SDL_HINT_PEN_TOUCH_EVENTS, "0");
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
         return sdlFailure(ErrorCode::Unavailable, "cannot initialize SDL video");
     }
+    SdlWindowSystemOptions used = options;
+    // Without gamepads the rest still works.
+    used.gamepads = options.gamepads && SDL_InitSubSystem(SDL_INIT_GAMEPAD);
     if (options.openGl) {
         // GL 4.1 Core, forward compatible: the newest macOS has, and a subset of every later
         // version (ADR-0020 decision 1).
@@ -1109,7 +1370,7 @@ createSdlWindowSystem(const SdlWindowSystemOptions& options) {
             return sdlFailure(ErrorCode::Unavailable, "cannot request a GL 4.1 Core context");
         }
     }
-    return std::make_unique<SdlWindowSystem>(options);
+    return std::make_unique<SdlWindowSystem>(used);
 }
 
 Expected<std::uint32_t> sdlWindowId(const platform::WindowSystem& system, platform::WindowId id) {

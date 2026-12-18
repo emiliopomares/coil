@@ -55,6 +55,9 @@ struct PointerMove {
     platform::WindowId window;
     platform::PointerId pointer;
     Point position;
+    /// The device, and how hard it presses, as platform::PointerMoved says.
+    platform::PointerKind kind = platform::PointerKind::Mouse;
+    float pressure = 0.0F;
 
     friend constexpr bool operator==(PointerMove, PointerMove) = default;
 };
@@ -69,6 +72,9 @@ struct PointerDown {
     Point position;
     platform::KeyModifiers modifiers{};
     std::uint32_t clicks = 1;
+    /// The device, and how hard it presses, as platform::PointerPressed says.
+    platform::PointerKind kind = platform::PointerKind::Mouse;
+    float pressure = 1.0F;
 
     friend constexpr bool operator==(PointerDown, PointerDown) = default;
 };
@@ -79,6 +85,7 @@ struct PointerUp {
     platform::PointerId pointer;
     platform::PointerButton button = platform::PointerButton::Primary;
     Point position;
+    platform::PointerKind kind = platform::PointerKind::Mouse;
 
     friend constexpr bool operator==(PointerUp, PointerUp) = default;
 };
