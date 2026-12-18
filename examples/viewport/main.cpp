@@ -20,13 +20,14 @@
 
 #include <agent_access/agent_access.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdio>
 #include <expected>
 #include <iostream>
-#include <iterator>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -120,13 +121,17 @@ private:
 } // namespace
 
 /// Composition root (ADR-0004): the only place that chooses SDL3, OpenGL, FreeType and libspng.
-/// Usage: viewport [content folder]
+/// Usage: viewport [content folder] [--mcp [--mcp-tier=…] [--mcp-port=…]]
 int main(int argc, char** argv) {
-    // The folder given on the command line, else the sample content shipped with the example.
+    // The folder given on the command line (the first argument that is not an option), else the
+    // sample content shipped with the example.
     const std::span<char* const> arguments{argv, static_cast<std::size_t>(argc)};
-    const std::string_view root = arguments.size() > 1
-                                      ? std::string_view{*std::next(arguments.begin())}
-                                      : std::string_view{COIL_VIEWPORT_CONTENT_DIR};
+    const auto options = arguments | std::views::drop(1);
+    const auto folder = std::ranges::find_if(
+        options, [](const char* text) { return !std::string_view{text}.starts_with("--"); });
+    const std::string_view root = folder == options.end()
+                                      ? std::string_view{COIL_VIEWPORT_CONTENT_DIR}
+                                      : std::string_view{*folder};
     const Expected<viewport_demo::ContentSetup> content = viewport_demo::loadContentSetup(
         root, COIL_VIEWPORT_ASSETS_DIR, &coil::image_spng::loadPngFile);
     if (!content) {
