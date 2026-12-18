@@ -35,6 +35,12 @@ Point middleOf(Rect rect) {
             .y = rect.top() + (rect.size.height / 2.0F)};
 }
 
+/// Whether `point` lies in `rect`, edges included.
+bool inside(Rect rect, Point point) {
+    return point.x >= rect.left() && point.x <= rect.right() && point.y >= rect.top() &&
+           point.y <= rect.bottom();
+}
+
 /// Fills `rect` (pixels) of `image` with kMask, cut to the image.
 void mask(Image& image, Rect rect) {
     const auto clampTo = [](float value, std::uint32_t most) {
@@ -166,7 +172,7 @@ Expected<core::AutomationNode> AutomationService::find(std::string_view id,
 }
 
 void AutomationService::click(const Entry& entry, Point at, platform::PointerButton button,
-                              std::uint32_t clicks) {
+                              platform::KeyModifiers modifiers, std::uint32_t clicks) {
     const platform::WindowId id = entry.window->window();
     entry.sink(platform::PointerMoved{.window = id, .pointer = kVirtualPointer, .position = at});
     for (std::uint32_t count = 1; count <= clicks; ++count) {
@@ -174,6 +180,7 @@ void AutomationService::click(const Entry& entry, Point at, platform::PointerBut
                                             .pointer = kVirtualPointer,
                                             .button = button,
                                             .position = at,
+                                            .modifiers = modifiers,
                                             .clicks = count});
         entry.sink(platform::PointerReleased{
             .window = id, .pointer = kVirtualPointer, .button = button, .position = at});
@@ -197,7 +204,13 @@ Expected<void> AutomationService::perform(std::string_view id, const Action& act
                               std::format("\"{}\" is disabled or hidden", id));
     }
     const platform::WindowId target = ui.window();
-    const Point middle = middleOf(shownBounds(*node, ui.root().context()));
+    const Rect shown = shownBounds(*node, ui.root().context());
+    if (action.at && !inside(shown, *action.at)) {
+        return makeUnexpected(
+            ErrorCode::InvalidArgument,
+            std::format("({}, {}) is outside \"{}\"", action.at->x, action.at->y, id));
+    }
+    const Point middle = action.at.value_or(middleOf(shown));
     const auto focus = [&ui, &node, id] -> Expected<void> {
         if (const Expected<void> focused = ui.router().setFocus(node->widget); !focused) {
             return makeUnexpected(ErrorCode::InvalidArgument,
@@ -207,13 +220,13 @@ Expected<void> AutomationService::perform(std::string_view id, const Action& act
     };
     switch (action.kind) {
     case ActionKind::Click:
-        click(entry, middle, platform::PointerButton::Primary, 1);
+        click(entry, middle, platform::PointerButton::Primary, action.modifiers, 1);
         return {};
     case ActionKind::DoubleClick:
-        click(entry, middle, platform::PointerButton::Primary, 2);
+        click(entry, middle, platform::PointerButton::Primary, action.modifiers, 2);
         return {};
     case ActionKind::RightClick:
-        click(entry, middle, platform::PointerButton::Secondary, 1);
+        click(entry, middle, platform::PointerButton::Secondary, action.modifiers, 1);
         return {};
     case ActionKind::Focus:
         return focus();
@@ -246,8 +259,11 @@ Expected<void> AutomationService::perform(std::string_view id, const Action& act
     case ActionKind::DragTo: {
         entry.sink(platform::PointerMoved{
             .window = target, .pointer = kVirtualPointer, .position = middle});
-        entry.sink(platform::PointerPressed{
-            .window = target, .pointer = kVirtualPointer, .position = middle});
+        entry.sink(platform::PointerPressed{.window = target,
+                                            .pointer = kVirtualPointer,
+                                            .button = action.button,
+                                            .position = middle,
+                                            .modifiers = action.modifiers});
         // On the way, so that the move counts as a drag however short it is.
         constexpr int kSteps = 4;
         for (int step = 1; step <= kSteps; ++step) {
@@ -258,8 +274,10 @@ Expected<void> AutomationService::perform(std::string_view id, const Action& act
                                        .position = {.x = std::lerp(middle.x, action.to.x, share),
                                                     .y = std::lerp(middle.y, action.to.y, share)}});
         }
-        entry.sink(platform::PointerReleased{
-            .window = target, .pointer = kVirtualPointer, .position = action.to});
+        entry.sink(platform::PointerReleased{.window = target,
+                                             .pointer = kVirtualPointer,
+                                             .button = action.button,
+                                             .position = action.to});
         return {};
     }
     }

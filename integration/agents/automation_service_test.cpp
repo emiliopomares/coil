@@ -24,6 +24,7 @@
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -54,12 +55,14 @@ public:
     [[nodiscard]] Reply onIntent(const coil::core::RoutedIntent& event) override {
         if (const auto* down = std::get_if<coil::core::PointerDown>(&event.intent())) {
             presses.push_back(down->position);
+            shift.push_back(down->modifiers.shift);
             return Reply::handled();
         }
         return Reply::unhandled();
     }
 
     std::vector<coil::foundation::Point> presses;
+    std::vector<bool> shift; ///< Whether Shift was held, for each press.
 
 protected:
     [[nodiscard]] coil::core::AutomationInfo automationInfo() const override {
@@ -237,6 +240,26 @@ TEST(AutomationService, PartsAWidgetDrawsAreFoundAndHitWhereTheyAre) {
     EXPECT_EQ(h.halves->presses, (std::vector<coil::foundation::Point>{{.x = 60.0F, .y = 90.0F},
                                                                        {.x = 20.0F, .y = 90.0F}}))
         << "each part is pressed in its middle, not the widget's";
+}
+
+TEST(AutomationService, PointerActionsMayGoToAPointInsideTheWidgetWithModifiersHeld) {
+    Harness h;
+    ASSERT_NE(h.ui, nullptr);
+    Action click{.kind = ActionKind::Click};
+    click.at = coil::foundation::Point{.x = 5.0F, .y = 95.0F};
+    click.modifiers.shift = true;
+    ASSERT_TRUE(h.automation.perform("root/halves", click));
+    EXPECT_EQ(h.halves->presses, (std::vector<coil::foundation::Point>{{.x = 5.0F, .y = 95.0F}}));
+    EXPECT_EQ(h.halves->shift, std::vector<bool>{true});
+    click.at = coil::foundation::Point{.x = 120.0F, .y = 95.0F};
+    EXPECT_EQ(h.automation.perform("root/halves", click).error().code(), ErrorCode::InvalidArgument)
+        << "outside the widget";
+    Action drag{.kind = ActionKind::DragTo, .to = {.x = 150.0F, .y = 50.0F}};
+    drag.at = coil::foundation::Point{.x = 70.0F, .y = 85.0F};
+    ASSERT_TRUE(h.automation.perform("root/halves", drag));
+    ASSERT_EQ(h.halves->presses.size(), 2U);
+    EXPECT_EQ(h.halves->presses.back(), (coil::foundation::Point{.x = 70.0F, .y = 85.0F}));
+    EXPECT_EQ(h.halves->shift.back(), false);
 }
 
 } // namespace

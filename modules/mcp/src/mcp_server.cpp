@@ -168,6 +168,46 @@ float number(const Value& value) {
     return static_cast<float>(value.valueOr(0.0));
 }
 
+/// The point at `x` and `y` of `arguments`, if both are numbers.
+std::optional<Point> pointAt(const Value& arguments, std::string_view x, std::string_view y) {
+    const auto given = [](const Value& value) {
+        return value.as<std::int64_t>() != nullptr || value.as<double>() != nullptr;
+    };
+    if (!given(arguments.at(x)) || !given(arguments.at(y))) {
+        return std::nullopt;
+    }
+    return Point{.x = number(arguments.at(x)), .y = number(arguments.at(y))};
+}
+
+/// The modifiers named in `arguments`' "modifiers".
+platform::KeyModifiers modifiersIn(const Value& arguments) {
+    platform::KeyModifiers held;
+    if (const auto* modifiers = arguments.at("modifiers").as<Array>()) {
+        for (const Value& modifier : *modifiers) {
+            const std::string name = modifier.valueOr(std::string{});
+            held.shift = held.shift || name == "shift";
+            held.control = held.control || name == "control";
+            held.alt = held.alt || name == "alt";
+            held.super = held.super || name == "super";
+        }
+    }
+    return held;
+}
+
+/// The button named `name`: primary (also when empty), secondary or middle.
+std::optional<platform::PointerButton> buttonNamed(std::string_view name) {
+    if (name.empty() || name == "primary") {
+        return platform::PointerButton::Primary;
+    }
+    if (name == "secondary") {
+        return platform::PointerButton::Secondary;
+    }
+    if (name == "middle") {
+        return platform::PointerButton::Middle;
+    }
+    return std::nullopt;
+}
+
 /// The nodes of `node`'s tree whose role is `role` (if not empty) and whose name holds `name` (if
 /// not empty), at most `most`.
 void collect(const core::AutomationNode& node, std::string_view role, std::string_view name,
@@ -353,12 +393,24 @@ void McpServer::addTools() {
                                   "Right, Up, Down, Home, End, PageUp, PageDown, A-Z, Digit0-9, "
                                   "F1-F12"));
     performArguments.insert_or_assign(
-        "modifiers", property("array", "For key: any of shift, control, alt, super (Command)"));
+        "modifiers",
+        property("array", "Held for key, and while pressing for click, double_click, right_click "
+                          "and drag_to (e.g. shift to pan or to add to a selection): any of "
+                          "shift, control, alt, super (Command)"));
     performArguments.insert_or_assign("dx", property("number", "For scroll: steps right"));
     performArguments.insert_or_assign("dy",
                                       property("number", "For scroll: steps up (negative: down)"));
-    performArguments.insert_or_assign("x", property("number", "For drag_to: where to, in DIPs"));
-    performArguments.insert_or_assign("y", property("number", "For drag_to: where to, in DIPs"));
+    performArguments.insert_or_assign(
+        "x", property("number", "Window DIPs. For drag_to: where to. For click, double_click, "
+                                "right_click, scroll and hover: where, inside the widget's "
+                                "bounds, in place of its middle"));
+    performArguments.insert_or_assign("y", property("number", "Window DIPs, as x"));
+    performArguments.insert_or_assign(
+        "from_x", property("number", "For drag_to: where the drag starts, inside the widget's "
+                                     "bounds, in place of its middle (window DIPs)"));
+    performArguments.insert_or_assign("from_y", property("number", "As from_x"));
+    performArguments.insert_or_assign(
+        "button", property("string", "For drag_to: primary (default), secondary or middle"));
     m_tools.push_back({.name = "ui_perform",
                        .description =
                            "Does something to a widget as a user would, through the application's "
@@ -459,27 +511,27 @@ Expected<Value> McpServer::perform(const Value& arguments) {
     if (!kind) {
         return foundation::makeUnexpected(ErrorCode::InvalidArgument, "unknown action");
     }
+    const bool drag = *kind == automation::ActionKind::DragTo;
+    const std::optional<platform::PointerButton> button =
+        buttonNamed(arguments.at("button").valueOr(std::string{}));
+    if (!button) {
+        return foundation::makeUnexpected(ErrorCode::InvalidArgument, "unknown button");
+    }
     automation::Action action{
         .kind = *kind,
         .text = arguments.at("text").valueOr(std::string{}),
+        .modifiers = modifiersIn(arguments),
         .deltaX = number(arguments.at("dx")),
         .deltaY = number(arguments.at("dy")),
-        .to = {.x = number(arguments.at("x")), .y = number(arguments.at("y"))}};
+        .to = {.x = number(arguments.at("x")), .y = number(arguments.at("y"))},
+        .at = drag ? pointAt(arguments, "from_x", "from_y") : pointAt(arguments, "x", "y"),
+        .button = *button};
     if (*kind == automation::ActionKind::Key) {
         const Expected<platform::Key> key = keyNamed(arguments.at("key").valueOr(std::string{}));
         if (!key) {
             return std::unexpected{key.error()};
         }
         action.key = *key;
-        if (const auto* modifiers = arguments.at("modifiers").as<Array>()) {
-            for (const Value& modifier : *modifiers) {
-                const std::string name = modifier.valueOr(std::string{});
-                action.modifiers.shift = action.modifiers.shift || name == "shift";
-                action.modifiers.control = action.modifiers.control || name == "control";
-                action.modifiers.alt = action.modifiers.alt || name == "alt";
-                action.modifiers.super = action.modifiers.super || name == "super";
-            }
-        }
     }
     if (Expected<void> done = m_automation->perform(id, action, window(arguments)); !done) {
         return std::unexpected{done.error()};

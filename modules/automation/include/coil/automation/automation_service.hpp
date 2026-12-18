@@ -21,25 +21,32 @@ namespace coil::automation {
 /// What to do to a widget (perform). Everything is done as input from a virtual device, through
 /// the same path as a real mouse and keyboard, so it behaves as if a user did it (ADR-0015).
 enum class ActionKind : std::uint8_t {
-    Click,       ///< Press and release the primary button at the middle of the widget.
+    Click,       ///< Press and release the primary button at `at`, else the widget's middle.
     DoubleClick, ///< Two clicks, the second counted as a double click.
     RightClick,  ///< Press and release the secondary button: what a context menu opens on.
     Focus,       ///< Give it the keyboard focus, if it can take it.
     Type,        ///< Focus it, then type `text`.
     Key,         ///< Focus it, then press and release `key` with `modifiers`.
-    Scroll,      ///< Scroll by `deltaX`, `deltaY` wheel steps at its middle.
-    Hover,       ///< Move the pointer to its middle.
-    DragTo,      ///< Press at its middle, move to `to` (root DIPs) and release there.
+    Scroll,      ///< Scroll by `deltaX`, `deltaY` wheel steps at `at` or its middle.
+    Hover,       ///< Move the pointer to `at` or its middle.
+    DragTo,      ///< Press `button` at `at` or its middle, move to `to` (root DIPs), release.
 };
 
 struct Action {
     ActionKind kind = ActionKind::Click;
     std::string text;
     platform::Key key = platform::Key::Enter;
+    /// Held for Key, and for the presses of Click, DoubleClick, RightClick and DragTo (e.g.
+    /// Shift to pan or to add to a selection).
     platform::KeyModifiers modifiers{};
     float deltaX = 0.0F;
     float deltaY = 0.0F;
     foundation::Point to;
+    /// Where pointer actions happen (root DIPs), in place of the widget's middle. It must lie in
+    /// the widget's bounds, as the snapshot gives them.
+    std::optional<foundation::Point> at;
+    /// The button DragTo holds.
+    platform::PointerButton button = platform::PointerButton::Primary;
 };
 
 /// A window that automation can see.
@@ -113,7 +120,7 @@ private:
     [[nodiscard]] Expected<const Entry*> entryNamed(std::string_view name) const;
     /// Clicks of `button` at `at`, `clicks` counted as the platform would.
     static void click(const Entry& entry, Point at, platform::PointerButton button,
-                      std::uint32_t clicks);
+                      platform::KeyModifiers modifiers, std::uint32_t clicks);
 
     InputSink m_sink;
     std::vector<Entry> m_windows;
