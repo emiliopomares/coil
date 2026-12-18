@@ -11,6 +11,7 @@
 #include "shell.hpp"
 #include "theme.hpp"
 
+#include <coil/automation/automation_service.hpp>
 #include <coil/core/command_router.hpp>
 #include <coil/core/property_store.hpp>
 #include <coil/core/routing.hpp>
@@ -402,9 +403,13 @@ Expected<void> runInWindow(const AppServices& services, WindowRendering& renderi
         const Expected<void> drawn = icons.update(*scale);
         return drawn ? editor.prepareFrame(*scale) : drawn;
     });
-    Loop loop{*services.input, scheduler, **ui, desk};
-    coil::platform::OwnLoopRunner runner{*services.windows};
-    const Expected<void> ran = runner.run(loop);
+    Expected<void> ran;
+    {
+        const coil::automation::ScopedWindow seen{services.automation, **ui, "main"};
+        Loop loop{*services.input, scheduler, **ui, desk};
+        coil::platform::OwnLoopRunner runner{*services.windows};
+        ran = runner.run(loop);
+    }
     const Expected<void> iconsReleased = icons.release();
     const Expected<void> previewsReleased = editor.release();
     ui->reset();

@@ -185,6 +185,13 @@ public:
     /// (SPEC-0039 rules 3-5). Precondition: on the UI thread.
     [[nodiscard]] AutomationNode automationSnapshot() const;
 
+    /// Keeps this widget and its subtree out of screenshots taken for automation (an agent's
+    /// screenshot shows a plain box in their place), e.g. for private or licensed content. Widgets
+    /// whose automation state is sensitive are kept out too. Default: false.
+    void setScreenshotHidden(bool hidden) noexcept { m_screenshotHidden = hidden; }
+
+    [[nodiscard]] bool isScreenshotHidden() const noexcept { return m_screenshotHidden; }
+
     /// The topmost widget under `position` (DIPs, in the coordinates around this widget) in this
     /// subtree, or nullptr (SPEC-0040). Uses the bounds from the last layout. The pointer is valid
     /// only for the current call (ADR-0005). Precondition: on the UI thread.
@@ -330,6 +337,7 @@ private:
     float m_renderScale = 1.0F;
     std::optional<PopupRequest> m_popupRequest;
     bool m_inPopupWindow = false;
+    bool m_screenshotHidden = false;
     bool m_focusable = false;
     bool m_enabled = true;
     Visibility m_visibility = Visibility::Visible;

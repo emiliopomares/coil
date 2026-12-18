@@ -1,5 +1,6 @@
 #include "widget_gallery.hpp"
 
+#include <coil/automation/automation_service.hpp>
 #include <coil/core/ui_context.hpp>
 #include <coil/core/ui_window.hpp>
 #include <coil/core/widget.hpp>
@@ -708,6 +709,7 @@ Expected<void> runInWindow(const AppServices& services, WindowRendering& renderi
     if (!ui) {
         return std::unexpected{ui.error()};
     }
+    const coil::automation::ScopedWindow seen{services.automation, **ui, "main"};
     Loop loop{*services.input, scheduler, **ui, *tree->tooltips, *tree->inspector};
     coil::platform::OwnLoopRunner runner{*services.windows};
     return runner.run(loop);

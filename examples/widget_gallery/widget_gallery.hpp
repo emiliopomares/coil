@@ -1,5 +1,6 @@
 #pragma once
 
+#include <coil/automation/automation_service.hpp>
 #include <coil/core/ui_window.hpp>
 #include <coil/foundation/error.hpp>
 #include <coil/platform/clipboard.hpp>
@@ -54,6 +55,8 @@ struct AppServices {
     const coil::render::TextShaper* shaper = nullptr;
     coil::render::FontId font;
     const coil::platform::Clock* clock = nullptr;
+    /// Agents' access to the window (ADR-0016), or none.
+    coil::automation::AutomationService* automation = nullptr;
 };
 
 /// Opens one resizable window (kTitle, kSize) with the library's value widgets, each beside its

@@ -8,6 +8,7 @@
 #include <coil/foundation/assert.hpp>
 #include <coil/foundation/error.hpp>
 #include <coil/foundation/geometry.hpp>
+#include <coil/foundation/image.hpp>
 #include <coil/layout/layout_element.hpp>
 #include <coil/platform/frame_scheduler.hpp>
 #include <coil/platform/input_source.hpp>
@@ -400,6 +401,32 @@ platform::RawInputEvent UiWindow::fromPopup(const platform::RawInputEvent& event
         },
         moved);
     return moved;
+}
+
+Expected<Image> UiWindow::captureFrame() {
+    COIL_EXPECTS(m_context->isUiThread());
+    if (m_direct) {
+        // After the swap the back buffer holds nothing to read: draw it again, and show nothing.
+        if (m_direct->makeCurrent) {
+            if (Expected<void> current = m_direct->makeCurrent(); !current) {
+                return std::unexpected{current.error()};
+            }
+        }
+        if (Expected<void> drawn = drawFrame(); !drawn) {
+            return std::unexpected{drawn.error()};
+        }
+    }
+    tasks::AsyncResult<render::CapturedFrame> capture = m_renderer->capture(m_target);
+    if (!capture.isReady()) {
+        capture.cancel();
+        return makeUnexpected(ErrorCode::Unavailable, "the frame capture is not complete");
+    }
+    std::optional<Expected<render::CapturedFrame>> outcome = capture.take();
+    COIL_EXPECTS(outcome.has_value());
+    if (!outcome->has_value()) {
+        return std::unexpected{outcome->error()};
+    }
+    return std::move((*outcome)->image);
 }
 
 Expected<void> UiWindow::showCapture() {

@@ -9,13 +9,14 @@ add_library(coil_example_video_editor
 add_library(coil::example_video_editor ALIAS coil_example_video_editor)
 target_include_directories(coil_example_video_editor PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(coil_example_video_editor
-    PUBLIC coil::foundation coil::platform coil::render coil::layout coil::core coil::widgets)
+    PUBLIC coil::foundation coil::platform coil::render coil::layout coil::core coil::widgets
+           coil::automation)
 coil_set_warnings(coil_example_video_editor)
 
 add_executable(video_editor main.cpp)
 target_link_libraries(video_editor
     PRIVATE coil::example_video_editor coil::platform_sdl3 coil::render_opengl
-            coil::render_software coil::text_freetype coil::image_spng)
+            coil::render_software coil::text_freetype coil::image_spng coil_example_agent_access)
 coil_set_warnings(video_editor)
 
 add_subdirectory(tests)

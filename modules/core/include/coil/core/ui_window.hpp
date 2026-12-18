@@ -7,6 +7,7 @@
 #include <coil/core/widget_handle.hpp>
 #include <coil/foundation/error.hpp>
 #include <coil/foundation/geometry.hpp>
+#include <coil/foundation/image.hpp>
 #include <coil/platform/input_source.hpp>
 #include <coil/platform/window_system.hpp>
 #include <coil/render/render_backend.hpp>
@@ -28,6 +29,9 @@ struct DirectPresentation {
     /// Called after each present to show the frame, e.g. to swap the window's buffers; an embedded
     /// host passes a callback that does nothing. Required.
     std::function<Expected<void>()> frameDone;
+    /// Makes the window's GPU context current, for a frame drawn outside renderFrame
+    /// (captureFrame). Optional: for a renderer that draws into one window only.
+    std::function<Expected<void>()> makeCurrent;
 };
 
 /// One window, its render target and its widget tree (EPIC-013, SPEC-0048): lays the tree out at
@@ -88,6 +92,12 @@ public:
     /// error, leaving the frame due (rule 4); Unavailable if the capture is not complete at once
     /// (rule 5). Precondition: on the UI thread.
     [[nodiscard]] Expected<void> renderFrame();
+
+    /// The frame as the tree shows it now, at the window's pixel size: the last one rendered, or,
+    /// with direct presentation (whose buffers swap), the same drawn again without being shown.
+    /// Fails with Unavailable if the renderer cannot capture it at once, or with the renderer's
+    /// error. Precondition: on the UI thread.
+    [[nodiscard]] Expected<Image> captureFrame();
 
     /// Sets a callback that renderFrame calls after layout and before painting (rule 8): the moment
     /// to size GPU surfaces to the widgets that show them and draw into them. Its error ends the

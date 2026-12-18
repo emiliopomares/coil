@@ -1,5 +1,6 @@
 #pragma once
 
+#include <coil/automation/automation_service.hpp>
 #include <coil/core/ui_window.hpp>
 #include <coil/foundation/error.hpp>
 #include <coil/platform/clock.hpp>
@@ -61,11 +62,13 @@ using RenderingFactory = std::function<coil::foundation::Expected<std::unique_pt
 /// count, updates the label and writes counterText to `log` on its own line. Frames are rendered
 /// only when something changed, at most one per kFrameInterval of `clock`. Text is shaped with
 /// `font`. Rendering is set up by `rendering` for the new window. Runs until the user asks to close
-/// the window; returns 0, or 1 on an error (on stderr).
+/// the window; returns 0, or 1 on an error (on stderr). With `automation`, agents see the window
+/// as "main" (ADR-0016).
 [[nodiscard]] int runClickMe(coil::platform::WindowSystem& windows,
                              coil::platform::InputSource& input, const RenderingFactory& rendering,
                              const coil::render::TextShaper& shaper, coil::render::FontId font,
-                             const coil::platform::Clock& clock, std::ostream& log);
+                             const coil::platform::Clock& clock, std::ostream& log,
+                             coil::automation::AutomationService* automation = nullptr);
 
 /// As above, drawing with `renderer` and showing each frame's capture.
 [[nodiscard]] int runClickMe(coil::platform::WindowSystem& windows,

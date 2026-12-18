@@ -6,6 +6,10 @@
     "dependencies": [
         "gtest",
         {
+            "name": "cpp-httplib",
+            "default-features": false
+        },
+        {
             "name": "freetype",
             "default-features": false
         },

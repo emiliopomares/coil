@@ -3,6 +3,7 @@
 #include "editor.hpp"
 #include "file_commands.hpp"
 
+#include <coil/automation/automation_service.hpp>
 #include <coil/core/ui_window.hpp>
 #include <coil/foundation/error.hpp>
 #include <coil/platform/clock.hpp>
@@ -73,6 +74,8 @@ struct AppServices {
     coil::platform::FileDialogs* dialogs = nullptr; ///< None: files cannot be chosen.
     /// None: the menus are in a bar inside the window.
     coil::platform::MenuBar* menuBar = nullptr;
+    /// Agents' access to the window, as "main" (ADR-0016); none by default.
+    coil::automation::AutomationService* automation = nullptr;
 };
 
 /// Opens the material editor in one resizable window (kTitle, kSize) with the sample material:

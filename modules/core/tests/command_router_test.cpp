@@ -110,6 +110,14 @@ TEST(CommandRouter, RunsACommandAndTellsWhatItCameTo) {
     EXPECT_TRUE(bakery.property("running").isNull());
 }
 
+TEST(CommandRouter, ListsItsCommands) {
+    Bakery bakery;
+    bakery.router->add("ice", [](const Command&, const CommandContext&) {
+        return AsyncResult<Value>::ready(Value{});
+    });
+    EXPECT_EQ(bakery.router->commands(), (std::vector<std::string>{"bake", "ice"}));
+}
+
 TEST(CommandRouter, RefusesWhatNothingHandles) {
     Bakery bakery;
     const Expected<void> sent = bakery.router->send({.id = "fry", .args = {}});

@@ -49,3 +49,39 @@ Context Protocol (MCP: JSON-RPC 2.0 with tools, resources and notifications).
 − A remote-control surface is security-sensitive. Defaults stay locked down, and changes to these
   rules require an ADR.
 − We track MCP spec evolution ourselves.
+
+## Amendment 1 (2026-12-18): the first version, as built
+Status: Proposed (2026-12-18), for the user's review. The user asked for MCP to come first, with
+screenshots, and for components that can be kept out of them; this records how it was built.
+
+- **Modules.** `automation` (depends on `core` and `platform`), `json` (its own reader and writer,
+  so no third-party header enters `modules/`: ADR-0018's nlohmann/json row is not needed), `mcp` (depends on `automation`, `core`, `json` and `platform`) and the backend
+  `mcp_http` (cpp-httplib kept private). `tools/layering.json` gains the edges to `platform`.
+- **Acting as a user.** `AutomationService::perform` sends input from a virtual device (its own
+  pointer id) through each window's input path, so focus rules, key bindings and the app's
+  shortcuts apply. In the examples, `automation::VirtualInput` wraps the real input source: what an
+  agent does comes out with what the user does, in the same loop, and the agents' requests run on
+  the UI thread before each poll. Actions: click, double_click, right_click, focus, type, key (with
+  modifiers), scroll, hover, drag_to.
+- **Not in screenshots.** `Widget::setScreenshotHidden(true)` keeps a widget and its subtree out of
+  agents' screenshots: they show a plain grey box there. Sensitive widgets (passwords) are covered
+  too, and their values never appear in snapshots. With direct presentation (OpenGL), a screenshot
+  draws the frame again before reading it back, since the shown buffer cannot be read after a swap.
+- **Tools.** Observe: `ui_windows`, `ui_snapshot` (with depth), `ui_find` (by id, or role and part
+  of the name), `ui_screenshot` (PNG), `properties_get`, `commands_list`. Interact: `ui_perform`.
+  Command: `command_invoke`, `properties_set`. A tool above the server's tier is neither listed nor
+  run. Commands are offered only when the application lists them. Every call is written to the
+  audit callback.
+- **Protocol.** MCP revision 2025-06-18; `initialize`, `ping`, `tools/list` and `tools/call`;
+  notifications get no answer. Stateless: no session id and no server-initiated messages yet.
+- **Transport.** POST `/mcp` on 127.0.0.1 only, JSON answers (202 for notifications), a bearer
+  token (random 32 hex digits unless given; 401 otherwise), an Origin that is not this machine's is
+  403, GET is 405. The socket is bound without `SO_REUSEPORT` (httplib's default), so no other
+  process can listen on the same port and take the token. Requests wait at most 30 s for the UI
+  thread.
+- **Examples.** `click_me`, `widget_gallery`, `video_editor`, `material_editor` and `viewport`
+  take `--mcp`, `--mcp-tier=observe|interact|command` (default interact) and `--mcp-port=<n>`, and
+  print the URL, the token and the `claude mcp add` command on stderr. Off without `--mcp`.
+- **Not yet.** `ui_wait_for` and change notifications, resources and subscriptions, commands in
+  the examples, menu items and other parts drawn by one widget as nodes of their own, torn-off and
+  popup windows, stdio transport, workspace tools.

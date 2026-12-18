@@ -2,6 +2,7 @@
 
 #include "media.hpp"
 
+#include <coil/automation/automation_service.hpp>
 #include <coil/core/ui_window.hpp>
 #include <coil/foundation/error.hpp>
 #include <coil/platform/clock.hpp>
@@ -68,13 +69,15 @@ using RenderingFactory = std::function<coil::foundation::Expected<std::unique_pt
 ///
 /// PNG files dropped on a video track become clips of kStillLength seconds there, placed one after
 /// another from the drop point; `loadImage` reads them.
-/// Runs until the user asks to close the window; returns 0, or 1 on an error (on stderr).
+/// Runs until the user asks to close the window; returns 0, or 1 on an error (on stderr). With
+/// `automation`, agents see the window as "main" (ADR-0016).
 [[nodiscard]] int runVideoEditor(coil::platform::WindowSystem& windows,
                                  coil::platform::InputSource& input,
                                  const RenderingFactory& rendering,
                                  const coil::render::TextShaper& shaper, coil::render::FontId font,
                                  const coil::platform::Clock& clock, std::ostream& log,
-                                 const ImageLoader& loadImage);
+                                 const ImageLoader& loadImage,
+                                 coil::automation::AutomationService* automation = nullptr);
 
 /// As above, drawing with `renderer` and showing each frame's capture.
 [[nodiscard]] int runVideoEditor(coil::platform::WindowSystem& windows,

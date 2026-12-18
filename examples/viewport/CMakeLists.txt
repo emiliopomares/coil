@@ -11,7 +11,7 @@ add_library(coil::example_viewport ALIAS coil_example_viewport)
 target_include_directories(coil_example_viewport PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(coil_example_viewport
     PUBLIC coil::foundation coil::platform coil::render coil::layout coil::core coil::widgets
-           coil::docking)
+           coil::docking coil::automation)
 coil_set_warnings(coil_example_viewport)
 
 add_library(coil_example_viewport_gl grid_renderer.cpp)
@@ -22,7 +22,7 @@ coil_set_warnings(coil_example_viewport_gl)
 add_executable(viewport main.cpp)
 target_link_libraries(viewport
     PRIVATE coil::example_viewport coil::example_viewport_gl coil::platform_sdl3
-            coil::text_freetype coil::image_spng)
+            coil::text_freetype coil::image_spng coil_example_agent_access)
 # The card icons, and the folder the content browser starts in unless one is given as argument.
 target_compile_definitions(viewport PRIVATE
     COIL_VIEWPORT_ASSETS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets"

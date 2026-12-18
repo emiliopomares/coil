@@ -21,7 +21,7 @@ a new ADR that supersedes it.
 | [0013](0013-error-handling.md) | Error handling and contracts | Accepted |
 | [0014](0014-async-command-handling.md) | Asynchronous command handling | Accepted |
 | [0015](0015-semantic-automation-tree.md) | Semantic automation tree | Accepted (Amendment 1) |
-| [0016](0016-mcp-server.md) | MCP server for agent control | Accepted |
+| [0016](0016-mcp-server.md) | MCP server for agent control | Accepted (Amendment 1, the first version as built: Proposed) |
 | [0017](0017-frame-capture.md) | Frame capture and software reference renderer | Accepted |
 | [0018](0018-third-party-dependencies.md) | Third-party dependencies | Accepted (OpenGL loader row amended by 0020) |
 | [0019](0019-layout-engine-and-modifiers.md) | Layout engine module, box constraints, modifier chains (amends 0006) | Accepted |

@@ -10,6 +10,7 @@
 #include "timeline.hpp"
 #include "timeline_view.hpp"
 
+#include <coil/automation/automation_service.hpp>
 #include <coil/core/ui_context.hpp>
 #include <coil/core/ui_window.hpp>
 #include <coil/core/widget.hpp>
@@ -607,7 +608,8 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
                            coil::platform::InputSource& input, WindowRendering& rendering,
                            coil::platform::WindowId window, const coil::render::TextShaper& shaper,
                            coil::render::FontId font, const coil::platform::Clock& clock,
-                           std::ostream& log, const ImageLoader& loadImage) {
+                           std::ostream& log, const ImageLoader& loadImage,
+                           coil::automation::AutomationService* automation) {
     coil::core::UiContext context;
     coil::platform::FrameScheduler scheduler{clock, kFrameInterval};
     context.setFrameScheduler(&scheduler);
@@ -638,9 +640,12 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
         context, windows, renderer, window, std::move(tree->root), rendering.presentation());
     Expected<void> ran = ui ? Expected<void>{} : std::unexpected{ui.error()};
     if (ui) {
-        Loop loop{input, scheduler, **ui, editor, failure};
-        coil::platform::OwnLoopRunner runner{windows};
-        ran = runner.run(loop);
+        {
+            const coil::automation::ScopedWindow seen{automation, **ui, "main"};
+            Loop loop{input, scheduler, **ui, editor, failure};
+            coil::platform::OwnLoopRunner runner{windows};
+            ran = runner.run(loop);
+        }
         ui->reset();
     }
     const Expected<void> destroyed = renderer.destroySurface(*surface);
@@ -655,7 +660,7 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
 int runVideoEditor(coil::platform::WindowSystem& windows, coil::platform::InputSource& input,
                    const RenderingFactory& rendering, const coil::render::TextShaper& shaper,
                    coil::render::FontId font, const coil::platform::Clock& clock, std::ostream& log,
-                   const ImageLoader& loadImage) {
+                   const ImageLoader& loadImage, coil::automation::AutomationService* automation) {
     const Expected<coil::platform::WindowId> window =
         windows.createWindow({.title = std::string{kTitle}, .size = kSize, .resizable = true});
     if (!window) {
@@ -665,7 +670,8 @@ int runVideoEditor(coil::platform::WindowSystem& windows, coil::platform::InputS
     Expected<std::unique_ptr<WindowRendering>> made = rendering(*window);
     Expected<void> ran = made ? Expected<void>{} : std::unexpected{made.error()};
     if (made) {
-        ran = runInWindow(windows, input, **made, *window, shaper, font, clock, log, loadImage);
+        ran = runInWindow(windows, input, **made, *window, shaper, font, clock, log, loadImage,
+                          automation);
         made->reset(); // The renderer (and a GL context) go before the window.
     }
     const Expected<void> destroyed = windows.destroyWindow(*window);

@@ -15,6 +15,7 @@
 #include "scene_outline.hpp"
 #include "view_toolbar.hpp"
 
+#include <coil/automation/automation_service.hpp>
 #include <coil/core/drag.hpp>
 #include <coil/core/routing.hpp>
 #include <coil/core/ui_context.hpp>
@@ -1402,7 +1403,8 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
                            coil::platform::InputSource& input, const RenderingFactory& factory,
                            DemoWindow& main, const coil::render::TextShaper& shaper,
                            coil::render::FontId font, const coil::platform::Clock& clock,
-                           const ContentSetup& content, const LogEcho& echo) {
+                           const ContentSetup& content, const LogEcho& echo,
+                           coil::automation::AutomationService* automation) {
     Expected<ContentNavigator> navigator = ContentNavigator::open(content.root);
     if (!navigator) {
         return std::unexpected{navigator.error()};
@@ -1618,6 +1620,7 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
     main.ui = std::move(*ui);
     alerts->setRouter(main.ui->router());
     glue.prepare(main);
+    const coil::automation::ScopedWindow seen{automation, *main.ui, "main"};
     Loop loop{Loop::Parts{
         .input = &input,
         .scheduler = &scheduler,
@@ -1686,7 +1689,8 @@ std::string cameraText(const OrbitCamera& camera) {
 int runViewportDemo(coil::platform::WindowSystem& windows, coil::platform::InputSource& input,
                     const RenderingFactory& rendering, const coil::render::TextShaper& shaper,
                     coil::render::FontId font, const coil::platform::Clock& clock,
-                    const ContentSetup& content, const LogEcho& echo) {
+                    const ContentSetup& content, const LogEcho& echo,
+                    coil::automation::AutomationService* automation) {
     const Expected<coil::platform::WindowId> window =
         windows.createWindow({.title = std::string{kTitle}, .size = kSize, .resizable = true});
     if (!window) {
@@ -1698,7 +1702,8 @@ int runViewportDemo(coil::platform::WindowSystem& windows, coil::platform::Input
     Expected<void> ran = made ? Expected<void>{} : std::unexpected{made.error()};
     if (made) {
         main.rendering = std::move(*made);
-        ran = runInWindow(windows, input, rendering, main, shaper, font, clock, content, echo);
+        ran = runInWindow(windows, input, rendering, main, shaper, font, clock, content, echo,
+                          automation);
         main.ui.reset();
         main.rendering.reset(); // The renderer (and a GL context) go before the window.
     }

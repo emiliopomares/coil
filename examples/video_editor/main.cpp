@@ -1,10 +1,12 @@
 #include "media.hpp"
 #include "video_editor_app.hpp"
 
+#include <coil/automation/automation_service.hpp>
 #include <coil/core/ui_window.hpp>
 #include <coil/foundation/error.hpp>
 #include <coil/foundation/image.hpp>
 #include <coil/image_spng/png.hpp>
+#include <coil/platform/input_source.hpp>
 #include <coil/platform/system_clock.hpp>
 #include <coil/platform/window_system.hpp>
 #include <coil/platform_sdl3/sdl_gl_context.hpp>
@@ -15,6 +17,8 @@
 #include <coil/render_opengl/opengl_render_backend.hpp>
 #include <coil/render_software/software_render_backend.hpp>
 #include <coil/text_freetype/freetype_text_engine.hpp>
+
+#include <agent_access/agent_access.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -153,6 +157,25 @@ int main(int argc, char** argv) {
     const video_editor::ImageLoader loadPng = [](const std::string& path) -> Expected<coil::Image> {
         return coil::image_spng::loadPngFile(std::filesystem::path{path});
     };
-    return video_editor::runVideoEditor(system, input->get(), rendering, **text, *font, clock,
-                                        std::cout, loadPng);
+    // Agents' access (ADR-0016): off unless --mcp asks for it.
+    const auto agentOptions =
+        agent_access::fromArguments(std::span<char* const>{argv, static_cast<std::size_t>(argc)});
+    if (!agentOptions) {
+        reportError(agentOptions.error());
+        return 1;
+    }
+    std::unique_ptr<agent_access::AgentAccess> agent;
+    if (*agentOptions) {
+        auto started = agent_access::AgentAccess::start(**agentOptions, "video_editor", system,
+                                                        input->get(), std::cerr);
+        if (!started) {
+            reportError(started.error());
+            return 1;
+        }
+        agent = std::move(*started);
+    }
+    coil::platform::InputSource& agentOrUser = agent ? agent->input() : input->get();
+    coil::automation::AutomationService* const automation = agent ? &agent->automation() : nullptr;
+    return video_editor::runVideoEditor(system, agentOrUser, rendering, **text, *font, clock,
+                                        std::cout, loadPng, automation);
 }

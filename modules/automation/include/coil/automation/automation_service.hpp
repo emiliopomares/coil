@@ -1,0 +1,155 @@
+#pragma once
+
+#include <coil/core/automation.hpp>
+#include <coil/core/ui_context.hpp>
+#include <coil/core/ui_window.hpp>
+#include <coil/foundation/error.hpp>
+#include <coil/foundation/geometry.hpp>
+#include <coil/foundation/image.hpp>
+#include <coil/platform/input_source.hpp>
+
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace coil::automation {
+
+/// What to do to a widget (perform). Everything is done as input from a virtual device, through
+/// the same path as a real mouse and keyboard, so it behaves as if a user did it (ADR-0015).
+enum class ActionKind : std::uint8_t {
+    Click,       ///< Press and release the primary button at the middle of the widget.
+    DoubleClick, ///< Two clicks, the second counted as a double click.
+    RightClick,  ///< Press and release the secondary button: what a context menu opens on.
+    Focus,       ///< Give it the keyboard focus, if it can take it.
+    Type,        ///< Focus it, then type `text`.
+    Key,         ///< Focus it, then press and release `key` with `modifiers`.
+    Scroll,      ///< Scroll by `deltaX`, `deltaY` wheel steps at its middle.
+    Hover,       ///< Move the pointer to its middle.
+    DragTo,      ///< Press at its middle, move to `to` (root DIPs) and release there.
+};
+
+struct Action {
+    ActionKind kind = ActionKind::Click;
+    std::string text;
+    platform::Key key = platform::Key::Enter;
+    platform::KeyModifiers modifiers{};
+    float deltaX = 0.0F;
+    float deltaY = 0.0F;
+    foundation::Point to;
+};
+
+/// A window that automation can see.
+struct WindowEntry {
+    std::string name;
+    platform::WindowId window;
+    foundation::Rect bounds; ///< Its root's bounds from the last layout, DIPs.
+};
+
+/// In-process automation over the windows of an application (EPIC-014, ADR-0015, ADR-0016): their
+/// semantic trees, actions on their widgets, and screenshots that leave out what must not be seen.
+/// Borrows the windows, which must stay alive while added. UI thread only.
+class AutomationService {
+public:
+    /// Where an action's input goes: the application's own path for input, so that its shortcuts
+    /// run too. Empty: UiWindow::handleInput.
+    using InputSink = std::function<void(const platform::RawInputEvent&)>;
+
+    /// Actions on windows added without a sink of their own go to `sink`; with none, to each
+    /// window's UiWindow::handleInput.
+    explicit AutomationService(InputSink sink = {})
+        : m_sink{std::move(sink)} {}
+
+    AutomationService(const AutomationService&) = delete;
+    AutomationService& operator=(const AutomationService&) = delete;
+    AutomationService(AutomationService&&) = delete;
+    AutomationService& operator=(AutomationService&&) = delete;
+    ~AutomationService() = default;
+
+    /// Makes `window` visible to automation as `name`, its input going to `sink`. Fails with
+    /// InvalidArgument if the name is empty or taken.
+    [[nodiscard]] Expected<void> addWindow(core::UiWindow& window, std::string name,
+                                           InputSink sink = {});
+    /// Takes `window` away; nothing if it was not added. Only compared, never used: it may be gone.
+    void removeWindow(const core::UiWindow* window);
+
+    /// The windows, in the order they were added.
+    [[nodiscard]] std::vector<WindowEntry> windows() const;
+
+    /// The semantic tree of window `window` (the first if empty), as of the last layout, each
+    /// node's bounds being where its widget draws (its content bounds). Fails with NotFound for an
+    /// unknown window.
+    [[nodiscard]] Expected<core::AutomationNode> snapshot(std::string_view window = {}) const;
+
+    /// The node with automation id `id` in window `window` (the first if empty). Fails with
+    /// NotFound if there is none.
+    [[nodiscard]] Expected<core::AutomationNode> find(std::string_view id,
+                                                      std::string_view window = {}) const;
+
+    /// Does `action` to the widget with id `id` in window `window` (the first if empty). Fails with
+    /// NotFound for an unknown window or id, InvalidArgument if the widget is disabled or hidden,
+    /// or if Focus, Type or Key is asked of a widget that cannot take the focus.
+    [[nodiscard]] Expected<void> perform(std::string_view id, const Action& action,
+                                         std::string_view window = {});
+
+    /// The last frame of window `window` (the first if empty), at its pixel size, with every
+    /// widget that is hidden from screenshots or sensitive covered by a plain box. Fails as
+    /// UiWindow::captureFrame does, or with NotFound for an unknown window.
+    [[nodiscard]] Expected<Image> screenshot(std::string_view window = {});
+
+    /// The pointer that actions move, apart from every real one.
+    static constexpr platform::PointerId kVirtualPointer{.value = 0x7A00'0000'0000'0001U};
+
+private:
+    struct Entry {
+        std::string name;
+        core::UiWindow* window = nullptr;
+        InputSink sink;
+    };
+
+    [[nodiscard]] Expected<const Entry*> entryNamed(std::string_view name) const;
+    /// Clicks of `button` at `at`, `clicks` counted as the platform would.
+    static void click(const Entry& entry, Point at, platform::PointerButton button,
+                      std::uint32_t clicks);
+
+    InputSink m_sink;
+    std::vector<Entry> m_windows;
+};
+
+/// Shows a window to automation while it lives: adds it at construction, if there is a service,
+/// and takes it away at destruction. A failure to add is ignored: the window simply stays unseen.
+class ScopedWindow {
+public:
+    /// Precondition: `window` outlives this object.
+    ScopedWindow(AutomationService* service, core::UiWindow& window, std::string name)
+        : m_service{service}
+        , m_window{&window} {
+        if (m_service != nullptr && !m_service->addWindow(window, std::move(name)).has_value()) {
+            m_service = nullptr;
+        }
+    }
+
+    ScopedWindow(const ScopedWindow&) = delete;
+    ScopedWindow& operator=(const ScopedWindow&) = delete;
+    ScopedWindow(ScopedWindow&&) = delete;
+    ScopedWindow& operator=(ScopedWindow&&) = delete;
+
+    ~ScopedWindow() {
+        if (m_service != nullptr) {
+            m_service->removeWindow(m_window);
+        }
+    }
+
+private:
+    AutomationService* m_service;
+    const core::UiWindow* m_window;
+};
+
+/// The node with id `id` in the tree `root`, or nullopt.
+[[nodiscard]] std::optional<core::AutomationNode> findIn(const core::AutomationNode& root,
+                                                         std::string_view id);
+
+} // namespace coil::automation

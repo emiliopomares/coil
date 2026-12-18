@@ -154,6 +154,15 @@ void CommandRouter::cancel(std::string_view id) {
     }
 }
 
+std::vector<std::string> CommandRouter::commands() const {
+    std::vector<std::string> ids;
+    ids.reserve(m_entries.size());
+    for (const auto& [id, entry] : m_entries) {
+        ids.push_back(id);
+    }
+    return ids;
+}
+
 bool CommandRouter::isRunning(std::string_view id) const {
     const auto found = m_entries.find(id);
     return found != m_entries.end() && !found->second.runs.empty();

@@ -8,15 +8,16 @@
         "layout": ["foundation"],
         "core": ["foundation", "layout", "platform", "render", "tasks"],
         "widgets": ["core", "layout", "platform", "render"],
-        "automation": ["core"],
+        "automation": ["core", "platform"],
         "docking": ["core", "widgets", "layout", "render", "platform", "json"],
-        "mcp": ["automation", "core", "json"],
+        "mcp": ["automation", "core", "json", "platform"],
         "remote": ["core"],
         "plugin": ["core"],
         "app": ["docking", "mcp", "remote", "plugin"]
     },
     "backends": {
         "image_spng": [],
+        "mcp_http": [],
         "platform_sdl3": ["platform"],
         "render_opengl": ["render", "tasks"],
         "render_software": ["render", "tasks"],

@@ -3,6 +3,7 @@
 #include "event_log.hpp"
 #include "orbit_camera.hpp"
 
+#include <coil/automation/automation_service.hpp>
 #include <coil/core/ui_window.hpp>
 #include <coil/foundation/error.hpp>
 #include <coil/foundation/geometry.hpp>
@@ -148,12 +149,14 @@ using RenderingFactory = std::function<coil::foundation::Expected<std::unique_pt
 /// content, which the scene renderer redraws whenever the camera moves or the surface changes
 /// size; the camera is driven by CameraController. Frames are rendered only when something
 /// changed, at most one per kFrameInterval of `clock`. Runs until the user asks to close the main
-/// window; returns 0, or 1 on an error (on stderr).
+/// window; returns 0, or 1 on an error (on stderr). With `automation`, agents see the main window
+/// as "main" (ADR-0016); torn-off windows are not shown to them yet.
 [[nodiscard]] int runViewportDemo(coil::platform::WindowSystem& windows,
                                   coil::platform::InputSource& input,
                                   const RenderingFactory& rendering,
                                   const coil::render::TextShaper& shaper, coil::render::FontId font,
                                   const coil::platform::Clock& clock, const ContentSetup& content,
-                                  const LogEcho& echo = {});
+                                  const LogEcho& echo = {},
+                                  coil::automation::AutomationService* automation = nullptr);
 
 } // namespace viewport_demo

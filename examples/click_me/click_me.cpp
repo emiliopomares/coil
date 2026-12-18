@@ -1,5 +1,6 @@
 #include "click_me.hpp"
 
+#include <coil/automation/automation_service.hpp>
 #include <coil/core/ui_context.hpp>
 #include <coil/core/ui_window.hpp>
 #include <coil/core/widget.hpp>
@@ -168,7 +169,7 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
                            coil::platform::InputSource& input, WindowRendering& rendering,
                            coil::platform::WindowId window, const coil::render::TextShaper& shaper,
                            coil::render::FontId font, const coil::platform::Clock& clock,
-                           std::ostream& log) {
+                           std::ostream& log, coil::automation::AutomationService* automation) {
     coil::core::UiContext context;
     coil::platform::FrameScheduler scheduler{clock, kFrameInterval};
     context.setFrameScheduler(&scheduler);
@@ -195,6 +196,7 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
     if (!ui) {
         return std::unexpected{ui.error()};
     }
+    const coil::automation::ScopedWindow seen{automation, **ui, "main"};
     Loop loop{input, scheduler, **ui, failure};
     coil::platform::OwnLoopRunner runner{windows};
     return runner.run(loop);
@@ -208,7 +210,8 @@ std::string counterText(int clicks) {
 
 int runClickMe(coil::platform::WindowSystem& windows, coil::platform::InputSource& input,
                const RenderingFactory& rendering, const coil::render::TextShaper& shaper,
-               coil::render::FontId font, const coil::platform::Clock& clock, std::ostream& log) {
+               coil::render::FontId font, const coil::platform::Clock& clock, std::ostream& log,
+               coil::automation::AutomationService* automation) {
     const Expected<coil::platform::WindowId> window =
         windows.createWindow({.title = std::string{kTitle}, .size = kSize, .resizable = true});
     if (!window) {
@@ -218,7 +221,7 @@ int runClickMe(coil::platform::WindowSystem& windows, coil::platform::InputSourc
     Expected<std::unique_ptr<WindowRendering>> made = rendering(*window);
     Expected<void> ran = made ? Expected<void>{} : std::unexpected{made.error()};
     if (made) {
-        ran = runInWindow(windows, input, **made, *window, shaper, font, clock, log);
+        ran = runInWindow(windows, input, **made, *window, shaper, font, clock, log, automation);
         made->reset(); // The renderer (and a GL context) go before the window.
     }
     const Expected<void> destroyed = windows.destroyWindow(*window);

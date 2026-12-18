@@ -13,10 +13,13 @@
 #include <coil/render_software/software_render_backend.hpp>
 #include <coil/text_freetype/freetype_text_engine.hpp>
 
+#include <agent_access/agent_access.hpp>
+
 #include <algorithm>
 #include <cstddef>
 #include <cstdio>
 #include <expected>
+#include <iostream>
 #include <memory>
 #include <optional>
 #include <span>
@@ -149,12 +152,30 @@ int main(int argc, char** argv) {
         return 1;
     }
     const coil::platform::SystemClock clock;
+    // Agents' access (ADR-0016): off unless --mcp asks for it.
+    const auto agentOptions =
+        agent_access::fromArguments(std::span<char* const>{argv, static_cast<std::size_t>(argc)});
+    if (!agentOptions) {
+        reportError(agentOptions.error());
+        return 1;
+    }
+    std::unique_ptr<agent_access::AgentAccess> agent;
+    if (*agentOptions) {
+        auto started = agent_access::AgentAccess::start(**agentOptions, "widget_gallery", system,
+                                                        input->get(), std::cerr);
+        if (!started) {
+            reportError(started.error());
+            return 1;
+        }
+        agent = std::move(*started);
+    }
     return widget_gallery::runWidgetGallery(
         widget_gallery::AppServices{.windows = &system,
-                                    .input = &input->get(),
+                                    .input = agent ? &agent->input() : &input->get(),
                                     .clipboard = &clipboard->get(),
                                     .shaper = text->get(),
                                     .font = *font,
-                                    .clock = &clock},
+                                    .clock = &clock,
+                                    .automation = agent ? &agent->automation() : nullptr},
         rendering);
 }

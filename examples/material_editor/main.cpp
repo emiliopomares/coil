@@ -1,9 +1,11 @@
 #include "material_editor_app.hpp"
 
+#include <coil/automation/automation_service.hpp>
 #include <coil/core/ui_window.hpp>
 #include <coil/foundation/error.hpp>
 #include <coil/foundation/image.hpp>
 #include <coil/image_spng/png.hpp>
+#include <coil/platform/input_source.hpp>
 #include <coil/platform/system_clock.hpp>
 #include <coil/platform/window_system.hpp>
 #include <coil/platform_sdl3/sdl_gl_context.hpp>
@@ -15,6 +17,8 @@
 #include <coil/tasks/thread_pool.hpp>
 #include <coil/tasks/ui_task_queue.hpp>
 #include <coil/text_freetype/freetype_text_engine.hpp>
+
+#include <agent_access/agent_access.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -188,9 +192,28 @@ int main(int argc, char** argv) {
     coil::tasks::UiTaskQueue ui{[&system] { system.wake(); }};
     // Declared after what its tasks use, so that it waits for them first.
     coil::tasks::ThreadPool background{1};
+    // Agents' access (ADR-0016): off unless --mcp asks for it.
+    const auto agentOptions =
+        agent_access::fromArguments(std::span<char* const>{argv, static_cast<std::size_t>(argc)});
+    if (!agentOptions) {
+        reportError(agentOptions.error());
+        return 1;
+    }
+    std::unique_ptr<agent_access::AgentAccess> agent;
+    if (*agentOptions) {
+        auto started = agent_access::AgentAccess::start(**agentOptions, "material_editor", system,
+                                                        input->get(), std::cerr);
+        if (!started) {
+            reportError(started.error());
+            return 1;
+        }
+        agent = std::move(*started);
+    }
+    coil::platform::InputSource& agentOrUser = agent ? agent->input() : input->get();
+    coil::automation::AutomationService* const automation = agent ? &agent->automation() : nullptr;
     const material_editor::AppServices services{
         .windows = &system,
-        .input = &input->get(),
+        .input = &agentOrUser,
         .shaper = text->get(),
         .font = *font,
         .clock = &clock,
@@ -208,6 +231,7 @@ int main(int argc, char** argv) {
         .background = &background,
         .assets = COIL_MATERIAL_EDITOR_ASSETS_DIR,
         .dialogs = dialogs ? &dialogs->get() : nullptr,
-        .menuBar = menuBar && !asksFor(args, "--window-menus") ? &menuBar->get() : nullptr};
+        .menuBar = menuBar && !asksFor(args, "--window-menus") ? &menuBar->get() : nullptr,
+        .automation = automation};
     return material_editor::runMaterialEditor(services, rendering);
 }

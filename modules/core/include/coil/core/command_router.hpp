@@ -83,6 +83,9 @@ public:
     /// Cancels the commands called `id` that are running or queued: they end with Cancelled.
     void cancel(std::string_view id);
 
+    /// The ids of the commands added, in order of their ids.
+    [[nodiscard]] std::vector<std::string> commands() const;
+
     /// Whether a command called `id` is running.
     [[nodiscard]] bool isRunning(std::string_view id) const;
 

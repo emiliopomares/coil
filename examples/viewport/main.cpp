@@ -2,10 +2,12 @@
 #include "orbit_camera.hpp"
 #include "viewport_app.hpp"
 
+#include <coil/automation/automation_service.hpp>
 #include <coil/core/ui_window.hpp>
 #include <coil/foundation/error.hpp>
 #include <coil/foundation/geometry.hpp>
 #include <coil/image_spng/png.hpp>
+#include <coil/platform/input_source.hpp>
 #include <coil/platform/system_clock.hpp>
 #include <coil/platform/window_system.hpp>
 #include <coil/platform_sdl3/sdl_gl_context.hpp>
@@ -16,9 +18,12 @@
 #include <coil/render_opengl/opengl_render_backend.hpp>
 #include <coil/text_freetype/freetype_text_engine.hpp>
 
+#include <agent_access/agent_access.hpp>
+
 #include <cstddef>
 #include <cstdio>
 #include <expected>
+#include <iostream>
 #include <iterator>
 #include <memory>
 #include <optional>
@@ -97,7 +102,8 @@ public:
                     return renderer->createFramebufferTarget(
                         desc, coil::render_opengl::FramebufferBinding{.framebuffer = 0});
                 },
-            .frameDone = [context = m_context.get()] { return context->swapBuffers(); }};
+            .frameDone = [context = m_context.get()] { return context->swapBuffers(); },
+            .makeCurrent = [context = m_context.get()] { return context->makeCurrent(); }};
     }
 
     [[nodiscard]] viewport_demo::SceneRenderer& scene() override { return m_scene; }
@@ -175,6 +181,25 @@ int main(int argc, char** argv) {
                                              std::move(*grid));
     };
     const coil::platform::SystemClock clock;
-    return viewport_demo::runViewportDemo(system, input->get(), rendering, **text, *font, clock,
-                                          *content, &printLogLine);
+    // Agents' access (ADR-0016): off unless --mcp asks for it.
+    const auto agentOptions =
+        agent_access::fromArguments(std::span<char* const>{argv, static_cast<std::size_t>(argc)});
+    if (!agentOptions) {
+        reportError(agentOptions.error());
+        return 1;
+    }
+    std::unique_ptr<agent_access::AgentAccess> agent;
+    if (*agentOptions) {
+        auto started = agent_access::AgentAccess::start(**agentOptions, "viewport", system,
+                                                        input->get(), std::cerr);
+        if (!started) {
+            reportError(started.error());
+            return 1;
+        }
+        agent = std::move(*started);
+    }
+    coil::platform::InputSource& agentOrUser = agent ? agent->input() : input->get();
+    coil::automation::AutomationService* const automation = agent ? &agent->automation() : nullptr;
+    return viewport_demo::runViewportDemo(system, agentOrUser, rendering, **text, *font, clock,
+                                          *content, &printLogLine, automation);
 }
