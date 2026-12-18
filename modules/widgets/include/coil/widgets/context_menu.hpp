@@ -84,7 +84,8 @@ struct ContextMenuStyle {
 /// menu where there is no room. Where the menu would stick out of its bounds and popup windows are
 /// available (UiContext::popupWindowsAvailable), it is not moved: it and its submenus go past the
 /// edge in a popup window of their own, square and without a shadow. Automation: role Menu, name =
-/// the highlighted item's label (in the last open submenu that has one), enabled while open. UI
+/// the highlighted item's label (in the last open submenu that has one), enabled while open, with
+/// the open items as parts (automationParts). UI
 /// thread only. Borrows `shaper`, which must outlive the menu.
 class ContextMenu : public core::Widget {
 protected:
@@ -141,6 +142,9 @@ protected:
     /// Asks for a popup window while it goes past its bounds (see the class).
     void arrangeContent(foundation::Rect contentBounds) override;
     [[nodiscard]] core::AutomationInfo automationInfo() const override;
+    /// While open, its items ("item#<index>", role MenuItem, offering "press"), with the items of
+    /// an open submenu inside the item it belongs to.
+    [[nodiscard]] std::vector<core::AutomationPart> automationParts() const override;
 
 private:
     /// One open menu: the first, or a submenu of the one before it.
@@ -181,6 +185,8 @@ private:
     void step(bool forward);
     /// Closes the menu and calls the item's onChoose, or opens its submenu.
     void choose(ItemRef chosen);
+    /// The parts of the items of menu `level` and of the submenus open past it.
+    [[nodiscard]] std::vector<core::AutomationPart> partsOf(std::size_t level) const;
 
     const render::TextShaper* m_shaper;
     ContextMenuStyle m_style;

@@ -44,7 +44,8 @@ struct MenuStripStyle {
 ///
 /// A press on a title opens its menu, and once one is open, the pointer opens the others by going
 /// over their titles, as do Left and Right. A menu is chosen from as a ContextMenu. Automation:
-/// role Menu, name = the title of the open menu. UI thread only. Borrows the shaper, which must
+/// role Menu, name = the title of the open menu, with the titles as parts (the items of the open
+/// menu are parts of the popup). UI thread only. Borrows the shaper, which must
 /// outlive it and its popup.
 class MenuStrip final : public core::Widget, public platform::MenuBar {
 public:
@@ -80,6 +81,8 @@ protected:
     measureContent(const layout::BoxConstraints& constraints) override;
     void paint(render::Painter& painter) const override;
     [[nodiscard]] core::AutomationInfo automationInfo() const override;
+    /// Its titles ("title#<index>", role MenuItem, offering "press"); the open one is expanded.
+    [[nodiscard]] std::vector<core::AutomationPart> automationParts() const override;
 
 private:
     class Popup;

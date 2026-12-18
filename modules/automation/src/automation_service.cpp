@@ -52,13 +52,20 @@ void mask(Image& image, Rect rect) {
     }
 }
 
+/// Where `node` is drawn and hit: a widget's content, inside what its modifiers add around it, or
+/// a part's own rectangle.
+Rect shownBounds(const core::AutomationNode& node, const core::UiContext& context) {
+    const core::Widget* widget = node.part ? nullptr : context.resolve(node.widget);
+    return widget != nullptr ? widget->contentBounds() : node.bounds;
+}
+
 /// Masks in `image` every node of `node`'s tree that must not be seen, `scale` pixels per DIP.
 void maskHidden(Image& image, const core::AutomationNode& node, const core::UiContext& context,
                 float scale) {
     const core::Widget* widget = context.resolve(node.widget);
-    if (node.info.state.sensitive || (widget != nullptr && widget->isScreenshotHidden())) {
-        // Where it is drawn: its content, inside what its modifiers add around it.
-        const Rect shown = widget != nullptr ? widget->contentBounds() : node.bounds;
+    if (node.info.state.sensitive ||
+        (!node.part && widget != nullptr && widget->isScreenshotHidden())) {
+        const Rect shown = shownBounds(node, context);
         mask(image, Rect{.origin = {.x = shown.left() * scale, .y = shown.top() * scale},
                          .size = {.width = shown.size.width * scale,
                                   .height = shown.size.height * scale}});
@@ -71,9 +78,7 @@ void maskHidden(Image& image, const core::AutomationNode& node, const core::UiCo
 
 /// Gives every node of `node`'s tree the bounds its widget draws in.
 void showBounds(core::AutomationNode& node, const core::UiContext& context) {
-    if (const core::Widget* widget = context.resolve(node.widget)) {
-        node.bounds = widget->contentBounds();
-    }
+    node.bounds = shownBounds(node, context);
     for (core::AutomationNode& child : node.children) {
         showBounds(child, context);
     }
@@ -192,9 +197,7 @@ Expected<void> AutomationService::perform(std::string_view id, const Action& act
                               std::format("\"{}\" is disabled or hidden", id));
     }
     const platform::WindowId target = ui.window();
-    // Where it is hit: its content, inside what its modifiers add around it.
-    const core::Widget* widget = ui.root().context().resolve(node->widget);
-    const Point middle = middleOf(widget != nullptr ? widget->contentBounds() : node->bounds);
+    const Point middle = middleOf(shownBounds(*node, ui.root().context()));
     const auto focus = [&ui, &node, id] -> Expected<void> {
         if (const Expected<void> focused = ui.router().setFocus(node->widget); !focused) {
             return makeUnexpected(ErrorCode::InvalidArgument,

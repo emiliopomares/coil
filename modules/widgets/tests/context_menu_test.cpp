@@ -30,6 +30,7 @@
 namespace {
 
 using coil::core::Activate;
+using coil::core::AutomationNode;
 using coil::core::AutomationRole;
 using coil::core::Cancel;
 using coil::core::IntentRouter;
@@ -461,6 +462,46 @@ TEST(ContextMenu, ExposesTheHighlightedItemToAutomation) {
     h.move(centre(h.row(0)));
     EXPECT_TRUE(h.menu->automationSnapshot().info.state.enabled);
     EXPECT_EQ(h.menu->automationSnapshot().info.name, "Duplicate");
+}
+
+TEST(ContextMenu, ShowsItsOpenItemsToAutomationAsParts) {
+    Harness h;
+    EXPECT_TRUE(h.menu->automationSnapshot().children.empty()) << "closed, it shows no items";
+    ASSERT_TRUE(h.menu->open({.x = 10.0F, .y = 10.0F}, nested(h.chosen)).has_value());
+    h.move(middleOf(*h.menu, 0, 0));
+    const AutomationNode menu = h.menu->automationSnapshot();
+    ASSERT_EQ(menu.children.size(), 2U);
+    const AutomationNode& align = menu.children.front();
+    const AutomationNode& snap = menu.children.back();
+    EXPECT_TRUE(align.part);
+    EXPECT_EQ(align.id.value(), "menu#0/item#0");
+    EXPECT_EQ(align.info.role, AutomationRole::MenuItem);
+    EXPECT_EQ(align.info.name, "Align");
+    EXPECT_TRUE(align.info.state.selected);
+    EXPECT_TRUE(align.info.state.expanded);
+    EXPECT_EQ(align.bounds, h.menu->itemBounds(0).value_or(Rect{}));
+    EXPECT_EQ(align.widget, h.menu->handle());
+    // The open submenu's items sit inside the item they belong to.
+    ASSERT_EQ(align.children.size(), 2U);
+    EXPECT_EQ(align.children.back().id.value(), "menu#0/item#0/item#1");
+    EXPECT_EQ(align.children.back().info.name, "Right");
+    EXPECT_EQ(align.children.back().bounds, h.menu->itemBounds(1, 1).value_or(Rect{}));
+    EXPECT_EQ(snap.info.name, "Snap");
+    EXPECT_EQ(snap.info.description, "Ctrl+G");
+    EXPECT_TRUE(snap.info.state.checked);
+    EXPECT_FALSE(snap.info.state.expanded);
+    EXPECT_EQ(snap.info.actions, std::vector<std::string>{"press"});
+}
+
+TEST(ContextMenu, DisabledItemsOfferNothingToAutomation) {
+    Harness h;
+    h.openAt({.x = 50, .y = 40}, true);
+    const AutomationNode menu = h.menu->automationSnapshot();
+    ASSERT_EQ(menu.children.size(), 3U);
+    const AutomationNode& wires = menu.children.at(1);
+    EXPECT_EQ(wires.info.name, "Disconnect wires");
+    EXPECT_FALSE(wires.info.state.enabled);
+    EXPECT_TRUE(wires.info.actions.empty());
 }
 
 } // namespace

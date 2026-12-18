@@ -283,6 +283,9 @@ protected:
     /// What this widget is (ADR-0015, SPEC-0039). Default: role Group, everything else empty or
     /// default. Every widget that shows or does something overrides it.
     [[nodiscard]] virtual AutomationInfo automationInfo() const;
+    /// What it draws itself that agents and tests should reach like widgets, e.g. menu items. They
+    /// follow its children in snapshots, with ids under its own. Default: none.
+    [[nodiscard]] virtual std::vector<AutomationPart> automationParts() const;
 
     /// Whether `position`, which is inside bounds(), is part of this widget's hit shape
     /// (SPEC-0040). Default: whether it is inside contentBounds(). Override for non-rectangular
@@ -325,6 +328,9 @@ private:
     [[nodiscard]] Widget* findWidgetAtIn(foundation::Point around, foundation::Rect within);
     [[nodiscard]] AutomationNode snapshotAs(std::string_view parentId, std::size_t index,
                                             std::size_t repeats) const;
+    /// The node of `part`, one of this widget's, under `parentId`; disabled or hidden with `owner`.
+    [[nodiscard]] AutomationNode partNode(AutomationPart part, std::string_view parentId,
+                                          const AutomationState& owner) const;
 
     UiContext* m_context;
     WidgetHandle m_handle;

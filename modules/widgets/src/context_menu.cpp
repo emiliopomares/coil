@@ -19,6 +19,7 @@
 #include <cmath>
 #include <cstddef>
 #include <expected>
+#include <format>
 #include <functional>
 #include <iterator>
 #include <memory>
@@ -536,6 +537,41 @@ core::AutomationInfo ContextMenu::automationInfo() const {
                                 .name = std::move(name),
                                 .state = core::AutomationState{.enabled = m_open, .focused = false},
                                 .actions = {}};
+}
+
+std::vector<core::AutomationPart> ContextMenu::automationParts() const {
+    return m_open ? partsOf(0) : std::vector<core::AutomationPart>{};
+}
+
+std::vector<core::AutomationPart> ContextMenu::partsOf(std::size_t level) const {
+    std::vector<core::AutomationPart> parts;
+    if (level >= openLevels()) {
+        return parts;
+    }
+    const std::optional<std::size_t> highlight = highlighted(level);
+    parts.reserve(itemCount(level));
+    for (std::size_t index = 0; index < itemCount(level); ++index) {
+        const MenuItem& entry = item(index, level);
+        const bool lit = highlight == index;
+        core::AutomationPart part{.segment = std::format("item#{}", index),
+                                  .info = {.role = core::AutomationRole::MenuItem,
+                                           .name = entry.label,
+                                           .description = entry.shortcut,
+                                           .value = {},
+                                           .state = {.enabled = entry.enabled,
+                                                     .selected = lit,
+                                                     .expanded = lit && !entry.submenu.empty() &&
+                                                                 level + 1 < openLevels(),
+                                                     .checked = entry.checked.value_or(false)},
+                                           .actions = {"press"}},
+                                  .bounds = itemBounds(index, level).value_or(foundation::Rect{}),
+                                  .children = {}};
+        if (part.info.state.expanded) {
+            part.children = partsOf(level + 1);
+        }
+        parts.push_back(std::move(part));
+    }
+    return parts;
 }
 
 } // namespace coil::widgets

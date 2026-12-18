@@ -8,6 +8,7 @@
 #include <coil/core/ui_context.hpp>
 #include <coil/core/ui_window.hpp>
 #include <coil/foundation/error.hpp>
+#include <coil/foundation/geometry.hpp>
 #include <coil/foundation/image.hpp>
 #include <coil/layout/alignment.hpp>
 #include <coil/layout/modifier.hpp>
@@ -25,6 +26,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 namespace {
@@ -43,8 +45,45 @@ using coil::layout::Alignment;
 using coil::layout::ModifierChain;
 using coil::platform::WindowId;
 
-/// A 200 x 100 window whose root holds "ok" (40 x 20, top left), which takes the focus, and
-/// "secret" (40 x 20, top right), hidden from screenshots. Laid out by a first frame.
+/// Draws two halves itself, "left" and "right", and keeps where presses land (root DIPs).
+class Halves final : public coil::core::Widget {
+public:
+    explicit Halves(coil::core::UiContext& context)
+        : Widget(context) {}
+
+    [[nodiscard]] Reply onIntent(const coil::core::RoutedIntent& event) override {
+        if (const auto* down = std::get_if<coil::core::PointerDown>(&event.intent())) {
+            presses.push_back(down->position);
+            return Reply::handled();
+        }
+        return Reply::unhandled();
+    }
+
+    std::vector<coil::foundation::Point> presses;
+
+protected:
+    [[nodiscard]] coil::core::AutomationInfo automationInfo() const override {
+        return {.role = coil::core::AutomationRole::Group};
+    }
+
+    [[nodiscard]] std::vector<coil::core::AutomationPart> automationParts() const override {
+        const coil::foundation::Rect all = contentBounds();
+        const float half = all.size.width / 2.0F;
+        const auto part = [&all, half](const char* name, float left) {
+            return coil::core::AutomationPart{
+                .segment = name,
+                .info = {.role = coil::core::AutomationRole::Button, .name = name},
+                .bounds = {.origin = {.x = left, .y = all.top()},
+                           .size = {.width = half, .height = all.size.height}},
+                .children = {}};
+        };
+        return {part("left", all.left()), part("right", all.left() + half)};
+    }
+};
+
+/// A 200 x 100 window whose root holds "ok" (40 x 20, top left), which takes the focus,
+/// "secret" (40 x 20, top right), hidden from screenshots, and "halves" (80 x 20, bottom left).
+/// Laid out by a first frame.
 struct Harness {
     Harness() {
         context.setFrameScheduler(&scheduler);
@@ -76,6 +115,14 @@ struct Harness {
         ok->setDefaultReply(Reply::handled());
         ok->ignore<coil::core::PointerEnter, coil::core::PointerLeave, coil::core::PointerMove>();
         secret->setScreenshotHidden(true);
+        halves = &root->addChild(std::make_unique<Halves>(context));
+        EXPECT_TRUE(
+            halves
+                ->setModifiers(ModifierChain{}
+                                   .then(align(Alignment::bottomStart()))
+                                   .then(coil::layout::size({.width = 80.0F, .height = 20.0F})))
+                .has_value());
+        EXPECT_TRUE(halves->setAutomationId("halves").has_value());
         return root;
     }
 
@@ -98,6 +145,7 @@ struct Harness {
     WindowId window;
     RecordingWidget* ok = nullptr;
     RecordingWidget* secret = nullptr;
+    Halves* halves = nullptr;
     std::unique_ptr<coil::core::UiWindow> ui;
     AutomationService automation;
 };
@@ -173,6 +221,22 @@ TEST(AutomationService, ScreenshotsCoverWhatIsHiddenFromThem) {
     EXPECT_EQ(at(170, 10), 0x80) << "the secret is covered";
     EXPECT_EQ(at(10, 10), 0) << "the rest is as it was drawn";
     EXPECT_EQ(at(150, 30), 0);
+}
+
+TEST(AutomationService, PartsAWidgetDrawsAreFoundAndHitWhereTheyAre) {
+    Harness h;
+    ASSERT_NE(h.ui, nullptr);
+    const auto right = h.automation.find("root/halves/right");
+    ASSERT_TRUE(right.has_value()) << right.error().message();
+    EXPECT_TRUE(right->part);
+    EXPECT_EQ(right->widget, h.halves->handle());
+    EXPECT_EQ(right->bounds.left(), 40.0F);
+    EXPECT_EQ(right->bounds.top(), 80.0F);
+    ASSERT_TRUE(h.automation.perform("root/halves/right", Action{.kind = ActionKind::Click}));
+    ASSERT_TRUE(h.automation.perform("root/halves/left", Action{.kind = ActionKind::Click}));
+    EXPECT_EQ(h.halves->presses, (std::vector<coil::foundation::Point>{{.x = 60.0F, .y = 90.0F},
+                                                                       {.x = 20.0F, .y = 90.0F}}))
+        << "each part is pressed in its middle, not the widget's";
 }
 
 } // namespace

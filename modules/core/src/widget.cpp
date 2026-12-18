@@ -28,6 +28,7 @@
 #include <string_view>
 #include <utility>
 #include <variant>
+#include <vector>
 
 namespace coil::core {
 
@@ -395,6 +396,35 @@ AutomationInfo Widget::automationInfo() const {
     return AutomationInfo{};
 }
 
+std::vector<AutomationPart> Widget::automationParts() const {
+    return {};
+}
+
+AutomationNode Widget::partNode(AutomationPart part, std::string_view parentId,
+                                const AutomationState& owner) const {
+    AutomationInfo info = std::move(part.info);
+    info.state.enabled = info.state.enabled && owner.enabled;
+    info.state.hidden = info.state.hidden || owner.hidden;
+    if (!info.state.enabled) {
+        info.actions.clear();
+    }
+    if (info.state.sensitive) {
+        info.value = std::monostate{}; // Rule 7.
+    }
+    const AutomationState state = info.state;
+    AutomationNode node{.id = AutomationId{std::format("{}/{}", parentId, part.segment)},
+                        .info = std::move(info),
+                        .bounds = toRoot(part.bounds),
+                        .widget = m_handle,
+                        .part = true,
+                        .children = {}};
+    node.children.reserve(part.children.size());
+    for (AutomationPart& child : part.children) {
+        node.children.push_back(partNode(std::move(child), node.id.value(), state));
+    }
+    return node;
+}
+
 AutomationNode Widget::snapshotAs(std::string_view parentId, std::size_t index,
                                   std::size_t repeats) const {
     AutomationInfo info = automationInfo();
@@ -422,6 +452,7 @@ AutomationNode Widget::snapshotAs(std::string_view parentId, std::size_t index,
                         .info = std::move(info),
                         .bounds = toRoot(bounds()),
                         .widget = m_handle,
+                        .part = false,
                         .children = {}};
     node.children.reserve(m_children.size());
     std::map<std::string, std::size_t, std::less<>> seen;
@@ -431,6 +462,9 @@ AutomationNode Widget::snapshotAs(std::string_view parentId, std::size_t index,
         const std::size_t childRepeats =
             child.m_automationSegment.has_value() ? seen[*child.m_automationSegment]++ : 0;
         node.children.push_back(child.snapshotAs(node.id.value(), childIndex, childRepeats));
+    }
+    for (AutomationPart& part : automationParts()) {
+        node.children.push_back(partNode(std::move(part), node.id.value(), node.info.state));
     }
     return node;
 }

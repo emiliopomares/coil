@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <format>
 #include <memory>
 #include <optional>
 #include <string>
@@ -282,6 +283,22 @@ core::AutomationInfo MenuStrip::automationInfo() const {
                                 .name = open ? m_menus.at(*open).title : std::string{},
                                 .state = core::AutomationState{.expanded = open.has_value()},
                                 .actions = {}};
+}
+
+std::vector<core::AutomationPart> MenuStrip::automationParts() const {
+    const std::optional<std::size_t> open = openTitle();
+    std::vector<core::AutomationPart> parts;
+    parts.reserve(m_menus.size());
+    for (std::size_t index = 0; index < m_menus.size(); ++index) {
+        parts.push_back(core::AutomationPart{.segment = std::format("title#{}", index),
+                                             .info = {.role = core::AutomationRole::MenuItem,
+                                                      .name = m_menus.at(index).title,
+                                                      .state = {.expanded = open == index},
+                                                      .actions = {"press"}},
+                                             .bounds = titleBounds(index),
+                                             .children = {}});
+    }
+    return parts;
 }
 
 } // namespace coil::widgets

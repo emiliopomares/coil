@@ -89,6 +89,20 @@ private:
     std::string m_value;
 };
 
+/// Something a widget draws itself and that has no widget of its own, e.g. a menu item
+/// (Widget::automationParts).
+struct AutomationPart {
+    /// Its id segment, unique among its siblings, e.g. "item#2".
+    std::string segment;
+    AutomationInfo info;
+    /// Where it is drawn, in the widget's own coordinates (those of Widget::bounds).
+    foundation::Rect bounds;
+    /// The parts inside it, e.g. the items of a submenu open beside a menu item.
+    std::vector<AutomationPart> children;
+
+    friend bool operator==(const AutomationPart&, const AutomationPart&) = default;
+};
+
 /// One widget in a snapshot. Plain data: copyable, comparable, safe to keep.
 struct AutomationNode {
     AutomationId id;
@@ -96,7 +110,10 @@ struct AutomationNode {
     /// The widget's bounds from the last layout (root coordinates, DIPs).
     Rect bounds;
     /// The widget, for routing actions to it later (EPIC-014). May be stale by the time it's used.
+    /// For a part, the widget that draws it.
     WidgetHandle widget;
+    /// Whether it is a part its widget draws (AutomationPart) rather than the widget itself.
+    bool part = false;
     /// Its children's nodes, in child order.
     std::vector<AutomationNode> children;
 

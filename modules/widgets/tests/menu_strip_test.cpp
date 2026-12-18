@@ -1,4 +1,5 @@
 // MenuStrip: opening, changing and leaving menus, what is chosen, and who has the keyboard.
+#include <coil/core/automation.hpp>
 #include <coil/core/intent.hpp>
 #include <coil/core/routing.hpp>
 #include <coil/core/ui_context.hpp>
@@ -209,6 +210,24 @@ TEST(MenuStrip, NewMenusShowWhenOpenedAgainAndFewerCloseTheOpenOne) {
     EXPECT_EQ(h.popup->item(0).label, "Reopen");
     h.strip->setMenus({});
     EXPECT_EQ(h.strip->openTitle(), std::nullopt);
+}
+
+TEST(MenuStrip, ShowsItsTitlesToAutomationAsParts) {
+    Harness h;
+    h.click(h.title(2));
+    const coil::core::AutomationNode strip = h.strip->automationSnapshot();
+    ASSERT_EQ(strip.children.size(), 3U);
+    const coil::core::AutomationNode& view = strip.children.back();
+    EXPECT_TRUE(view.part);
+    EXPECT_EQ(view.info.role, coil::core::AutomationRole::MenuItem);
+    EXPECT_EQ(view.info.name, "View");
+    EXPECT_TRUE(view.info.state.expanded);
+    EXPECT_FALSE(strip.children.front().info.state.expanded);
+    EXPECT_EQ(view.bounds, h.strip->titleBounds(2));
+    const coil::core::AutomationNode menu = h.popup->automationSnapshot();
+    ASSERT_EQ(menu.children.size(), 2U);
+    EXPECT_EQ(menu.children.front().info.name, "Grid");
+    EXPECT_FALSE(menu.children.back().info.state.enabled);
 }
 
 } // namespace
