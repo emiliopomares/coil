@@ -3,6 +3,8 @@
 #include "image_library.hpp"
 #include "material_graph.hpp"
 
+#include <coil/core/undo_history.hpp>
+
 #include <cstddef>
 #include <functional>
 #include <optional>
@@ -12,13 +14,21 @@
 
 namespace material_editor {
 
-/// The material being edited, with its pictures and its undo history. Every change goes through
-/// change(), or through begin(), any number of adjust()s and commit() for a drag; each makes one
-/// undo step. UI thread only.
+/// The material being edited, with its pictures and its undo history (a core::UndoHistory whose
+/// steps hold the graph before and after). Every change goes through change(), or through begin(),
+/// any number of adjust()s and commit() for a drag; each makes one undo step. Stays where it is
+/// made: the history refers to its graph. UI thread only.
 class Document {
 public:
     /// How many steps undo() can go back.
     static constexpr std::size_t kMaxUndo = 200;
+
+    Document();
+    Document(const Document&) = delete;
+    Document& operator=(const Document&) = delete;
+    Document(Document&&) = delete;
+    Document& operator=(Document&&) = delete;
+    ~Document() = default;
 
     using Edit = std::function<void(MaterialGraph&)>;
 
@@ -33,14 +43,14 @@ public:
     void setOnChanged(std::function<void()> onChanged);
 
     /// Applies `edit` as one undo step named `label` ("Add node"). No step if nothing changed.
-    void change(std::string label, const Edit& edit);
+    void change(std::string_view label, const Edit& edit);
 
     /// Starts a drag: the changes up to commit() become one step. Commits nothing if one is open.
     void begin();
     /// Changes the graph during a drag (begun now if none is open).
     void adjust(const Edit& edit);
     /// Ends the drag as a step named `label`, or as none if the graph is as it was at begin().
-    void commit(std::string label);
+    void commit(std::string_view label);
 
     /// Go one step back or forward; false if there is none (or a drag is open).
     bool undo();
@@ -64,11 +74,6 @@ public:
     [[nodiscard]] bool isModified() const { return m_graph != m_saved; }
 
 private:
-    struct Step {
-        std::string label;
-        MaterialGraph graph; ///< The other side of the step: before it (undo) or after it (redo).
-    };
-
     void changed() const;
 
     MaterialGraph m_graph;
@@ -76,8 +81,7 @@ private:
     MaterialGraph m_saved;
     std::string m_path;
     std::optional<MaterialGraph> m_before; ///< The graph at begin(), during a drag.
-    std::vector<Step> m_undo;
-    std::vector<Step> m_redo;
+    coil::core::UndoHistory m_history{kMaxUndo};
     std::function<void()> m_onChanged;
 };
 

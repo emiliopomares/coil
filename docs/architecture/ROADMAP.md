@@ -81,7 +81,18 @@
 | 6.3 | `mcp`: JSON-RPC and the tools, by tier, with an audit log |
 | 6.4 | `mcp_http`: loopback, token and Origin checks |
 | 6.5 | `--mcp` in every example |
-| 6.6 | Next: `ui_wait_for` and notifications, menu items as nodes, commands in the examples, stdio |
+| 6.6 | `ui_wait_for` and notifications, commands in the examples, stdio; what the agent found missing: tree rows, all tabs, the viewport's icons and view buttons as nodes |
+
+### 7. What a Unity-like editor needs from its interface
+The engine's own side (play mode, assets, scenes, scripting) is not Coil's. These are what its
+editor's interface still lacks.
+
+| Step | Result |
+|------|--------|
+| 7.1 | Undo and redo: `core::UndoHistory` (steps, groups, merging, the saved point), used by both editors |
+| 7.2 | Scene view tools: move, rotate and scale handles, snapping, rectangle selection, one selection shared by outliner, view and details |
+| 7.3 | Details panel extensions: an application's own editor for a type of property, assets dropped onto fields |
+| 7.4 | The viewport's own toolbar, content browser and console replaced by the library's `Toolbar`, `TileView` and `ListView` |
 
 ## Needs the user
 | | Decision | Recommended | Blocks |
@@ -126,4 +137,6 @@ A step is listed here once its commit is on `main`, so the list and the gates ag
 | 5.5 (part 4) | Rich text: `render::layoutRichText` lays out spans in styles of their own (font, size, colour) on shared baselines, wrapping between words across spans; `widgets::RichLabel` shows markup such as `Press <key>Cmd+E</> to export`, with the styles named by the application. The widget gallery has a row of it. Not yet: links that can be clicked, bold and italic without a font of their own, rich text that can be edited. Step 5.5 is done |
 | 5.8 | Menus that may leave the window: a `Popup` or `ContextMenu` that would cross the window's edge goes past it in a popup window of its own (`WindowDesc::popup`, `Widget::requestPopupWindow`, UiWindow rule 9), square and with the OS's shadow; where there are no popup windows it stays inside as before. The material editor's node menu does so near the right edge. Not yet: tooltips, popup windows with OpenGL (direct presentation), and checking it by hand in a real window |
 | 6.1–6.5 | Agents over MCP (ADR-0016 Amendment 1): every example takes `--mcp`; an agent can read the semantic tree, act on widgets as a user would (their shortcuts included) and take screenshots in which widgets hidden from them are covered. Checked end to end with the widget gallery and the material editor run headless and driven over HTTP |
+| 6.6 (part 1) | Menu items, open submenus and menu-bar titles are nodes of their own (`Widget::automationParts`); `ui_perform` takes a point inside the widget, modifiers on presses, and the start and button of a drag |
+| 7.1 | Done: `core::UndoHistory` records what the application changed, with groups, steps that join while a value is dragged, and the saved point. `material_editor` keeps its history there now; in `viewport` the outliner's renames and moves and the details' edits are undone with Cmd/Ctrl+Z and redone with Cmd/Ctrl+Shift+Z. Not yet: Edit menus in `viewport`, a panel listing the history |
 | 5.9 (part 1) | Touch, pens and gamepads. Each finger and each pen is a pointer of its own, which says what kind it is (`PointerKind`) and how hard it presses; gamepad buttons are bound like keys, and by default move the focus, activate and cancel. Not yet: pinching and panning with two fingers, sticks, repeating a held button, and checking it on a real touch screen, pen or gamepad |

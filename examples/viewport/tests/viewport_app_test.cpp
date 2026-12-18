@@ -11,6 +11,7 @@
 #include <coil/foundation/geometry.hpp>
 #include <coil/foundation/image.hpp>
 #include <coil/platform/input_source.hpp>
+#include <coil/platform/menu_bar.hpp>
 #include <coil/platform/testing/fake_clock.hpp>
 #include <coil/platform/testing/fake_window_system.hpp>
 #include <coil/platform/window_system.hpp>
@@ -633,6 +634,44 @@ TEST(ViewportDemo, ADoubleClickInTheOutlinerRenamesAnObject) {
     EXPECT_FALSE(run.seen.shows("Lights"));
     EXPECT_EQ(missing(run.echoed, {"outliner: renamed Lights to Lamps"}),
               std::vector<std::string>{});
+}
+
+/// Renames Lights to Lamps (renameLights), then one step per frame: undoes it, noting whether
+/// Lights shows again, then redoes it, then waits a frame.
+void renameUndoAndRedo(int& step, bool& undone, FakeWindowSystem& windows, WindowId window,
+                       const Seen& seen) {
+    if (step < 3) {
+        renameLights(step, windows, window, seen);
+        return;
+    }
+    coil::platform::KeyModifiers command = coil::platform::commandModifier();
+    if (step == 3) {
+        inject(windows, KeyPressed{.window = window, .key = Key::Z, .modifiers = command});
+        step = 4;
+    } else if (step == 4) {
+        undone = seen.shows("Lights") && !seen.shows("Lamps");
+        command.shift = true;
+        inject(windows, KeyPressed{.window = window, .key = Key::Z, .modifiers = command});
+        step = 5;
+    } else if (step == 5) {
+        step = 6; // A frame after the redo.
+    }
+}
+
+TEST(ViewportDemo, ARenameIsUndoneAndRedone) {
+    int step = 0;
+    bool undone = false;
+    const AppRun run{
+        [&](int /*wait*/, FakeWindowSystem& windows, WindowId window, const Seen& seen) {
+            renameUndoAndRedo(step, undone, windows, window, seen);
+        },
+        [&step](const Seen& /*seen*/) { return step == 6; }, AppRun::Pace::OncePerFrame};
+    EXPECT_EQ(run.result, 0);
+    EXPECT_TRUE(undone);
+    EXPECT_TRUE(run.seen.shows("Lamps"));
+    EXPECT_EQ(
+        missing(run.echoed, {"outliner: renamed Lights to Lamps", "undo: Rename", "redo: Rename"}),
+        std::vector<std::string>{});
 }
 
 /// In the outliner, one step per frame: drags the main camera onto Lights, noting whether its name

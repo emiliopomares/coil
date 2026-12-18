@@ -3,6 +3,8 @@
 #include "image_library.hpp"
 #include "material_graph.hpp"
 
+#include <coil/core/undo_history.hpp>
+
 #include <functional>
 #include <optional>
 #include <string>
@@ -10,6 +12,10 @@
 #include <utility>
 
 namespace material_editor {
+
+Document::Document() {
+    m_history.setOnChanged([this] { changed(); });
+}
 
 void Document::setOnChanged(std::function<void()> onChanged) {
     m_onChanged = std::move(onChanged);
@@ -21,10 +27,10 @@ void Document::changed() const {
     }
 }
 
-void Document::change(std::string label, const Edit& edit) {
+void Document::change(std::string_view label, const Edit& edit) {
     begin();
     edit(m_graph);
-    commit(std::move(label));
+    commit(label);
 }
 
 void Document::begin() {
@@ -39,49 +45,28 @@ void Document::adjust(const Edit& edit) {
     changed();
 }
 
-void Document::commit(std::string label) {
+void Document::commit(std::string_view label) {
     std::optional<MaterialGraph> before = std::exchange(m_before, std::nullopt);
     if (!before || *before == m_graph) {
         return;
     }
-    m_undo.push_back(Step{.label = std::move(label), .graph = std::move(*before)});
-    if (m_undo.size() > kMaxUndo) {
-        m_undo.erase(m_undo.begin());
-    }
-    m_redo.clear();
-    changed();
+    m_history.record(coil::core::snapshotStep(label, m_graph, std::move(*before)));
 }
 
 bool Document::undo() {
-    if (m_undo.empty() || m_before) {
-        return false;
-    }
-    Step step = std::move(m_undo.back());
-    m_undo.pop_back();
-    std::swap(step.graph, m_graph);
-    m_redo.push_back(std::move(step));
-    changed();
-    return true;
+    return !m_before && m_history.undo();
 }
 
 bool Document::redo() {
-    if (m_redo.empty() || m_before) {
-        return false;
-    }
-    Step step = std::move(m_redo.back());
-    m_redo.pop_back();
-    std::swap(step.graph, m_graph);
-    m_undo.push_back(std::move(step));
-    changed();
-    return true;
+    return !m_before && m_history.redo();
 }
 
 std::optional<std::string_view> Document::undoLabel() const noexcept {
-    return m_undo.empty() ? std::nullopt : std::optional<std::string_view>{m_undo.back().label};
+    return m_history.undoLabel();
 }
 
 std::optional<std::string_view> Document::redoLabel() const noexcept {
-    return m_redo.empty() ? std::nullopt : std::optional<std::string_view>{m_redo.back().label};
+    return m_history.redoLabel();
 }
 
 void Document::reset(MaterialGraph graph, ImageLibrary library, std::string path) {
@@ -90,14 +75,13 @@ void Document::reset(MaterialGraph graph, ImageLibrary library, std::string path
     m_saved = m_graph;
     m_path = std::move(path);
     m_before.reset();
-    m_undo.clear();
-    m_redo.clear();
-    changed();
+    m_history.clear();
 }
 
 void Document::markSaved(std::string path) {
     m_path = std::move(path);
     m_saved = m_graph;
+    m_history.markSaved();
 }
 
 } // namespace material_editor

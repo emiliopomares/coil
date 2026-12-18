@@ -33,6 +33,8 @@ struct SceneObject {
     /// The colour a light shines in; without one, its icon has the colour of its kind.
     std::optional<coil::render::Color> color = std::nullopt;
     std::vector<SceneObject> children;
+
+    friend bool operator==(const SceneObject&, const SceneObject&) = default;
 };
 
 /// The demo scene: one "Scene" root with the world grid, the main camera, lights, an environment,

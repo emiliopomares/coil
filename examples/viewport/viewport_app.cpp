@@ -11,6 +11,7 @@
 #include "node_palette.hpp"
 #include "orbit_camera.hpp"
 #include "scene_details.hpp"
+#include "scene_history.hpp"
 #include "scene_icons.hpp"
 #include "scene_outline.hpp"
 #include "view_toolbar.hpp"
@@ -20,6 +21,7 @@
 #include <coil/core/routing.hpp>
 #include <coil/core/ui_context.hpp>
 #include <coil/core/ui_window.hpp>
+#include <coil/core/undo_history.hpp>
 #include <coil/core/widget.hpp>
 #include <coil/core/widget_handle.hpp>
 #include <coil/docking/dock_model.hpp>
@@ -34,6 +36,7 @@
 #include <coil/platform/clock.hpp>
 #include <coil/platform/frame_scheduler.hpp>
 #include <coil/platform/input_source.hpp>
+#include <coil/platform/menu_bar.hpp>
 #include <coil/platform/window_system.hpp>
 #include <coil/render/color.hpp>
 #include <coil/render/painter.hpp>
@@ -41,6 +44,7 @@
 #include <coil/render/surface.hpp>
 #include <coil/render/text.hpp>
 #include <coil/render/text_shaper.hpp>
+#include <coil/widgets/actions.hpp>
 #include <coil/widgets/alert_dialog.hpp>
 #include <coil/widgets/button.hpp>
 #include <coil/widgets/color_model.hpp>
@@ -331,6 +335,8 @@ public:
         coil::widgets::DragLayer* drag; ///< The main window's.
         OnClose onClose;
         BeforeFrame beforeFrame;
+        /// Runs the shortcuts of keys no widget used.
+        const coil::widgets::ActionSet* shortcuts;
     };
 
     explicit Loop(Parts parts)
@@ -352,7 +358,14 @@ public:
         }
         for (const coil::platform::RawInputEvent& raw : m_parts.input->pollInput()) {
             m_parts.log->add(describe(raw), mergeKey(raw));
-            visitWindows([&raw](const DemoWindow& window) { window.ui->handleInput(raw); });
+            bool used = false;
+            visitWindows([&raw, &used](const DemoWindow& window) {
+                used = window.ui->offerInput(raw) || used;
+            });
+            if (const auto* press = std::get_if<coil::platform::KeyPressed>(&raw);
+                press != nullptr && !used) {
+                static_cast<void>(m_parts.shortcuts->run(*press));
+            }
         }
         m_parts.drag->follow(m_parts.main->ui->router());
         // In order; work deferred by this work waits for the next iteration.
@@ -547,6 +560,37 @@ buildNodeEditor(coil::core::UiContext& context, const coil::render::TextShaper& 
     return split;
 }
 
+/// Undo (Cmd/Ctrl+Z) and Redo (Cmd/Ctrl+Shift+Z, or Ctrl+Y) of the scene's changes, logging
+/// "undo: Rename" and "redo: Rename".
+void addUndoActions(coil::widgets::ActionSet& actions, SceneHistory& history, EventLog& log) {
+    using coil::platform::Key;
+    using coil::platform::Shortcut;
+    const coil::platform::KeyModifiers command = coil::platform::commandModifier();
+    coil::platform::KeyModifiers shifted = command;
+    shifted.shift = true;
+    const auto step = [&history, &log](bool back) {
+        coil::core::UndoHistory& steps = history.history();
+        const std::string label{(back ? steps.undoLabel() : steps.redoLabel()).value_or("")};
+        if (back ? steps.undo() : steps.redo()) {
+            log.add(std::format("{}: {}", back ? "undo" : "redo", label));
+        }
+    };
+    actions.add({.id = {.value = 1},
+                 .label = "Undo",
+                 .shortcut = Shortcut{.key = Key::Z, .modifiers = command},
+                 .alternates = {},
+                 .run = [step] { step(true); },
+                 .isEnabled = [&history] { return history.history().canUndo(); },
+                 .isChecked = {}});
+    actions.add({.id = {.value = 2},
+                 .label = "Redo",
+                 .shortcut = Shortcut{.key = Key::Z, .modifiers = shifted},
+                 .alternates = {Shortcut{.key = Key::Y, .modifiers = {.control = true}}},
+                 .run = [step] { step(false); },
+                 .isEnabled = [&history] { return history.history().canRedo(); },
+                 .isChecked = {}});
+}
+
 /// Gives the scene's object `id` another name and shows it in `tree`, logging "<who>: renamed Sun
 /// to Moon". Nothing for the name it has, or one that the font cannot show.
 void renameInScene(coil::widgets::TreeView& tree, std::vector<SceneObject>& scene, EventLog& log,
@@ -572,7 +616,7 @@ void renameInScene(coil::widgets::TreeView& tree, std::vector<SceneObject>& scen
 std::function<void(std::optional<coil::widgets::TreeItemId>)>
 connectDetails(coil::core::UiContext& context, const coil::render::TextShaper& shaper,
                coil::render::FontId font, coil::core::Widget& popups, Editor& editor,
-               std::vector<SceneObject>& scene, EventLog& log, Defer defer,
+               std::vector<SceneObject>& scene, SceneHistory& history, EventLog& log, Defer defer,
                ReportError reportError) {
     const coil::widgets::Theme theme{.font = font};
     coil::widgets::DetailsStyle style = theme.detailsStyle();
@@ -582,32 +626,45 @@ connectDetails(coil::core::UiContext& context, const coil::render::TextShaper& s
     editor.details = details;
     const SceneEdits edits{
         .rename =
-            [tree = editor.outliner, &scene, &log](coil::widgets::TreeItemId id,
-                                                   const std::string& name) {
-                renameInScene(*tree, scene, log, "details", id, name);
+            [tree = editor.outliner, &scene, &history, &log](coil::widgets::TreeItemId id,
+                                                             const std::string& name) {
+                history.change("Rename",
+                               [&] { renameInScene(*tree, scene, log, "details", id, name); });
             },
         .move =
-            [icons = editor.icons, &scene](coil::widgets::TreeItemId id, Vec3 position) {
-                placeObject(scene, id, position);
-                icons->invalidate();
+            [icons = editor.icons, &scene, &history](coil::widgets::TreeItemId id, Vec3 position) {
+                history.change(
+                    "Move",
+                    [&] {
+                        placeObject(scene, id, position);
+                        icons->invalidate();
+                    },
+                    std::format("move {}", id.value));
             },
         .recolor =
-            [icons = editor.icons, &scene](coil::widgets::TreeItemId id, Color color) {
-                colorObject(scene, id, color);
-                icons->invalidate();
+            [icons = editor.icons, &scene, &history](coil::widgets::TreeItemId id, Color color) {
+                history.change(
+                    "Change colour",
+                    [&] {
+                        colorObject(scene, id, color);
+                        icons->invalidate();
+                    },
+                    std::format("colour {}", id.value));
             }};
-    details->setOnCommit([tree = editor.outliner, &scene, &log](const std::string& property) {
-        const std::optional<coil::widgets::TreeItemId> id = tree->selected();
-        const SceneObject* const object = id ? findObject(scene, *id) : nullptr;
-        if (property == "Position" && object != nullptr) {
-            const Vec3 at = object->position.value_or(Vec3{});
-            log.add(std::format("details: {} is at ({:.2f}, {:.2f}, {:.2f})", object->name, at.x,
-                                at.y, at.z));
-        } else if (property == "Color" && object != nullptr) {
-            log.add(std::format("details: {} shines in {}", object->name,
-                                coil::widgets::hexOf(object->color.value_or(Color{}), false)));
-        }
-    });
+    details->setOnCommit(
+        [tree = editor.outliner, &scene, &history, &log](const std::string& property) {
+            history.history().seal(); // The next edit of this property is a step of its own.
+            const std::optional<coil::widgets::TreeItemId> id = tree->selected();
+            const SceneObject* const object = id ? findObject(scene, *id) : nullptr;
+            if (property == "Position" && object != nullptr) {
+                const Vec3 at = object->position.value_or(Vec3{});
+                log.add(std::format("details: {} is at ({:.2f}, {:.2f}, {:.2f})", object->name,
+                                    at.x, at.y, at.z));
+            } else if (property == "Color" && object != nullptr) {
+                log.add(std::format("details: {} shines in {}", object->name,
+                                    coil::widgets::hexOf(object->color.value_or(Color{}), false)));
+            }
+        });
     return [details, &scene, edits, defer = std::move(defer),
             reportError = std::move(reportError)](std::optional<coil::widgets::TreeItemId> id) {
         defer([details, &scene, edits, reportError, id] {
@@ -623,7 +680,7 @@ connectDetails(coil::core::UiContext& context, const coil::render::TextShaper& s
 /// Lets the selected objects of `scene` be dragged into groups and beside others in `tree`, logging
 /// "outliner: moved Sun into Props" or "outliner: moved 2 objects beside Crate".
 void connectSceneDragging(coil::widgets::TreeView& tree, std::vector<SceneObject>& scene,
-                          EventLog& log) {
+                          SceneHistory& history, EventLog& log) {
     const auto movedIds = [](const coil::widgets::ItemDrop& drop) {
         const auto* const ids = drop.payload.get<std::vector<coil::widgets::TreeItemId>>();
         return ids != nullptr ? *ids : std::vector<coil::widgets::TreeItemId>{};
@@ -647,9 +704,11 @@ void connectSceneDragging(coil::widgets::TreeView& tree, std::vector<SceneObject
                  return canMove(scene, movedIds(drop), placeOf(drop));
              },
          .onDrop =
-             [&tree, &scene, &log, movedIds, placeOf](const coil::widgets::ItemDrop& drop) {
+             [&tree, &scene, &history, &log, movedIds,
+              placeOf](const coil::widgets::ItemDrop& drop) {
                  const ScenePlace to = placeOf(drop);
-                 moveObjects(scene, movedIds(drop), to);
+                 history.change("Move in outliner",
+                                [&] { moveObjects(scene, movedIds(drop), to); });
                  // These labels are on show already, so they can be measured.
                  const bool shown = tree.setItems(outlineOf(scene)).has_value();
                  COIL_EXPECTS(shown);
@@ -676,16 +735,17 @@ struct OutlinerDetails {
 /// highlights its icon. Activating a camera also calls `viewFromCamera`. A double click on a name
 /// changes it: "outliner: renamed Sun to Moon".
 void connectOutliner(coil::widgets::TreeView& tree, SceneIcons& icons,
-                     std::vector<SceneObject>& scene, EventLog& log,
+                     std::vector<SceneObject>& scene, SceneHistory& history, EventLog& log,
                      std::function<void()> viewFromCamera, OutlinerDetails details) {
     tree.setRename(
-        [&tree, &scene, &log, panel = details.panel](coil::widgets::TreeItemId id,
-                                                     const std::string& name) {
-            renameInScene(tree, scene, log, "outliner", id, name);
+        [&tree, &scene, &history, &log, panel = details.panel](coil::widgets::TreeItemId id,
+                                                               const std::string& name) {
+            history.change("Rename",
+                           [&] { renameInScene(tree, scene, log, "outliner", id, name); });
             panel->refresh();
         },
         nullptr);
-    connectSceneDragging(tree, scene, log);
+    connectSceneDragging(tree, scene, history, log);
     icons.setOnSelect([&tree, &scene, &log, show = details.show](coil::widgets::TreeItemId id) {
         tree.select(id);
         show(id);
@@ -1441,6 +1501,7 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
     coil::docking::DockSpace::Docked bottomDock = (*space)->addStack(main.id);
 
     std::vector<SceneObject> scene = demoScene();
+    SceneHistory sceneHistory{scene};
     Editor editor;
     CameraController controller{homeCamera()};
     std::unique_ptr<coil::widgets::Viewport> viewport = coil::widgets::Viewport::create(context);
@@ -1599,14 +1660,23 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
         cameraMoved();
     });
     connectToolbar(*editor.toolbar, *editor.viewport, *editor.icons, controller, log, cameraMoved);
-    const auto showDetails =
-        connectDetails(context, shaper, font, *main.root, editor, scene, log, defer, reportError);
-    connectOutliner(*editor.outliner, *editor.icons, scene, log,
+    const auto showDetails = connectDetails(context, shaper, font, *main.root, editor, scene,
+                                            sceneHistory, log, defer, reportError);
+    connectOutliner(*editor.outliner, *editor.icons, scene, sceneHistory, log,
                     [&controller, &cameraMoved] {
                         controller.reset();
                         cameraMoved();
                     },
                     {.panel = editor.details, .show = showDetails});
+    sceneHistory.setOnRestored([&editor, &scene, &reportError] {
+        if (const Expected<void> shown = editor.outliner->setItems(outlineOf(scene)); !shown) {
+            reportError(shown.error());
+        }
+        editor.icons->invalidate();
+        editor.details->refresh();
+    });
+    coil::widgets::ActionSet sceneActions;
+    addUndoActions(sceneActions, sceneHistory, log);
 
     if (Expected<void> current = main.rendering->makeCurrent(); !current) {
         return current;
@@ -1631,7 +1701,8 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
         .failure = &shared.failure,
         .drag = drag,
         .onClose = [&glue](coil::platform::WindowId window) { glue.closeRequested(window); },
-        .beforeFrame = [&glue] { return glue.beforeFrame(); }}};
+        .beforeFrame = [&glue] { return glue.beforeFrame(); },
+        .shortcuts = &sceneActions}};
     coil::platform::OwnLoopRunner runner{windows};
     const Expected<void> ran = runner.run(loop);
     // Torn-off windows first (each releasing its surfaces), then the main window's surfaces and
