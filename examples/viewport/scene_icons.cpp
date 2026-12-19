@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <format>
 #include <functional>
 #include <numbers>
 #include <optional>
@@ -279,6 +280,31 @@ coil::core::AutomationInfo SceneIcons::automationInfo() const {
                                       .name = "Scene icons",
                                       .state = coil::core::AutomationState{.hidden = !m_shown},
                                       .actions = {}};
+}
+
+std::vector<coil::core::AutomationPart> SceneIcons::automationParts() const {
+    std::vector<coil::core::AutomationPart> parts;
+    if (!m_shown) {
+        return parts;
+    }
+    const std::vector<Shown> icons = shown();
+    parts.reserve(icons.size());
+    // Nearest first: an icon covers those behind it.
+    for (const Shown& icon : std::views::reverse(icons)) {
+        const coil::foundation::Rect disc{
+            .origin = {.x = icon.centre.x - kSceneIconRadius,
+                       .y = icon.centre.y - kSceneIconRadius},
+            .size = {.width = 2.0F * kSceneIconRadius, .height = 2.0F * kSceneIconRadius}};
+        parts.push_back(coil::core::AutomationPart{
+            .segment = std::format("icon#{}", icon.object->id.value),
+            .info = {.role = coil::core::AutomationRole::Button,
+                     .name = icon.object->name,
+                     .state = {.selected = m_selected == icon.object->id},
+                     .actions = {"press"}},
+            .bounds = fromRoot(disc),
+            .children = {}});
+    }
+    return parts;
 }
 
 } // namespace viewport_demo

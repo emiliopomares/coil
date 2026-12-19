@@ -34,7 +34,8 @@ inline constexpr float kSceneIconRadius = 12.0F;
 /// takes only the points over its icons, so everything else (orbit, pan, zoom) reaches the view.
 /// A primary press on an icon selects its object, nearest first; the pointer over an icon shows a
 /// pointing hand. setShown(false) hides every icon. Automation: role Group, named "Scene icons",
-/// hidden while hidden.
+/// hidden while hidden, with an icon per object in view ("icon#<object id>", role Button, named
+/// after its object, selected with it, offering "press"), nearest first.
 class SceneIcons final : public coil::core::Widget {
 public:
     /// Icons for `scene`'s placed objects, as `camera` sees them. Borrows `scene`, which must
@@ -74,6 +75,7 @@ public:
 protected:
     void paint(coil::render::Painter& painter) const override;
     [[nodiscard]] coil::core::AutomationInfo automationInfo() const override;
+    [[nodiscard]] std::vector<coil::core::AutomationPart> automationParts() const override;
     /// Only over an icon.
     [[nodiscard]] bool hitTest(coil::foundation::Point position) const override;
 

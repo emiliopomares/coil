@@ -201,6 +201,7 @@ Expected<void> LineEditor::showPlaceholder(std::string_view placeholder) {
         return std::unexpected{line.error()};
     }
     m_placeholder = std::move(*line);
+    m_placeholderText = placeholder;
     touch();
     return {};
 }
@@ -720,6 +721,7 @@ void LineEditor::paint(render::Painter& painter) const {
 core::AutomationInfo LineEditor::automationInfo() const {
     return core::AutomationInfo{
         .role = core::AutomationRole::TextField,
+        .name = m_placeholderText, // What it asks for, e.g. "Search".
         .value = m_buffer.text(),
         .state = core::AutomationState{.enabled = isEnabled(), .focused = m_focused},
         .actions = {}};

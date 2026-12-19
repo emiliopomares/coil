@@ -19,10 +19,12 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -413,6 +415,49 @@ TEST(TreeView, IsATreeNamedAfterTheSelectedItem) {
     EXPECT_EQ(node.info.role, AutomationRole::Tree);
     EXPECT_EQ(node.info.name, "Notes");
     EXPECT_TRUE(node.info.state.focused);
+}
+
+/// The node of the part with `segment` among `parts`; fails the test if there is none.
+const coil::core::AutomationNode& partNamed(const std::vector<coil::core::AutomationNode>& parts,
+                                            std::string_view segment) {
+    const auto found =
+        std::ranges::find_if(parts, [segment](const coil::core::AutomationNode& node) {
+            return node.id.value().ends_with(segment);
+        });
+    EXPECT_NE(found, parts.end()) << segment;
+    return found != parts.end() ? *found : parts.front();
+}
+
+TEST(TreeView, ShowsItsRowsToAutomationAsNestedItems) {
+    Harness h;
+    h.pressArrow(kScene);
+    h.pressLabel(kCamera);
+    const coil::core::AutomationNode tree = h.root.automationSnapshot().children.at(0);
+    ASSERT_EQ(tree.children.size(), 2U) << "Scene and Notes";
+    const coil::core::AutomationNode& scene = partNamed(tree.children, "/item#1");
+    EXPECT_TRUE(scene.part);
+    EXPECT_EQ(scene.info.role, AutomationRole::TreeItem);
+    EXPECT_EQ(scene.info.name, "Scene");
+    EXPECT_TRUE(scene.info.state.expanded);
+    EXPECT_EQ(scene.bounds, h.tree->rowBounds(kScene).value_or(Rect{}));
+    // Its arrow, then the rows of its children.
+    ASSERT_EQ(scene.children.size(), 4U);
+    EXPECT_EQ(scene.children.front().info.name, "Fold");
+    EXPECT_EQ(scene.children.front().bounds, h.tree->disclosureBounds(kScene).value_or(Rect{}));
+    const coil::core::AutomationNode& camera = partNamed(scene.children, "/item#2");
+    EXPECT_TRUE(camera.info.state.selected);
+    EXPECT_EQ(camera.info.actions, std::vector<std::string>{"press"});
+}
+
+TEST(TreeView, RowsScrolledOutOfViewAreHiddenFromAutomation) {
+    Harness h;
+    h.pressArrow(kScene);
+    h.pressArrow(kProps);
+    const coil::core::AutomationNode tree = h.root.automationSnapshot().children.at(0);
+    const coil::core::AutomationNode& notes = partNamed(tree.children, "/item#9");
+    EXPECT_EQ(notes.info.name, "Notes");
+    EXPECT_TRUE(notes.info.state.hidden) << "the sixth row, past the view's 100 DIPs";
+    EXPECT_FALSE(partNamed(tree.children, "/item#1").info.state.hidden);
 }
 
 /// The whole scene unfolded: Scene, Camera, Lights, Sun, Fill, Props, Crate, Lid, Notes, in a view

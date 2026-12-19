@@ -3,6 +3,7 @@
 #include "content_icons.hpp"
 #include "content_model.hpp"
 
+#include <coil/core/automation.hpp>
 #include <coil/core/intent.hpp>
 #include <coil/core/routing.hpp>
 #include <coil/core/ui_context.hpp>
@@ -112,11 +113,12 @@ template <typename Event>
 }
 
 /// One line of the folder pane: highlighted under the pointer, clicked by a primary press and
-/// release inside it.
+/// release inside it. Automation: role ListItem, named `name`, offering "press".
 class FolderRow final : public coil::core::Widget {
 public:
-    FolderRow(coil::core::UiContext& context, std::function<void()> onClick)
+    FolderRow(coil::core::UiContext& context, std::string name, std::function<void()> onClick)
         : Widget(context)
+        , m_name{std::move(name)}
         , m_onClick{std::move(onClick)} {}
 
     [[nodiscard]] coil::core::Reply onIntent(const coil::core::RoutedIntent& event) override {
@@ -156,7 +158,12 @@ protected:
         }
     }
 
+    [[nodiscard]] coil::core::AutomationInfo automationInfo() const override {
+        return {.role = coil::core::AutomationRole::ListItem, .name = m_name, .actions = {"press"}};
+    }
+
 private:
+    std::string m_name;
     std::function<void()> m_onClick;
     bool m_hovered = false;
     bool m_pressed = false;
@@ -189,6 +196,8 @@ protected:
 
 /// One content file: a coloured header naming its kind, the kind's icon and the file name. A
 /// primary press and a move of kDragThreshold drags it, shown by the ghost; the release drops it.
+/// Automation: role ListItem, named after the file, described by its kind, offering "drag" (onto
+/// the 3D view) and "menu" (a context menu).
 class ContentCard final : public coil::core::Widget {
 public:
     ContentCard(coil::core::UiContext& context, ContentFile file, const ContentIcons& icons,
@@ -247,6 +256,14 @@ public:
     [[nodiscard]] const ContentFile& file() const noexcept { return m_file; }
 
 protected:
+    [[nodiscard]] coil::core::AutomationInfo automationInfo() const override {
+        return {.role = coil::core::AutomationRole::ListItem,
+                .name = m_file.path.filename().string(),
+                .description = m_file.kind == ContentKind::Texture ? "Texture" : "FBX",
+                .state = {.busy = m_dragging},
+                .actions = {"drag", "menu"}};
+    }
+
     /// Child 0: the header's kind label; child 1: the file name.
     void arrangeContent(Rect contentBounds) override {
         const float left = contentBounds.left();
@@ -548,7 +565,7 @@ Expected<void> ContentBrowser::show(const std::string* problem) {
     }
 
     const auto addRow = [this](std::string text, std::function<void()> onClick) -> Expected<void> {
-        auto row = std::make_unique<FolderRow>(*m_context, std::move(onClick));
+        auto row = std::make_unique<FolderRow>(*m_context, text, std::move(onClick));
         Expected<std::unique_ptr<coil::widgets::Label>> label =
             makeLabel(*m_context, *m_shaper, m_font, kDimText, std::move(text));
         if (!label) {

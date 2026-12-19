@@ -20,8 +20,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <format>
 #include <memory>
 #include <optional>
+#include <string>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -289,6 +291,27 @@ core::AutomationInfo TabStackView::automationInfo() const {
         }
     }
     return info;
+}
+
+std::vector<core::AutomationPart> TabStackView::automationParts() const {
+    std::vector<core::AutomationPart> parts;
+    const TabStack* stack = m_space->model().stack(m_stack);
+    if (stack == nullptr) {
+        return parts;
+    }
+    for (std::size_t i = 0; i < stack->panels.size() && i < m_tabs.size(); ++i) {
+        const PanelId id = stack->panels.at(i);
+        const Panel* panel = m_space->model().panel(id);
+        parts.push_back(
+            core::AutomationPart{.segment = std::format("tab#{}", id.value),
+                                 .info = {.role = core::AutomationRole::Tab,
+                                          .name = panel != nullptr ? panel->title : std::string{},
+                                          .state = {.selected = i == stack->active},
+                                          .actions = {"press"}},
+                                 .bounds = m_tabs.at(i),
+                                 .children = {}});
+    }
+    return parts;
 }
 
 std::optional<std::size_t> TabStackView::tabAt(Point position) const {

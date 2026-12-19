@@ -194,6 +194,10 @@ protected:
     void arrangeContent(foundation::Rect contentBounds) override;
     void paint(render::Painter& painter) const override;
     [[nodiscard]] core::AutomationInfo automationInfo() const override;
+    /// The items with a row ("item#<id>", role TreeItem, offering "press"), each holding the rows
+    /// of its unfolded children and, if it has children, its fold arrow ("disclosure", role
+    /// Button). Rows scrolled out of view are hidden.
+    [[nodiscard]] std::vector<core::AutomationPart> automationParts() const override;
 
 private:
     /// One item, in depth-first order: its subtree is the entries [index + 1, end).
@@ -260,6 +264,9 @@ private:
     [[nodiscard]] core::Reply onEdit(core::EditAction action);
     [[nodiscard]] core::Reply onNavigate(core::NavigationDirection direction);
     void paintRow(render::Painter& painter, std::size_t row) const;
+    /// The parts of the children of entry `parent` (of the roots for none) that have rows.
+    [[nodiscard]] std::vector<core::AutomationPart>
+    partsUnder(std::optional<std::size_t> parent) const;
 
     const render::TextShaper* m_shaper;
     TreeViewStyle m_style;

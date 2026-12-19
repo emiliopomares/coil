@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <format>
 #include <memory>
 #include <numbers>
 #include <optional>
@@ -237,6 +238,37 @@ TEST(SceneIcons, HiddenThereAreNoIconsToSeeOrPress) {
     EXPECT_TRUE(h.view.automationSnapshot().children.at(0).info.state.hidden);
     h.icons->setShown(true);
     EXPECT_TRUE(h.icons->iconCentre(kLamp).has_value());
+}
+
+/// The node of `id`'s icon among the icons' nodes, if it has one.
+std::optional<coil::core::AutomationNode> iconNode(const coil::core::AutomationNode& icons,
+                                                   TreeItemId id) {
+    const auto found =
+        std::ranges::find_if(icons.children, [id](const coil::core::AutomationNode& node) {
+            return node.id.value().ends_with(std::format("/icon#{}", id.value));
+        });
+    return found != icons.children.end() ? std::optional{*found} : std::nullopt;
+}
+
+/// The middle of `rect`.
+Point middleOf(coil::foundation::Rect rect) {
+    return {.x = rect.left() + (rect.size.width / 2.0F),
+            .y = rect.top() + (rect.size.height / 2.0F)};
+}
+
+TEST(SceneIcons, ShowsItsIconsToAutomationByObject) {
+    const Harness h;
+    h.icons->setSelected(kLamp);
+    const coil::core::AutomationNode icons = h.view.automationSnapshot().children.at(0);
+    const std::optional<coil::core::AutomationNode> found = iconNode(icons, kLamp);
+    ASSERT_TRUE(found.has_value());
+    const coil::core::AutomationNode lamp = found.value_or(coil::core::AutomationNode{});
+    EXPECT_EQ(lamp.info.role, coil::core::AutomationRole::Button);
+    EXPECT_TRUE(lamp.info.state.selected);
+    EXPECT_EQ(middleOf(lamp.bounds), h.centreOf(kLamp));
+    EXPECT_FALSE(iconNode(icons, kBehind).has_value()) << "no icon, no node";
+    h.icons->setShown(false);
+    EXPECT_TRUE(h.view.automationSnapshot().children.at(0).children.empty());
 }
 
 TEST(SceneIcons, EveryKindButGroupsHasAShapeInsideTheDisc) {

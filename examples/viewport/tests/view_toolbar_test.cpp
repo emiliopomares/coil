@@ -1,6 +1,7 @@
 // ViewToolbar: navigation buttons floating in the top-right corner of the 3D view.
 #include "view_toolbar.hpp"
 
+#include <coil/core/automation.hpp>
 #include <coil/core/intent.hpp>
 #include <coil/core/routing.hpp>
 #include <coil/core/ui_context.hpp>
@@ -20,6 +21,7 @@
 #include <cstddef>
 #include <memory>
 #include <optional>
+#include <string>
 #include <variant>
 #include <vector>
 
@@ -155,6 +157,22 @@ TEST(ViewToolbar, TheIconsToggleIsLitWhileTheIconsShow) {
     h.toolbar->setIconsShown(false);
     EXPECT_EQ(h.accentMeshes(), 0U);
     EXPECT_TRUE(h.actions.empty()) << "setIconsShown does not report";
+}
+
+TEST(ViewToolbar, ShowsItsButtonsToAutomation) {
+    const Harness h;
+    const coil::core::AutomationNode bar = h.view.automationSnapshot().children.at(0);
+    ASSERT_EQ(bar.children.size(), 4U);
+    const coil::core::AutomationNode& zoom = bar.children.front();
+    const coil::core::AutomationNode& toggle = bar.children.back();
+    EXPECT_TRUE(zoom.id.value().ends_with("/zoom-in"));
+    EXPECT_EQ(zoom.info.name, "Zoom in");
+    EXPECT_EQ(zoom.bounds, h.toolbar->buttonBounds(ViewAction::ZoomIn));
+    EXPECT_EQ(zoom.info.actions, std::vector<std::string>{"press"});
+    EXPECT_TRUE(toggle.id.value().ends_with("/scene-icons"));
+    EXPECT_TRUE(toggle.info.state.checked);
+    h.toolbar->setIconsShown(false);
+    EXPECT_FALSE(h.view.automationSnapshot().children.at(0).children.back().info.state.checked);
 }
 
 TEST(ViewToolbar, HoveringAButtonLightensItAndShowsAPointingHand) {

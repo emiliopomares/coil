@@ -1,5 +1,6 @@
 // DockSpace and TabStackView: tabs, reordering, tear-off and re-dock across windows (SPEC-0053
 // AC4-AC8).
+#include <coil/core/automation.hpp>
 #include <coil/core/intent.hpp>
 #include <coil/core/routing.hpp>
 #include <coil/core/ui_context.hpp>
@@ -24,6 +25,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <format>
 #include <memory>
 #include <optional>
 #include <string>
@@ -333,6 +335,30 @@ TEST(DockSpace, AC4_PressingATabActivatesIt) {
     EXPECT_TRUE(drawsFill(h.main->paint(), rect(55, 4, 44, 2), kAccent));
     EXPECT_EQ(h.lines, std::vector<std::string>{"tab activated: Beta"});
     EXPECT_EQ(h.panelsOf(h.leftStack), (std::vector{h.alpha, h.beta, h.gamma}));
+}
+
+/// The tabs among the nodes of a tab stack view, as "<id> <name> <bounds> <selected>".
+std::vector<std::string> tabsOf(const core::AutomationNode& view) {
+    std::vector<std::string> tabs;
+    for (const core::AutomationNode& node : view.children) {
+        if (node.part && node.info.role == core::AutomationRole::Tab &&
+            node.info.actions == std::vector<std::string>{"press"}) {
+            const Rect at = node.bounds;
+            tabs.push_back(std::format("{} {} ({}, {}, {}, {}){}", node.id.value(), node.info.name,
+                                       at.left(), at.top(), at.size.width, at.size.height,
+                                       node.info.state.selected ? " selected" : ""));
+        }
+    }
+    return tabs;
+}
+
+TEST(DockSpace, EveryTabShowsToAutomationTheActiveOneSelected) {
+    const Harness h;
+    EXPECT_EQ(tabsOf(h.leftView->automationSnapshot()),
+              (std::vector<std::string>{
+                  std::format("panel#0/tab#{} Alpha (4, 4, 49, 22) selected", h.alpha.value),
+                  std::format("panel#0/tab#{} Beta (55, 4, 44, 22)", h.beta.value),
+                  std::format("panel#0/tab#{} Gamma (101, 4, 49, 22)", h.gamma.value)}));
 }
 
 TEST(DockSpace, AC5_DraggingATabAlongItsBarReordersIt) {

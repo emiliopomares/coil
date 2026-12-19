@@ -69,6 +69,9 @@ protected:
     void arrangeContent(foundation::Rect contentBounds) override;
     void paint(render::Painter& painter) const override;
     [[nodiscard]] core::AutomationInfo automationInfo() const override;
+    /// Its tabs ("tab#<panel id>", role Tab, named after the panel, selected while active,
+    /// offering "press"), so that panels in the background can be found and brought forward.
+    [[nodiscard]] std::vector<core::AutomationPart> automationParts() const override;
 
 private:
     struct Press {

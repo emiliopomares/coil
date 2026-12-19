@@ -27,6 +27,7 @@
 #include <cmath>
 #include <cstddef>
 #include <expected>
+#include <format>
 #include <functional>
 #include <iterator>
 #include <memory>
@@ -869,6 +870,52 @@ core::AutomationInfo TreeView::automationInfo() const {
                                 .name = index ? entry(*index).label : std::string{},
                                 .state = core::AutomationState{.focused = m_focused},
                                 .actions = {}};
+}
+
+std::vector<core::AutomationPart> TreeView::automationParts() const {
+    return partsUnder(std::nullopt);
+}
+
+std::vector<core::AutomationPart> TreeView::partsUnder(std::optional<std::size_t> parent) const {
+    std::vector<core::AutomationPart> parts;
+    const foundation::Rect area = contentBounds();
+    const std::size_t end = parent ? entry(*parent).end : m_entries.size();
+    for (std::size_t index = parent ? *parent + 1 : 0; index < end; index = entry(index).end) {
+        const Entry& item = entry(index);
+        const std::optional<std::size_t> row = rowOf(index);
+        if (!row) {
+            continue;
+        }
+        const foundation::Rect rect = rowRect(*row);
+        const bool hidden = rect.bottom() <= area.top() || rect.top() >= area.bottom();
+        const bool open = item.hasChildren(index) && isOpen(index);
+        core::AutomationPart part{.segment = std::format("item#{}", item.id.value),
+                                  .info = {.role = core::AutomationRole::TreeItem,
+                                           .name = item.label,
+                                           .state = {.selected = m_selection.contains(item.id),
+                                                     .expanded = open,
+                                                     .hidden = hidden},
+                                           .actions = {"press"}},
+                                  .bounds = rect,
+                                  .children = {}};
+        if (const std::optional<foundation::Rect> arrow = disclosureBounds(item.id)) {
+            part.children.push_back(
+                core::AutomationPart{.segment = "disclosure",
+                                     .info = {.role = core::AutomationRole::Button,
+                                              .name = open ? "Fold" : "Unfold",
+                                              .state = {.expanded = open, .hidden = hidden},
+                                              .actions = {"press"}},
+                                     .bounds = *arrow,
+                                     .children = {}});
+        }
+        if (open) {
+            std::vector<core::AutomationPart> inside = partsUnder(index);
+            part.children.insert(part.children.end(), std::make_move_iterator(inside.begin()),
+                                 std::make_move_iterator(inside.end()));
+        }
+        parts.push_back(std::move(part));
+    }
+    return parts;
 }
 
 } // namespace coil::widgets

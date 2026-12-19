@@ -13,12 +13,16 @@
 #include <coil/render/painter.hpp>
 #include <coil/render/path.hpp>
 
+#include <algorithm>
+#include <cctype>
 #include <cstddef>
 #include <functional>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <variant>
+#include <vector>
 
 namespace viewport_demo {
 
@@ -209,6 +213,27 @@ coil::core::AutomationInfo ViewToolbar::automationInfo() const {
                                       .name = "View controls",
                                       .state = {},
                                       .actions = {}};
+}
+
+std::vector<coil::core::AutomationPart> ViewToolbar::automationParts() const {
+    std::vector<coil::core::AutomationPart> parts;
+    parts.reserve(kViewActions.size());
+    for (const ViewAction action : kViewActions) {
+        const bool toggle = action == ViewAction::ToggleIcons;
+        std::string segment{nameOf(action)};
+        std::ranges::transform(segment, segment.begin(), [](char letter) {
+            return letter == ' ' ? '-' : static_cast<char>(std::tolower(letter));
+        });
+        parts.push_back(
+            coil::core::AutomationPart{.segment = std::move(segment),
+                                       .info = {.role = coil::core::AutomationRole::Button,
+                                                .name = std::string{nameOf(action)},
+                                                .state = {.checked = toggle && m_iconsShown},
+                                                .actions = {"press"}},
+                                       .bounds = fromRoot(buttonBounds(action)),
+                                       .children = {}});
+    }
+    return parts;
 }
 
 } // namespace viewport_demo

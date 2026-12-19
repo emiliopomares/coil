@@ -109,7 +109,8 @@ protected:
     /// Replaces the text, as if it had been committed, without calling the hooks above. Fails as
     /// Label::create does, changing nothing.
     [[nodiscard]] Expected<void> showText(std::string_view text);
-    /// Shown, dimmed, while the text is empty. Fails as showText does, changing nothing.
+    /// Shown, dimmed, while the text is empty, and the field's automation name. Fails as showText
+    /// does, changing nothing.
     [[nodiscard]] Expected<void> showPlaceholder(std::string_view placeholder);
     /// Commits the text if it changed since the last commit.
     void commit();
@@ -200,6 +201,7 @@ private:
     render::TextLayout m_layout; ///< The text as shown.
     std::vector<Stop> m_stops;
     render::MeasuredText m_placeholder;
+    std::string m_placeholderText;
     std::string m_committed;
     float m_scroll = 0.0F;  ///< Across, with one line.
     float m_scrollY = 0.0F; ///< Down, with several.

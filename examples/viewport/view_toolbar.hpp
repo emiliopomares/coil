@@ -15,6 +15,7 @@
 #include <functional>
 #include <optional>
 #include <string_view>
+#include <vector>
 
 namespace viewport_demo {
 
@@ -37,7 +38,8 @@ inline constexpr std::array<ViewAction, 4> kViewActions{
 /// a child of the Viewport widget) and takes only the points over its pill, so everything else
 /// reaches the view. A button acts on a primary press and release over it (the press captures the
 /// pointer); the pointer over a button lightens it and shows a pointing hand. Automation: role
-/// Group, named "View controls".
+/// Group, named "View controls", with its buttons ("zoom-in", "zoom-out", "reset-view" and
+/// "scene-icons", role Button, offering "press"; the toggle is checked while on).
 class ViewToolbar final : public coil::core::Widget {
 public:
     static constexpr float kButtonSize = 28.0F;
@@ -69,6 +71,7 @@ public:
 protected:
     void paint(coil::render::Painter& painter) const override;
     [[nodiscard]] coil::core::AutomationInfo automationInfo() const override;
+    [[nodiscard]] std::vector<coil::core::AutomationPart> automationParts() const override;
     /// Only over the pill.
     [[nodiscard]] bool hitTest(coil::foundation::Point position) const override;
 

@@ -6,6 +6,8 @@
 #include "scene_outline.hpp"
 #include "viewport_app.hpp"
 
+#include <coil/automation/automation_service.hpp>
+#include <coil/core/automation.hpp>
 #include <coil/core/ui_window.hpp>
 #include <coil/foundation/error.hpp>
 #include <coil/foundation/geometry.hpp>
@@ -280,8 +282,10 @@ struct AppRun {
     /// the newest would keep waking the loop before the next frame is due).
     enum class Pace : std::uint8_t { EveryWait, OncePerFrame };
 
-    AppRun(const Script& script, const Done& done, Pace pace = Pace::EveryWait)
-        : result{launch(script, done, pace)} {}
+    /// With `automation`, the app shows its main window to it.
+    AppRun(const Script& script, const Done& done, Pace pace = Pace::EveryWait,
+           coil::automation::AutomationService* automation = nullptr)
+        : result{launch(script, done, pace, automation)} {}
 
     /// Records what the newest torn-off window's renderer has, if one was opened.
     void seeTornWindow() {
@@ -303,7 +307,8 @@ struct AppRun {
         seen.torn = std::move(torn);
     }
 
-    int launch(const Script& script, const Done& done, Pace pace) {
+    int launch(const Script& script, const Done& done, Pace pace,
+               coil::automation::AutomationService* automation) {
         windows.setWaitHook([this, script, done, pace] {
             ++waits;
             const std::vector<WindowId> ids = windows.windows();
@@ -344,7 +349,7 @@ struct AppRun {
         };
         return viewport_demo::runViewportDemo(
             windows, windows, factory, engine, font, clock, content,
-            [this](std::string_view line) { echoed.emplace_back(line); });
+            [this](std::string_view line) { echoed.emplace_back(line); }, automation);
     }
 
     /// A torn-off window's renderer and the scene draws into it.
@@ -932,6 +937,55 @@ void rightClick(FakeWindowSystem& windows, WindowId window, Point at) {
 std::string samplePath(const std::string& relative) {
     return std::filesystem::canonical(std::filesystem::path{COIL_VIEWPORT_CONTENT_DIR} / relative)
         .string();
+}
+
+/// Every node of `node`'s tree, depth first.
+void flatten(const coil::core::AutomationNode& node, std::vector<coil::core::AutomationNode>& all) {
+    all.push_back(node);
+    for (const coil::core::AutomationNode& child : node.children) {
+        flatten(child, all);
+    }
+}
+
+/// Whether `nodes` has one with `role` named `name`.
+bool hasNode(const std::vector<coil::core::AutomationNode>& nodes, coil::core::AutomationRole role,
+             std::string_view name) {
+    return std::ranges::any_of(nodes, [role, name](const coil::core::AutomationNode& node) {
+        return node.info.role == role && node.info.name == name;
+    });
+}
+
+TEST(ViewportDemo, AgentsSeeTabsRowsIconsButtonsAndCards) {
+    coil::automation::AutomationService automation;
+    std::vector<coil::core::AutomationNode> nodes;
+    const AppRun run{[&automation, &nodes](int /*wait*/, FakeWindowSystem& /*windows*/,
+                                           WindowId /*window*/, const Seen& seen) {
+                         if (nodes.empty() && seen.shows("Main camera")) {
+                             const Expected<coil::core::AutomationNode> tree =
+                                 automation.snapshot();
+                             ASSERT_TRUE(tree.has_value());
+                             flatten(*tree, nodes);
+                         }
+                     },
+                     [&nodes](const Seen& /*seen*/) { return !nodes.empty(); },
+                     AppRun::Pace::OncePerFrame, &automation};
+    using coil::core::AutomationRole;
+    const std::vector<std::pair<AutomationRole, std::string_view>> wanted{
+        {AutomationRole::Tab, "Node editor"},    // A tab in the background.
+        {AutomationRole::Tab, "Console log"},    //
+        {AutomationRole::TreeItem, "Scene"},     // An outliner row.
+        {AutomationRole::Button, "Main camera"}, // Its scene icon.
+        {AutomationRole::Button, "Zoom in"},     // A view button.
+        {AutomationRole::TextField, "Search"},   // The outliner's search field.
+        {AutomationRole::ListItem, "logo.png"}}; // A content card.
+    std::vector<std::string_view> unseen;
+    for (const auto& [role, name] : wanted) {
+        if (!hasNode(nodes, role, name)) {
+            unseen.push_back(name);
+        }
+    }
+    EXPECT_EQ(run.result, 0);
+    EXPECT_EQ(unseen, std::vector<std::string_view>{});
 }
 
 TEST(ContentBrowserDemo, ShowsTheRootsFoldersAndOnlyItsImageAndFbxCards) {
