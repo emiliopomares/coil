@@ -28,6 +28,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -81,7 +82,8 @@ struct App {
                               return std::vector<std::byte>{std::byte{1}, std::byte{2},
                                                             std::byte{3}};
                           },
-                          .audit = [this](std::string_view line) { audited.emplace_back(line); }},
+                          .audit = [this](std::string_view line) { audited.emplace_back(line); },
+                          .now = [this] { return now; }},
             &router, &store);
     }
 
@@ -93,6 +95,16 @@ struct App {
                                             {"method", Value{std::string{method}}},
                                             {"params", params}}});
         return coil::json::parse(server->handle(request)).value_or(Value{});
+    }
+
+    /// A tools/call request of tool `name` with `arguments`, as JSON text.
+    [[nodiscard]] static std::string callRequest(std::string_view name, Map arguments) {
+        return coil::json::serialize(
+            Value{Map{{"jsonrpc", Value{"2.0"}},
+                      {"id", Value{8}},
+                      {"method", Value{"tools/call"}},
+                      {"params", Value{Map{{"name", Value{std::string{name}}},
+                                           {"arguments", Value{std::move(arguments)}}}}}}});
     }
 
     /// The result of calling tool `name` with `arguments`.
@@ -128,6 +140,7 @@ struct App {
     coil::core::CommandRouter router{context, dispatcher, store};
     std::vector<Value> baked;
     std::vector<std::string> audited;
+    std::chrono::steady_clock::time_point now; ///< What the server takes for the time.
     std::unique_ptr<McpServer> server;
 };
 
@@ -150,14 +163,14 @@ TEST(McpServer, IntroducesItselfAndAnswersNoNotification) {
 TEST(McpServer, OffersOnlyTheToolsOfItsTier) {
     const App observe{Tier::Observe};
     EXPECT_EQ(observe.listed(),
-              (std::vector<std::string>{"ui_windows", "ui_snapshot", "ui_find", "ui_screenshot",
-                                        "properties_get", "commands_list"}));
+              (std::vector<std::string>{"ui_windows", "ui_snapshot", "ui_find", "ui_wait_for",
+                                        "ui_screenshot", "properties_get", "commands_list"}));
     EXPECT_TRUE(
         isError(observe.call("ui_perform", {{"id", Value{"root/ok"}}, {"action", Value{"click"}}})))
         << "not at this tier";
     EXPECT_TRUE(observe.log.empty());
     const App command{Tier::Command};
-    EXPECT_EQ(command.listed().size(), 9U) << "ui_perform, properties_set and command_invoke too";
+    EXPECT_EQ(command.listed().size(), 10U) << "ui_perform, properties_set and command_invoke too";
 }
 
 TEST(McpServer, ShowsTheTreeAndFindsWidgets) {
@@ -235,6 +248,82 @@ TEST(McpServer, MalformedMessagesGetJsonRpcErrors) {
     EXPECT_EQ(code(R"({"jsonrpc":"2.0","id":1,"method":"resources/list"})"), -32601);
     EXPECT_EQ(code(R"([1, 2])"), -32600);
     EXPECT_EQ(code(R"({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{}})"), -32602);
+}
+
+/// The result in `answer`, a JSON-RPC answer as text.
+Value resultOf(const std::optional<std::string>& answer) {
+    return coil::json::parse(answer.value_or("")).value_or(Value{}).at("result");
+}
+
+TEST(McpServer, WaitsForAConditionThatHoldsAlready) {
+    const App app{Tier::Observe};
+    const Value met =
+        app.call("ui_wait_for", {{"id", Value{"root/ok"}}, {"until", Value{"enabled"}}});
+    EXPECT_FALSE(isError(met));
+    const std::string text =
+        met.at("content").as<Value::Array>() != nullptr
+            ? met.at("content").as<Value::Array>()->front().at("text").valueOr(std::string{})
+            : std::string{};
+    EXPECT_TRUE(text.contains("\"met\":true")) << text;
+    EXPECT_TRUE(text.contains("root/ok")) << text;
+}
+
+TEST(McpServer, AWaitAnswersOnceTheConditionHolds) {
+    App app{Tier::Observe};
+    const std::string request =
+        App::callRequest("ui_wait_for", {{"id", Value{"root/ok"}}, {"until", Value{"disabled"}}});
+    EXPECT_EQ(app.server->respond(request), std::nullopt) << "not yet";
+    app.now += std::chrono::milliseconds{300};
+    EXPECT_EQ(app.server->respond(request), std::nullopt);
+    EXPECT_TRUE(app.audited.empty()) << "logged once, when it is over";
+    app.ok->setEnabled(false);
+    const Value result = resultOf(app.server->respond(request));
+    EXPECT_FALSE(isError(result));
+    ASSERT_EQ(app.audited.size(), 1U);
+    EXPECT_TRUE(app.audited.front().starts_with("mcp: ui_wait_for"));
+}
+
+TEST(McpServer, AWaitFailsWhenItsTimeIsUp) {
+    App app{Tier::Observe};
+    const std::string request = App::callRequest(
+        "ui_wait_for", {{"id", Value{"root/missing"}}, {"timeout_ms", Value{1000}}});
+    EXPECT_EQ(app.server->respond(request), std::nullopt);
+    app.now += std::chrono::milliseconds{1000};
+    EXPECT_TRUE(isError(resultOf(app.server->respond(request))));
+    EXPECT_EQ(app.server->respond(request), std::nullopt) << "the same message again starts anew";
+    EXPECT_TRUE(isError(app.call("ui_wait_for", {{"id", Value{"root/missing"}}})))
+        << "handle() never waits";
+    EXPECT_TRUE(
+        isError(app.call("ui_wait_for", {{"id", Value{"root/ok"}}, {"until", Value{"soon"}}})))
+        << "an unknown condition";
+    EXPECT_FALSE(isError(
+        app.call("ui_wait_for", {{"id", Value{"root/missing"}}, {"until", Value{"gone"}}})));
+}
+
+/// Whether `server` offers the tool `name`.
+bool offers(const McpServer& server, std::string_view name) {
+    return std::ranges::contains(server.tools(), name);
+}
+
+/// Runs the command `id` through `server` with `args`: whether it failed.
+bool invokeFails(McpServer& server, std::string_view id, const Value& args = Value{}) {
+    return isError(resultOf(server.respond(
+        App::callRequest("command_invoke", {{"id", Value{std::string{id}}}, {"args", args}}))));
+}
+
+TEST(McpServer, CommandsOfferedThroughAutomationComeAndGo) {
+    App app{Tier::Command};
+    McpServer server{app.automation, ServerOptions{.tier = Tier::Command}};
+    EXPECT_FALSE(offers(server, "command_invoke")) << "nothing offered yet";
+    {
+        const coil::automation::ScopedCommands offer{
+            &app.automation, app.router, app.store, {"bake"}};
+        EXPECT_TRUE(offers(server, "command_invoke") && offers(server, "properties_get"));
+        EXPECT_FALSE(invokeFails(server, "bake", Value{"sky"}));
+        EXPECT_EQ(app.baked, std::vector<Value>{Value{"sky"}});
+        EXPECT_TRUE(invokeFails(server, "burn")) << "not allowed";
+    }
+    EXPECT_FALSE(offers(server, "command_invoke")) << "withdrawn";
 }
 
 } // namespace

@@ -85,3 +85,30 @@ screenshots, and for components that can be kept out of them; this records how i
 - **Not yet.** `ui_wait_for` and change notifications, resources and subscriptions, commands in
   the examples, menu items and other parts drawn by one widget as nodes of their own, torn-off and
   popup windows, stdio transport, workspace tools.
+
+## Amendment 2 (2026-12-19): waiting, commands and the stdio transport
+Status: Proposed (2026-12-19), for the user's review. The first three points are built; the last
+waits for approval, as it opens a second way in.
+
+- **Waiting (built).** `ui_wait_for` (Observe tier) waits until a widget, by id or by role and
+  part of its name, meets a condition (exists, gone, enabled, disabled, focused, selected,
+  checked, unchecked, expanded, collapsed, visible, hidden; optionally a value or a name), for at
+  most 20 s. The UI thread never blocks: `McpServer::respond` answers "not yet", and the HTTP
+  transport hands the same message in again every 50 ms until it is answered or its 30 s run out.
+  This takes the place of change notifications, which would need a server-to-client stream.
+- **Parts as nodes (built).** `Widget::automationParts` lets a widget show what it draws itself as
+  nodes under its own id: menu items, menu-bar titles, tree rows and their fold arrows, dock tabs,
+  scene icons. Actions on a part hit its own rectangle. `ui_perform` takes a point inside the
+  widget, modifiers on presses, and the start and button of a drag.
+- **Commands (built).** An application offers its commands and properties through
+  `AutomationService::offerCommands` (or `ScopedCommands`), naming the commands agents may run;
+  the server lists the command and property tools only while there is an offer. The material
+  editor offers its menu actions this way (`undo`, `save`, `export-image`, ...), at the Command
+  tier only, which `--mcp-tier=command` must ask for.
+- **Stdio transport (proposed, not built).** `--mcp-stdio` would read JSON-RPC messages, one per
+  line, from standard input and write the answers to standard output, for clients that start the
+  application themselves (`claude mcp add app -- ./material_editor --mcp-stdio`). Only the process
+  that started the application holds the pipes, so there is no token and no port; the tiers apply
+  as with HTTP. Whatever the examples now print to standard output (logs) would go to standard
+  error in that mode. The reading thread posts each message to the UI thread as the HTTP transport
+  does. Off unless asked for; never both on standard input and a port unless both flags are given.

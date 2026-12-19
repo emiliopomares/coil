@@ -14,6 +14,7 @@
 #include <future>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -119,6 +120,32 @@ TEST(HttpTransport, RefusesRequestsWithoutTheTokenOrFromAnotherSite) {
     local.emplace("Origin", "http://localhost:6274");
     EXPECT_EQ(h.send("1", local).status, 200);
     EXPECT_EQ(h.heard.size(), 1U) << "refused requests never reach the handler";
+}
+
+TEST(HttpTransport, AHandlerWithNoAnswerYetIsAskedAgainUntilItHasOne) {
+    UiThread ui;
+    int asked = 0;
+    auto started = HttpTransport::start(
+        HttpOptions{.token = "secret"},
+        [&ui](std::function<void()> task) { ui.post(std::move(task)); },
+        [&asked](const std::string&) -> std::optional<std::string> {
+            return ++asked < 3 ? std::nullopt : std::optional<std::string>{"{\"done\":true}"};
+        });
+    ASSERT_TRUE(started.has_value());
+    const Answer answer = post(ui, **started, "1", authorized());
+    EXPECT_EQ(answer.status, 200);
+    EXPECT_EQ(answer.body, "{\"done\":true}");
+    EXPECT_EQ(asked, 3);
+}
+
+TEST(HttpTransport, AnAnswerThatNeverComesTimesOut) {
+    UiThread ui;
+    auto started = HttpTransport::start(
+        HttpOptions{.token = "secret", .timeout = std::chrono::milliseconds{200}},
+        [&ui](std::function<void()> task) { ui.post(std::move(task)); },
+        [](const std::string&) -> std::optional<std::string> { return std::nullopt; });
+    ASSERT_TRUE(started.has_value());
+    EXPECT_EQ(post(ui, **started, "1", authorized()).status, 503);
 }
 
 TEST(HttpTransport, MakesATokenWhenGivenNone) {

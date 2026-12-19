@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 
 namespace coil::mcp_http {
@@ -29,8 +30,10 @@ class HttpTransport {
 public:
     /// Runs a task on the UI thread, e.g. tasks::UiTaskQueue::post.
     using Post = std::function<void(std::function<void()>)>;
-    /// One JSON-RPC message in, the answer out (empty for none), on the UI thread.
-    using Handler = std::function<std::string(const std::string&)>;
+    /// One JSON-RPC message in, the answer out (empty for none), on the UI thread. Nullopt: no
+    /// answer yet (e.g. a wait whose condition does not hold yet); the same message is handed in
+    /// again about 50 ms later, until there is an answer or the request times out (503).
+    using Handler = std::function<std::optional<std::string>(const std::string&)>;
 
     /// Starts listening. Fails with Unavailable if the port cannot be had.
     [[nodiscard]] static Expected<std::unique_ptr<HttpTransport>> start(HttpOptions options,

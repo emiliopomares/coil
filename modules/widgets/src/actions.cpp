@@ -5,9 +5,11 @@
 #include <coil/widgets/context_menu.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <format>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -105,6 +107,32 @@ std::string ActionSet::hint(MenuCommand id) const {
     }
     return action->shortcut ? std::format("{} ({})", action->label, shortcutText(*action->shortcut))
                             : action->label;
+}
+
+std::vector<platform::MenuCommand> ActionSet::ids() const {
+    std::vector<platform::MenuCommand> all;
+    all.reserve(m_actions.size());
+    for (const Action& action : m_actions) {
+        all.push_back(action.id);
+    }
+    return all;
+}
+
+std::string commandIdOf(std::string_view label) {
+    std::string id;
+    bool gap = false;
+    for (const char letter : label) {
+        if (std::isalnum(static_cast<unsigned char>(letter)) != 0) {
+            if (gap && !id.empty()) {
+                id.push_back('-');
+            }
+            id.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(letter))));
+            gap = false;
+        } else {
+            gap = true;
+        }
+    }
+    return id;
 }
 
 } // namespace coil::widgets

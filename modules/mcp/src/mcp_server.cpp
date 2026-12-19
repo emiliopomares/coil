@@ -10,7 +10,9 @@
 #include <coil/mcp/mcp_server.hpp>
 #include <coil/platform/input_source.hpp>
 
+#include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -225,6 +227,71 @@ void collect(const core::AutomationNode& node, std::string_view role, std::strin
     }
 }
 
+/// The first node of `node`'s tree whose role is `role` (if not empty) and whose name holds `name`
+/// (if not empty).
+std::optional<core::AutomationNode> firstNode(const core::AutomationNode& node,
+                                              std::string_view role, std::string_view name) {
+    const bool roleFits = role.empty() || core::toString(node.info.role) == role;
+    const bool nameFits = name.empty() || node.info.name.contains(name);
+    if (roleFits && nameFits) {
+        return node;
+    }
+    for (const core::AutomationNode& child : node.children) {
+        if (std::optional<core::AutomationNode> found = firstNode(child, role, name)) {
+            return found;
+        }
+    }
+    return std::nullopt;
+}
+
+/// `value` as text: a string as it is, a number as JSON writes it, a boolean as true or false.
+std::string textOf(const core::AutomationValue& value) {
+    if (const auto* string = std::get_if<std::string>(&value)) {
+        return *string;
+    }
+    if (const auto* number = std::get_if<double>(&value)) {
+        return json::serialize(Value{*number});
+    }
+    if (const auto* flag = std::get_if<bool>(&value)) {
+        return *flag ? "true" : "false";
+    }
+    return {};
+}
+
+/// The conditions ui_wait_for knows.
+constexpr std::array kConditions{"exists",   "gone",      "enabled", "disabled",
+                                 "focused",  "selected",  "checked", "unchecked",
+                                 "expanded", "collapsed", "visible", "hidden"};
+
+/// Whether `node` (none: it is not there) meets `until`, one of kConditions, and has `value` and
+/// a name holding `name` where they are not empty.
+bool meets(const std::optional<core::AutomationNode>& node, std::string_view until,
+           std::string_view value, std::string_view name) {
+    if (until == "gone") {
+        return !node.has_value();
+    }
+    if (!node) {
+        return false;
+    }
+    const core::AutomationState& state = node->info.state;
+    const bool fits = (value.empty() || textOf(node->info.value) == value) &&
+                      (name.empty() || node->info.name.contains(name));
+    const std::array<std::pair<std::string_view, bool>, 11> flags{{{"exists", true},
+                                                                   {"enabled", state.enabled},
+                                                                   {"disabled", !state.enabled},
+                                                                   {"focused", state.focused},
+                                                                   {"selected", state.selected},
+                                                                   {"checked", state.checked},
+                                                                   {"unchecked", !state.checked},
+                                                                   {"expanded", state.expanded},
+                                                                   {"collapsed", !state.expanded},
+                                                                   {"visible", !state.hidden},
+                                                                   {"hidden", state.hidden}}};
+    const auto* const flag =
+        std::ranges::find(flags, until, &std::pair<std::string_view, bool>::first);
+    return fits && flag != flags.end() && flag->second;
+}
+
 } // namespace
 
 Value toValue(const core::AutomationNode& node, int depth) {
@@ -371,6 +438,27 @@ void McpServer::addTools() {
                      arguments.at("name").valueOr(std::string{}), kMost, found);
              return Value{Map{{"nodes", Value{std::move(found)}}}};
          }});
+    Map waitArguments = findArguments;
+    waitArguments.insert_or_assign(
+        "until", property("string", "What must hold: exists (default), gone, enabled, disabled, "
+                                    "focused, selected, checked, unchecked, expanded, collapsed, "
+                                    "visible or hidden"));
+    waitArguments.insert_or_assign(
+        "value", property("string", "Also: the widget's value, as text, is this"));
+    waitArguments.insert_or_assign(
+        "name_contains", property("string", "Also: the widget's name holds this (with id)"));
+    waitArguments.insert_or_assign(
+        "timeout_ms", property("number", "How long to wait at most: 5000 by default, 20000 at "
+                                         "most"));
+    m_tools.push_back(
+        {.name = "ui_wait_for",
+         .description = "Waits until a widget (by id, or the first by role and part of its name) "
+                        "meets a condition, while the application runs on, e.g. for a dialog to "
+                        "open or a result to show after an action. Answers with the widget, or "
+                        "fails when the time is up.",
+         .inputSchema = objectSchema(waitArguments),
+         .tier = Tier::Observe,
+         .run = [this](const Value& arguments) { return waitFor(arguments); }});
     if (m_options.encodePng) {
         m_tools.push_back(
             {.name = "ui_screenshot",
@@ -419,7 +507,7 @@ void McpServer::addTools() {
                        .inputSchema = objectSchema(performArguments, {"id", "action"}),
                        .tier = Tier::Interact,
                        .run = [this](const Value& arguments) { return perform(arguments); }});
-    if (m_properties != nullptr) {
+    {
         m_tools.push_back(
             {.name = "properties_get",
              .description = "The value at a property path, such as commands.<id>.progress.",
@@ -427,9 +515,10 @@ void McpServer::addTools() {
                  objectSchema({{"path", property("string", "The property's path")}}, {"path"}),
              .tier = Tier::Observe,
              .run = [this](const Value& arguments) -> Expected<Value> {
-                 return Value{Map{
-                     {"value", m_properties->get(arguments.at("path").valueOr(std::string{}))}}};
-             }});
+                 return Value{
+                     Map{{"value", store()->get(arguments.at("path").valueOr(std::string{}))}}};
+             },
+             .available = [this] { return store() != nullptr; }});
         m_tools.push_back(
             {.name = "properties_set",
              .description = "Sets the value at a property path.",
@@ -443,16 +532,27 @@ void McpServer::addTools() {
                  if (path.empty()) {
                      return foundation::makeUnexpected(ErrorCode::InvalidArgument, "no path");
                  }
-                 m_properties->set(path, arguments.at("value"));
+                 store()->set(path, arguments.at("value"));
                  return Value{Map{{"set", text(path)}}};
-             }});
+             },
+             .available = [this] { return store() != nullptr; }});
     }
 }
 
+core::CommandRouter* McpServer::router() const {
+    return m_commands != nullptr ? m_commands : m_automation->commands();
+}
+
+core::PropertyStore* McpServer::store() const {
+    return m_properties != nullptr ? m_properties : m_automation->properties();
+}
+
+bool McpServer::isAllowed(std::string_view id) const {
+    return m_commands != nullptr ? m_options.commands.contains(id)
+                                 : m_automation->allowedCommands().contains(id);
+}
+
 void McpServer::addCommandTools() {
-    if (m_commands == nullptr) {
-        return;
-    }
     m_tools.push_back(
         {.name = "commands_list",
          .description = "The commands an agent may run, and whether each is running.",
@@ -460,14 +560,15 @@ void McpServer::addCommandTools() {
          .tier = Tier::Observe,
          .run = [this](const Value&) -> Expected<Value> {
              Array listed;
-             for (const std::string& id : m_commands->commands()) {
-                 if (m_options.commands.contains(id)) {
+             for (const std::string& id : router()->commands()) {
+                 if (isAllowed(id)) {
                      listed.emplace_back(
-                         Map{{"id", text(id)}, {"running", Value{m_commands->isRunning(id)}}});
+                         Map{{"id", text(id)}, {"running", Value{router()->isRunning(id)}}});
                  }
              }
              return Value{Map{{"commands", Value{std::move(listed)}}}};
-         }});
+         },
+         .available = [this] { return router() != nullptr; }});
     m_tools.push_back(
         {.name = "command_invoke",
          .description = "Starts a command with arguments. It runs on its own; follow it with "
@@ -479,16 +580,17 @@ void McpServer::addCommandTools() {
          .tier = Tier::Command,
          .run = [this](const Value& arguments) -> Expected<Value> {
              const std::string id = arguments.at("id").valueOr(std::string{});
-             if (!m_options.commands.contains(id)) {
+             if (!isAllowed(id)) {
                  return foundation::makeUnexpected(ErrorCode::NotFound,
                                                    std::format("no command \"{}\" for agents", id));
              }
-             if (Expected<void> sent = m_commands->send({.id = id, .args = arguments.at("args")});
+             if (Expected<void> sent = router()->send({.id = id, .args = arguments.at("args")});
                  !sent) {
                  return std::unexpected{sent.error()};
              }
              return Value{Map{{"started", text(id)}}};
-         }});
+         },
+         .available = [this] { return router() != nullptr; }});
 }
 
 Expected<Value> McpServer::screenshot(const Value& arguments) {
@@ -543,7 +645,7 @@ Expected<Value> McpServer::perform(const Value& arguments) {
 std::vector<std::string> McpServer::tools() const {
     std::vector<std::string> names;
     for (const Tool& tool : m_tools) {
-        if (tool.tier <= m_options.tier) {
+        if (offers(tool)) {
             names.push_back(tool.name);
         }
     }
@@ -555,11 +657,22 @@ Value McpServer::callTool(const Value& params) {
     const Value& arguments = params.at("arguments");
     Expected<Value> outcome = foundation::makeUnexpected(
         ErrorCode::NotFound, std::format("no tool \"{}\" at this tier", name));
+    const bool waits = name == "ui_wait_for";
+    if (waits) {
+        const auto since = m_waits.try_emplace(m_message, now()).first->second;
+        m_waited = std::chrono::duration_cast<std::chrono::milliseconds>(now() - since);
+    }
     for (const Tool& tool : m_tools) {
-        if (tool.name == name && tool.tier <= m_options.tier) {
+        if (tool.name == name && offers(tool)) {
             outcome = tool.run(arguments.isNull() ? Value{Map{}} : arguments);
             break;
         }
+    }
+    if (m_pending) {
+        return Value{}; // Not yet: asked again later, and logged once it is over.
+    }
+    if (waits) {
+        m_waits.erase(m_message);
     }
     if (m_options.audit) {
         m_options.audit(std::format(
@@ -589,7 +702,7 @@ Value McpServer::answer(std::string_view method, const Value& params, bool& fail
     if (method == "tools/list") {
         Array listed;
         for (const Tool& tool : m_tools) {
-            if (tool.tier <= m_options.tier) {
+            if (offers(tool)) {
                 listed.emplace_back(Map{{"name", text(tool.name)},
                                         {"description", text(tool.description)},
                                         {"inputSchema", tool.inputSchema}});
@@ -608,7 +721,66 @@ Value McpServer::answer(std::string_view method, const Value& params, bool& fail
     return Value{kMethodNotFound};
 }
 
+Expected<Value> McpServer::waitFor(const Value& arguments) {
+    const std::string until = arguments.at("until").valueOr(std::string{"exists"});
+    if (!std::ranges::contains(kConditions, until)) {
+        return foundation::makeUnexpected(ErrorCode::InvalidArgument,
+                                          std::format("unknown condition \"{}\"", until));
+    }
+    constexpr float kDefault = 5'000.0F;
+    constexpr float kMost = 20'000.0F;
+    const auto timeout = std::chrono::milliseconds{static_cast<std::int64_t>(std::clamp(
+        arguments.at("timeout_ms").isNull() ? kDefault : number(arguments.at("timeout_ms")), 0.0F,
+        kMost))};
+    std::optional<core::AutomationNode> node;
+    if (const auto* id = arguments.at("id").as<std::string>()) {
+        if (Expected<core::AutomationNode> found = m_automation->find(*id, window(arguments))) {
+            node = std::move(*found);
+        }
+    } else if (const Expected<core::AutomationNode> tree =
+                   m_automation->snapshot(window(arguments))) {
+        node = firstNode(*tree, arguments.at("role").valueOr(std::string{}),
+                         arguments.at("name").valueOr(std::string{}));
+    } else {
+        return std::unexpected{tree.error()};
+    }
+    if (meets(node, until, arguments.at("value").valueOr(std::string{}),
+              arguments.at("name_contains").valueOr(std::string{}))) {
+        Map met{{"met", Value{true}}, {"waited_ms", Value{std::int64_t{m_waited.count()}}}};
+        if (node) {
+            met.insert_or_assign("node", toValue(*node, 0));
+        }
+        return Value{std::move(met)};
+    }
+    if (m_mayWait && m_waited < timeout) {
+        m_pending = true;
+        return Value{};
+    }
+    return foundation::makeUnexpected(
+        ErrorCode::Unavailable,
+        std::format("\"{}\" did not hold within {} ms", until, timeout.count()));
+}
+
+bool McpServer::offers(const Tool& tool) const {
+    return tool.tier <= m_options.tier && (!tool.available || tool.available());
+}
+
+std::chrono::steady_clock::time_point McpServer::now() const {
+    return m_options.now ? m_options.now() : std::chrono::steady_clock::now();
+}
+
 std::string McpServer::handle(std::string_view message) {
+    return answerMessage(message, false).value_or(std::string{});
+}
+
+std::optional<std::string> McpServer::respond(std::string_view message) {
+    return answerMessage(message, true);
+}
+
+std::optional<std::string> McpServer::answerMessage(std::string_view message, bool mayWait) {
+    m_message = message;
+    m_mayWait = mayWait;
+    m_pending = false;
     const Expected<Value> parsed = json::parse(message);
     if (!parsed) {
         return json::serialize(rpcError(Value{}, kParseError, "parse error"));
@@ -626,6 +798,9 @@ std::string McpServer::handle(std::string_view message) {
     }
     bool failed = false;
     Value result = answer(*method, parsed->at("params"), failed);
+    if (m_pending) {
+        return std::nullopt;
+    }
     if (failed) {
         const std::int64_t code = result.valueOr(kMethodNotFound);
         return json::serialize(

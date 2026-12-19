@@ -7,6 +7,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace coil::widgets {
@@ -69,8 +70,15 @@ public:
     /// The action's label with its shortcut, if any: "Undo (⌘Z)". Empty for an unknown id.
     [[nodiscard]] std::string hint(platform::MenuCommand id) const;
 
+    /// The ids of the actions, in the order they were added.
+    [[nodiscard]] std::vector<platform::MenuCommand> ids() const;
+
 private:
     std::vector<Action> m_actions;
 };
+
+/// The command id of an action labelled `label`: its words in lower case joined by '-', e.g.
+/// "save-as" for "Save As...".
+[[nodiscard]] std::string commandIdOf(std::string_view label);
 
 } // namespace coil::widgets

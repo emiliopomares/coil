@@ -108,6 +108,18 @@ TEST(ActionSet, MakesMenusInGroupsWithTheStateOfTheMoment) {
     EXPECT_EQ(menus, expected);
 }
 
+TEST(ActionSet, ListsItsIdsAndNamesCommandsAfterLabels) {
+    EXPECT_EQ(coil::widgets::commandIdOf("Save As..."), "save-as");
+    EXPECT_EQ(coil::widgets::commandIdOf("Undo"), "undo");
+    EXPECT_EQ(coil::widgets::commandIdOf("  Add  Node 2 "), "add-node-2");
+    EXPECT_EQ(coil::widgets::commandIdOf("..."), "");
+    coil::widgets::ActionSet actions;
+    actions.add({.id = {.value = 7}, .label = "A", .run = [] {}});
+    actions.add({.id = {.value = 3}, .label = "B", .run = [] {}});
+    EXPECT_EQ(actions.ids(),
+              (std::vector<coil::platform::MenuCommand>{{.value = 7}, {.value = 3}}));
+}
+
 TEST(ActionSet, AlternateShortcutsRunAnActionAndAreNotShown) {
     ActionSet actions;
     int runs = 0;

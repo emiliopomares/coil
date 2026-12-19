@@ -81,7 +81,7 @@
 | 6.3 | `mcp`: JSON-RPC and the tools, by tier, with an audit log |
 | 6.4 | `mcp_http`: loopback, token and Origin checks |
 | 6.5 | `--mcp` in every example |
-| 6.6 | `ui_wait_for` and notifications, commands in the examples, stdio; tree rows, all tabs, the viewport's icons and view buttons as nodes |
+| 6.6 | `ui_wait_for`, commands in the examples, tree rows, all tabs, the viewport's icons and view buttons as nodes; the stdio transport waits for ADR-0016 Amendment 2 |
 
 ### 7. What a Unity-like editor needs from its interface
 The engine's own side (play mode, assets, scenes, scripting) is not Coil's. These are what its
@@ -139,5 +139,6 @@ A step is listed here once its commit is on `main`, so the list and the gates ag
 | 6.1–6.5 | Agents over MCP (ADR-0016 Amendment 1): every example takes `--mcp`; an agent can read the semantic tree, act on widgets as a user would (their shortcuts included) and take screenshots in which widgets hidden from them are covered. Checked end to end with the widget gallery and the material editor run headless and driven over HTTP |
 | 6.6 (part 1) | Menu items, open submenus and menu-bar titles are nodes of their own (`Widget::automationParts`); `ui_perform` takes a point inside the widget, modifiers on presses, and the start and button of a drag |
 | 6.6 (part 2) | What an agent driving `viewport` found it could not see: the rows of every `TreeView` (with their fold arrows), every tab of a dock stack, the scene icons (by object) and the view buttons, the content cards and folders; a text field is named after its placeholder |
+| 6.6 (part 3) | `ui_wait_for` waits, without blocking the UI thread, until a widget meets a condition (the HTTP transport asks again every 50 ms); applications offer commands through `AutomationService::offerCommands`, and `material_editor` offers its menu actions (`undo`, `save`, `export-image`, ...) at the Command tier. Stdio is proposed in ADR-0016 Amendment 2, not built; change notifications are left out, `ui_wait_for` stands in for them |
 | 7.1 | Done: `core::UndoHistory` records what the application changed, with groups, steps that join while a value is dragged, and the saved point. `material_editor` keeps its history there now; in `viewport` the outliner's renames and moves and the details' edits are undone with Cmd/Ctrl+Z and redone with Cmd/Ctrl+Shift+Z. Not yet: Edit menus in `viewport`, a panel listing the history |
 | 5.9 (part 1) | Touch, pens and gamepads. Each finger and each pen is a pointer of its own, which says what kind it is (`PointerKind`) and how hard it presses; gamepad buttons are bound like keys, and by default move the focus, activate and cancel. Not yet: pinching and panning with two fingers, sticks, repeating a held button, and checking it on a real touch screen, pen or gamepad |

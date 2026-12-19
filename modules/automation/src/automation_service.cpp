@@ -1,5 +1,7 @@
 #include <coil/automation/automation_service.hpp>
 #include <coil/core/automation.hpp>
+#include <coil/core/command_router.hpp>
+#include <coil/core/property_store.hpp>
 #include <coil/core/ui_context.hpp>
 #include <coil/core/ui_window.hpp>
 #include <coil/core/widget.hpp>
@@ -15,8 +17,10 @@
 #include <cstdint>
 #include <expected>
 #include <format>
+#include <functional>
 #include <iterator>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -282,6 +286,20 @@ Expected<void> AutomationService::perform(std::string_view id, const Action& act
     }
     }
     return makeUnexpected(ErrorCode::InvalidArgument, "unknown action");
+}
+
+void AutomationService::offerCommands(core::CommandRouter& commands,
+                                      core::PropertyStore& properties,
+                                      std::set<std::string, std::less<>> allowed) {
+    m_commands = &commands;
+    m_properties = &properties;
+    m_allowed = std::move(allowed);
+}
+
+void AutomationService::withdrawCommands() noexcept {
+    m_commands = nullptr;
+    m_properties = nullptr;
+    m_allowed.clear();
 }
 
 Expected<Image> AutomationService::screenshot(std::string_view window) {

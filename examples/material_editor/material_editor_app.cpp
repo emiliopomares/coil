@@ -30,6 +30,7 @@
 #include <coil/platform/menu_bar.hpp>
 #include <coil/platform/window_system.hpp>
 #include <coil/render/render_backend.hpp>
+#include <coil/tasks/async_result.hpp>
 #include <coil/widgets/actions.hpp>
 #include <coil/widgets/context_menu.hpp>
 #include <coil/widgets/menu_strip.hpp>
@@ -40,12 +41,14 @@
 #include <coil/widgets/tooltip_layer.hpp>
 #include <coil/widgets/widget_inspector.hpp>
 
+#include <algorithm>
 #include <cstdio>
 #include <expected>
 #include <format>
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -224,7 +227,32 @@ private:
     coil::render::RenderBackend* m_renderer;
 };
 
-/// The material editor around its canvas: files, actions, menus and the tool bar.
+/// Adds each action of `actions` to `router` as a command named commandIdOf(its label) (one that is
+/// taken already is left out), and returns their ids, to offer to agents. A command runs its
+/// action if it is enabled then, and gives whether it did. `actions` must outlive the commands.
+std::set<std::string, std::less<>> addAsCommands(const coil::widgets::ActionSet& actions,
+                                                 coil::core::CommandRouter& router) {
+    std::set<std::string, std::less<>> added;
+    const std::vector<std::string> taken = router.commands();
+    for (const coil::platform::MenuCommand id : actions.ids()) {
+        const coil::widgets::Action* const action = actions.find(id);
+        std::string name =
+            action != nullptr ? coil::widgets::commandIdOf(action->label) : std::string{};
+        if (name.empty() || std::ranges::contains(taken, name) || added.contains(name)) {
+            continue;
+        }
+        router.add(name, [&actions, id](const coil::core::Command& /*command*/,
+                                        const coil::core::CommandContext& /*call*/) {
+            return coil::tasks::AsyncResult<coil::foundation::Value>::ready(
+                coil::foundation::Value{actions.run(id)});
+        });
+        added.insert(std::move(name));
+    }
+    return added;
+}
+
+/// The material editor around its canvas: files, actions, menus and the tool bar. Agents may run
+/// its actions as commands (addAsCommands) while it lives.
 class MaterialDesk final : public Desk {
 public:
     MaterialDesk(coil::core::UiContext& context, const AppServices& services, Document& document,
@@ -273,6 +301,8 @@ public:
                 const auto* const part = value.as<double>();
                 status->setProgress(part != nullptr ? std::optional{*part} : std::nullopt);
             });
+        m_offer.emplace(services.automation, m_commands, m_state,
+                        addAsCommands(actions, m_commands));
     }
 
     /// Where dialogs take the focus; set once the window exists.
@@ -355,6 +385,8 @@ private:
     coil::core::CommandRouter m_commands;
     coil::core::PropertyStore::Binding m_progress; ///< The status bar's.
     FileCommands m_files;
+    /// Its actions offered to agents; goes before the commands.
+    std::optional<coil::automation::ScopedCommands> m_offer;
     std::string m_title;
     bool m_menuHasFocus = false;
     bool m_quit = false;

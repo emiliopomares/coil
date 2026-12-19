@@ -1,6 +1,8 @@
 #pragma once
 
 #include <coil/core/automation.hpp>
+#include <coil/core/command_router.hpp>
+#include <coil/core/property_store.hpp>
 #include <coil/core/ui_context.hpp>
 #include <coil/core/ui_window.hpp>
 #include <coil/foundation/error.hpp>
@@ -11,6 +13,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -110,6 +113,23 @@ public:
     /// The pointer that actions move, apart from every real one.
     static constexpr platform::PointerId kVirtualPointer{.value = 0x7A00'0000'0000'0001U};
 
+    /// What the application lets agents run and read (ADR-0016): its commands with ids in
+    /// `allowed`, and its properties. Replaces an earlier offer. Both must outlive the offer (see
+    /// ScopedCommands).
+    void offerCommands(core::CommandRouter& commands, core::PropertyStore& properties,
+                       std::set<std::string, std::less<>> allowed);
+    /// Takes the offer back.
+    void withdrawCommands() noexcept;
+
+    /// The offered commands and properties; null while nothing is offered.
+    [[nodiscard]] core::CommandRouter* commands() const noexcept { return m_commands; }
+
+    [[nodiscard]] core::PropertyStore* properties() const noexcept { return m_properties; }
+
+    [[nodiscard]] const std::set<std::string, std::less<>>& allowedCommands() const noexcept {
+        return m_allowed;
+    }
+
 private:
     struct Entry {
         std::string name;
@@ -124,6 +144,37 @@ private:
 
     InputSink m_sink;
     std::vector<Entry> m_windows;
+    core::CommandRouter* m_commands = nullptr;
+    core::PropertyStore* m_properties = nullptr;
+    std::set<std::string, std::less<>> m_allowed;
+};
+
+/// Offers an application's commands to automation while it lives (offerCommands at construction,
+/// if there is a service; withdrawCommands at destruction).
+class ScopedCommands {
+public:
+    /// Preconditions: `commands` and `properties` outlive this object.
+    ScopedCommands(AutomationService* service, core::CommandRouter& commands,
+                   core::PropertyStore& properties, std::set<std::string, std::less<>> allowed)
+        : m_service{service} {
+        if (m_service != nullptr) {
+            m_service->offerCommands(commands, properties, std::move(allowed));
+        }
+    }
+
+    ScopedCommands(const ScopedCommands&) = delete;
+    ScopedCommands& operator=(const ScopedCommands&) = delete;
+    ScopedCommands(ScopedCommands&&) = delete;
+    ScopedCommands& operator=(ScopedCommands&&) = delete;
+
+    ~ScopedCommands() {
+        if (m_service != nullptr) {
+            m_service->withdrawCommands();
+        }
+    }
+
+private:
+    AutomationService* m_service;
 };
 
 /// Shows a window to automation while it lives: adds it at construction, if there is a service,

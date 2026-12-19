@@ -91,7 +91,7 @@ AgentAccess::start(const Options& options, std::string_view name,
         [self](std::function<void()> task) {
             self->m_queue.post(coil::tasks::UiTask{std::move(task)});
         },
-        [self](const std::string& message) { return self->m_server.handle(message); });
+        [self](const std::string& message) { return self->m_server.respond(message); });
     if (!transport) {
         return std::unexpected{transport.error()};
     }

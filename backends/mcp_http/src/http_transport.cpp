@@ -14,6 +14,7 @@
 #include <format>
 #include <future>
 #include <memory>
+#include <optional>
 #include <random>
 #include <string>
 #include <string_view>
@@ -80,21 +81,35 @@ struct HttpTransport::Impl {
             response.status = kForbidden;
             return;
         }
-        const auto answer = std::make_shared<std::promise<std::string>>();
-        std::future<std::string> future = answer->get_future();
-        post([answer, body = request.body, handler = handle, stop = stopping] {
-            answer->set_value(stop->load() ? std::string{} : handler(body));
-        });
+        // Handed to the UI thread until it answers: a handler that cannot answer yet (nullopt) is
+        // asked again kRetry later, until the request times out.
         constexpr auto kPoll = std::chrono::milliseconds{50};
-        auto waited = std::chrono::milliseconds{0};
-        while (future.wait_for(kPoll) != std::future_status::ready) {
-            waited += kPoll;
-            if (stopping->load() || waited >= options.timeout) {
-                response.status = kUnavailable;
-                return;
+        constexpr auto kRetry = std::chrono::milliseconds{50};
+        const auto deadline = std::chrono::steady_clock::now() + options.timeout;
+        std::optional<std::string> answered;
+        while (!answered) {
+            const auto answer = std::make_shared<std::promise<std::optional<std::string>>>();
+            std::future<std::optional<std::string>> future = answer->get_future();
+            post([answer, body = request.body, handler = handle, stop = stopping] {
+                answer->set_value(stop->load() ? std::optional<std::string>{std::string{}}
+                                               : handler(body));
+            });
+            while (future.wait_for(kPoll) != std::future_status::ready) {
+                if (stopping->load() || std::chrono::steady_clock::now() >= deadline) {
+                    response.status = kUnavailable;
+                    return;
+                }
+            }
+            answered = future.get();
+            if (!answered) {
+                if (stopping->load() || std::chrono::steady_clock::now() + kRetry >= deadline) {
+                    response.status = kUnavailable;
+                    return;
+                }
+                std::this_thread::sleep_for(kRetry);
             }
         }
-        std::string body = future.get();
+        std::string body = std::move(*answered);
         if (body.empty()) {
             response.status = kAccepted;
             return;
