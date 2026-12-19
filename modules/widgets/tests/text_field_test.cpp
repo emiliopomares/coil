@@ -306,6 +306,22 @@ TEST(TextField, CutCopyAndPasteUseTheClipboard) {
     EXPECT_EQ(h.field->text(), "") << "pasting is one step";
 }
 
+TEST(TextField, UndoWorksOnWhatWasTypedAndThenLeavesItToTheApplication) {
+    Harness h{"abc"};
+    h.focus();
+    EXPECT_FALSE(h.edit(EditAction::Undo)) << "nothing typed: the application's undo";
+    h.type("d");
+    EXPECT_TRUE(h.edit(EditAction::Undo));
+    EXPECT_EQ(h.field->text(), "abc");
+    EXPECT_FALSE(h.edit(EditAction::Undo)) << "back where it was committed";
+    h.type("x"); // In place of the text, all selected when it took the focus.
+    h.send(Activate{.window = {}});
+    EXPECT_EQ(h.commits, std::vector<std::string>{"x"});
+    EXPECT_FALSE(h.edit(EditAction::Undo)) << "a commit is the application's to undo";
+    EXPECT_FALSE(h.edit(EditAction::Redo));
+    EXPECT_EQ(h.field->text(), "x");
+}
+
 TEST(TextField, WithoutAWorkingClipboardNothingIsLost) {
     Harness h{"abc"};
     h.focus();

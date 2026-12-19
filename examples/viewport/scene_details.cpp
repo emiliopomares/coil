@@ -10,8 +10,12 @@
 #include <coil/widgets/number_field.hpp>
 #include <coil/widgets/tree_view.hpp>
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <format>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -102,6 +106,59 @@ assetRow(std::string name, AssetSlot slot, ContentKind kind, const std::vector<S
             .isEnabled = nullptr};
 }
 
+/// `part` of `object`.
+Vec3 transformOf(const SceneObject& object, TransformPart part) {
+    switch (part) {
+    case TransformPart::Position:
+        return object.position.value_or(Vec3{});
+    case TransformPart::Rotation:
+        return object.rotation;
+    case TransformPart::Scale:
+        return object.scale;
+    }
+    return Vec3{};
+}
+
+/// A transform row for several objects: the last one's numbers, a dash where they differ.
+coil::widgets::Property sharedRow(std::string name, double step, TransformPart part,
+                                  const std::vector<SceneObject>& scene,
+                                  const std::vector<TreeItemId>& ids, const SceneEdits& edits) {
+    coil::widgets::Property row = vectorRow(
+        std::move(name), step, scene, [](const SceneObject&) { return Vec3{}; }, edits.move,
+        ids.back());
+    auto& vector = std::get<coil::widgets::VectorProperty>(row.value);
+    vector.get = [&scene, part, current = ids.back()] {
+        const SceneObject* const object = findObject(scene, current);
+        const Vec3 value = object != nullptr ? transformOf(*object, part) : Vec3{};
+        return std::vector<double>{value.x, value.y, value.z};
+    };
+    const auto shared = std::make_shared<const std::vector<TreeItemId>>(ids);
+    vector.mixed = [&scene, part, shared] {
+        std::vector<bool> mixed(3, false);
+        std::optional<Vec3> first;
+        for (const TreeItemId id : *shared) {
+            const SceneObject* const object = findObject(scene, id);
+            if (object == nullptr) {
+                continue;
+            }
+            const Vec3 value = transformOf(*object, part);
+            if (!first) {
+                first = value;
+                continue;
+            }
+            mixed.at(0) = mixed.at(0) || value.x != first->x;
+            mixed.at(1) = mixed.at(1) || value.y != first->y;
+            mixed.at(2) = mixed.at(2) || value.z != first->z;
+        }
+        return mixed;
+    };
+    vector.set = nullptr;
+    vector.setPart = [setAxis = edits.setAxis, part, shared](std::size_t axis, double value) {
+        setAxis(*shared, part, axis, static_cast<float>(value));
+    };
+    return row;
+}
+
 } // namespace
 
 std::vector<coil::widgets::PropertySection> detailsOf(const std::vector<SceneObject>& scene,
@@ -167,6 +224,42 @@ std::vector<coil::widgets::PropertySection> detailsOf(const std::vector<SceneObj
                  assetRow("Mesh", AssetSlot::Mesh, ContentKind::Fbx, scene, edits.assign, id),
                  assetRow("Texture", AssetSlot::Texture, ContentKind::Texture, scene, edits.assign,
                           id)}});
+    }
+    return sections;
+}
+
+std::vector<coil::widgets::PropertySection> detailsOfMany(const std::vector<SceneObject>& scene,
+                                                          std::vector<TreeItemId> ids,
+                                                          const SceneEdits& edits) {
+    std::erase_if(ids, [&scene](TreeItemId id) { return findObject(scene, id) == nullptr; });
+    if (ids.empty()) {
+        return {};
+    }
+    std::vector<coil::widgets::PropertySection> sections;
+    sections.push_back(
+        {.title = "Objects",
+         .properties = {
+             {.name = "Selected",
+              .value =
+                  coil::widgets::TextProperty{
+                      .get = [count = ids.size()] { return std::format("{} objects", count); },
+                      .set = nullptr},
+              .tooltip = {},
+              .isEnabled = nullptr}}});
+    const bool placed = std::ranges::all_of(ids, [&scene](TreeItemId id) {
+        const SceneObject* const object = findObject(scene, id);
+        return object != nullptr && object->position.has_value();
+    });
+    if (placed) {
+        constexpr double kMoveStep = 0.02;
+        constexpr double kTurnStep = 1.0;
+        constexpr double kScaleStep = 0.01;
+        sections.push_back(
+            {.title = "Transform",
+             .properties = {
+                 sharedRow("Position", kMoveStep, TransformPart::Position, scene, ids, edits),
+                 sharedRow("Rotation", kTurnStep, TransformPart::Rotation, scene, ids, edits),
+                 sharedRow("Scale", kScaleStep, TransformPart::Scale, scene, ids, edits)}});
     }
     return sections;
 }

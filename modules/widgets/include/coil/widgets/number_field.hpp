@@ -72,6 +72,14 @@ public:
     void setOnChange(std::function<void(double)> onChange);
     void setOnCommit(std::function<void(double)> onCommit);
 
+    /// Shows a dash in place of the number, e.g. for several objects whose numbers differ, until
+    /// the user changes it: a drag, a step or a number typed. That change is reported (onChange and
+    /// onCommit) even if the number is the one it had. Text that is no number, or the dash left as
+    /// it is, changes nothing. Automation: value "—", described "mixed values".
+    void setMixed(bool mixed);
+
+    [[nodiscard]] bool isMixed() const noexcept { return m_mixed; }
+
     /// Whether it is being edited as text, so that a press places the caret instead of dragging.
     [[nodiscard]] bool isEditing() const noexcept { return m_editing; }
 
@@ -99,7 +107,7 @@ private:
     void showValue();
     /// Changes the number for the user: shows it, and calls onChange if it is another one.
     void change(double value);
-    void commitFrom(double before) const;
+    void commitFrom(double before);
     [[nodiscard]] bool cancelDrag();
     [[nodiscard]] core::Reply onPointer(const core::RoutedIntent& event);
     [[nodiscard]] core::Reply onKeyboard(const core::RoutedIntent& event);
@@ -111,6 +119,9 @@ private:
     std::function<void(double)> m_onCommit;
     std::optional<Drag> m_drag;
     bool m_editing = false;
+    bool m_mixed = false;
+    /// A change from mixed is reported, and committed, even to the same number.
+    bool m_unmixed = false;
 };
 
 /// Number fields side by side that make one value, e.g. X, Y and Z. UI thread only.
@@ -137,6 +148,12 @@ public:
     /// Called with every number when one changes, and when one is committed.
     void setOnChange(std::function<void(const std::vector<double>&)> onChange);
     void setOnCommit(std::function<void(const std::vector<double>&)> onCommit);
+    /// Called with the index and the number of the one that changes, before onChange: for values
+    /// of several objects, whose other parts may differ.
+    void setOnPartChange(std::function<void(std::size_t, double)> onPartChange);
+
+    /// As NumberField::setMixed, for each. Precondition: as many flags as fields.
+    void setMixed(const std::vector<bool>& mixed);
 
     /// Precondition: `index` is below the number of fields.
     [[nodiscard]] NumberField& field(std::size_t index) const { return *m_fields.at(index); }
@@ -145,6 +162,7 @@ private:
     std::vector<NumberField*> m_fields; ///< Owned as children.
     std::function<void(const std::vector<double>&)> m_onChange;
     std::function<void(const std::vector<double>&)> m_onCommit;
+    std::function<void(std::size_t, double)> m_onPartChange;
 };
 
 /// The number `text` says, with a point or a comma before the decimals and spaces around it, or

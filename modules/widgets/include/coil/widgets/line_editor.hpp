@@ -49,7 +49,9 @@ struct TextFieldStyle {
 
 /// The base of widgets with text the user can edit: typing, the keys of EditAction, a caret placed
 /// and a selection dragged with the pointer, a word selected with a double click and everything
-/// with a triple one, undo and the clipboard.
+/// with a triple one, undo and the clipboard. Undo and Redo work on what was typed since the
+/// last commit; with nothing typed, or nothing left to undo or redo, they are left unhandled for
+/// the application's own undo, e.g. of what was committed.
 ///
 /// With one line (the default), text wider than the widget scrolls with the caret, and line breaks
 /// and tabs that are typed or pasted become spaces. With several, lines wrap at the widget's width

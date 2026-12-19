@@ -1242,6 +1242,74 @@ TEST(ViewportDemo, ATextureCardDroppedOnAMeshsFieldIsItsTextureUntilUndone) {
     EXPECT_FALSE(anyContains(run.echoed, "dropped")) << "it went to the field, not the view";
 }
 
+/// Draws a rectangle around every scene icon with the command modifier held, from its bottom-right
+/// corner up. Whether there were icons to draw it around.
+bool selectAllInARectangle(const coil::automation::AutomationService& automation,
+                           FakeWindowSystem& windows, WindowId window) {
+    const std::optional<Rect> icons = aroundTheIcons(automation, 4.0F);
+    if (!icons) {
+        return false;
+    }
+    const Point from{.x = icons->right(), .y = icons->bottom()};
+    const Point to{.x = icons->left(), .y = icons->top()};
+    inject(windows, PointerPressed{.window = window,
+                                   .pointer = kMouse,
+                                   .button = PointerButton::Primary,
+                                   .position = from,
+                                   .modifiers = coil::platform::commandModifier()});
+    inject(windows, PointerMoved{.window = window, .pointer = kMouse, .position = to});
+    inject(windows, PointerReleased{.window = window,
+                                    .pointer = kMouse,
+                                    .button = PointerButton::Primary,
+                                    .position = to});
+    return true;
+}
+
+/// One step per frame: selects every object with a rectangle, types 0 into the first axis of
+/// theirs that differs (a dash in the details), then undoes that.
+void levelTheSelection(int& step, const coil::automation::AutomationService& automation,
+                       FakeWindowSystem& windows, WindowId window) {
+    if (step == 0) {
+        step = selectAllInARectangle(automation, windows, window) ? 1 : 0;
+    } else if (step == 1) {
+        if (const std::optional<Point> dash = middleOfPart(automation, "", "mixed values")) {
+            click(windows, window, *dash);
+            inject(windows, coil::platform::TextEntered{.window = window, .text = "0"});
+            inject(windows, KeyPressed{.window = window, .key = Key::Enter});
+            step = 2;
+        }
+    } else if (step == 2) {
+        inject(windows, KeyPressed{.window = window,
+                                   .key = Key::Z,
+                                   .modifiers = coil::platform::commandModifier()});
+        step = 3;
+    } else if (step == 3) {
+        step = 4; // A frame after the undo.
+    }
+}
+
+TEST(ViewportDemo, SeveralSelectedObjectsShareTheirDetailsAndOneEditSetsThemAll) {
+    coil::automation::AutomationService automation;
+    int step = 0;
+    const AppRun run{
+        [&](int /*wait*/, FakeWindowSystem& windows, WindowId window, const Seen& /*seen*/) {
+            levelTheSelection(step, automation, windows, window);
+        },
+        [&step](const Seen& /*seen*/) { return step == 4; }, AppRun::Pace::OncePerFrame,
+        &automation};
+    EXPECT_EQ(run.result, 0);
+    const std::string selected =
+        lineLike(run.echoed, "viewport: selected ", " objects in a rectangle");
+    ASSERT_FALSE(selected.empty()) << logged(run.echoed);
+    const std::string count =
+        selected.substr(std::string_view{"viewport: selected "}.size(),
+                        selected.find(" objects") - std::string_view{"viewport: selected "}.size());
+    EXPECT_EQ(missing(run.echoed,
+                      {std::format("details: Position of {} objects set", count), "undo: Move"}),
+              std::vector<std::string>{})
+        << logged(run.echoed);
+}
+
 TEST(ContentBrowserDemo, ShowsTheRootsFoldersAndOnlyItsImageAndFbxCards) {
     const std::unique_ptr<AppRun> run = runToFirstFrame();
     const Seen& seen = run->seen;

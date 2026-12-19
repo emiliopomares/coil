@@ -807,6 +807,57 @@ void renameInScene(coil::widgets::TreeView& tree, std::vector<SceneObject>& scen
     log.add(std::format("{}: renamed {} to {}", who, old, name));
 }
 
+/// Sets `axis` (0 X, 1 Y, 2 Z) of `object`'s position, rotation or scale to `value`. An object
+/// without a position gets none.
+void setAxisOf(SceneObject& object, TransformPart part, std::size_t axis, float value) {
+    const auto set = [axis, value](Vec3& vector) {
+        const std::array<float*, 3> axes{&vector.x, &vector.y, &vector.z};
+        *axes.at(axis) = value;
+    };
+    switch (part) {
+    case TransformPart::Position:
+        if (object.position) {
+            set(*object.position);
+        }
+        break;
+    case TransformPart::Rotation:
+        set(object.rotation);
+        break;
+    case TransformPart::Scale:
+        set(object.scale);
+        break;
+    }
+}
+
+/// One axis of a transform, set to a value.
+struct AxisValue {
+    TransformPart part = TransformPart::Position;
+    std::size_t axis = 0;
+    float value = 0.0F;
+};
+
+/// Sets `to` on each of `ids` in `scene`, as one step of `history` ("Move", "Rotate" or "Scale")
+/// that the steps of a drag join.
+void setAxisOfAll(std::vector<SceneObject>& scene, SceneHistory& history,
+                  const std::vector<coil::widgets::TreeItemId>& ids, AxisValue to) {
+    static constexpr std::array kLabels{"Move", "Rotate", "Scale"};
+    const auto index = static_cast<std::size_t>(to.part);
+    std::string key = std::format("{} {}", kLabels.at(index), to.axis);
+    for (const coil::widgets::TreeItemId id : ids) {
+        key += std::format(" {}", id.value);
+    }
+    history.change(
+        kLabels.at(index),
+        [&] {
+            for (const coil::widgets::TreeItemId id : ids) {
+                if (SceneObject* const object = findObject(scene, id)) {
+                    setAxisOf(*object, to.part, to.axis, to.value);
+                }
+            }
+        },
+        key);
+}
+
 /// What the details panel does to `scene`: each edit is a step of `history`, and the scene's icons
 /// follow; setting a mesh's model or texture logs "details: Water's texture is logo.png" or
 /// "details: Water has no texture".
@@ -878,6 +929,13 @@ SceneEdits sceneEdits(const Editor& editor, std::vector<SceneObject>& scene, Sce
                                 ? std::format("details: {} has no {}", object->name, what)
                                 : std::format("details: {}'s {} is {}", object->name, what, file));
                 }
+            },
+        .setAxis =
+            [icons = editor.icons, &scene,
+             &history](const std::vector<coil::widgets::TreeItemId>& ids, TransformPart part,
+                       std::size_t axis, float value) {
+                setAxisOfAll(scene, history, ids, {.part = part, .axis = axis, .value = value});
+                icons->invalidate();
             }};
 }
 
@@ -901,6 +959,10 @@ connectDetails(coil::core::UiContext& context, const coil::render::TextShaper& s
     details->setOnCommit(
         [tree = editor.outliner, &scene, &history, &log](const std::string& property) {
             history.history().seal(); // The next edit of this property is a step of its own.
+            if (const std::size_t count = tree->selection().ids().size(); count > 1) {
+                log.add(std::format("details: {} of {} objects set", property, count));
+                return;
+            }
             const std::optional<coil::widgets::TreeItemId> id = tree->selected();
             const SceneObject* const object = id ? findObject(scene, *id) : nullptr;
             if (property == "Position" && object != nullptr) {
@@ -912,11 +974,22 @@ connectDetails(coil::core::UiContext& context, const coil::render::TextShaper& s
                                     coil::widgets::hexOf(object->color.value_or(Color{}), false)));
             }
         });
-    return [details, &scene, edits, defer = std::move(defer),
+    return [details, tree = editor.outliner, &scene, edits, defer = std::move(defer),
             reportError = std::move(reportError)](std::optional<coil::widgets::TreeItemId> id) {
-        defer([details, &scene, edits, reportError, id] {
-            const Expected<void> shown = details->setSections(
-                id ? detailsOf(scene, *id, edits) : std::vector<coil::widgets::PropertySection>{});
+        defer([details, tree, &scene, edits, reportError, id] {
+            // Several objects: what they share, the current one last.
+            std::vector<coil::widgets::TreeItemId> many = tree->selection().ids();
+            if (id && std::ranges::contains(many, *id)) {
+                std::erase(many, *id);
+                many.push_back(*id);
+            }
+            std::vector<coil::widgets::PropertySection> sections;
+            if (many.size() > 1) {
+                sections = detailsOfMany(scene, many, edits);
+            } else if (id) {
+                sections = detailsOf(scene, *id, edits);
+            }
+            const Expected<void> shown = details->setSections(sections);
             if (!shown) {
                 reportError(shown.error());
             }

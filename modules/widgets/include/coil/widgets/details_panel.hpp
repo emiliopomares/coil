@@ -42,6 +42,9 @@ struct NumberProperty {
     NumberFieldOptions options;
     std::function<double()> get;
     std::function<void(double)> set;
+    /// For several objects: whether their numbers differ, shown as a dash until it is changed,
+    /// which sets them all. Empty: never.
+    std::function<bool()> mixed;
 };
 
 /// Several numbers, e.g. X, Y and Z.
@@ -50,6 +53,12 @@ struct VectorProperty {
     /// As many numbers as there are parts.
     std::function<std::vector<double>()> get;
     std::function<void(const std::vector<double>&)> set;
+    /// For several objects: which parts differ among them (as many flags as parts), each shown as
+    /// a dash until it is changed. Empty: none.
+    std::function<std::vector<bool>()> mixed;
+    /// For several objects: sets one part, by index, leaving the others as each has them. Used in
+    /// place of `set` when there is one; with neither, the value is only shown.
+    std::function<void(std::size_t, double)> setPart;
 };
 
 /// Set when it is committed, not while it is typed.

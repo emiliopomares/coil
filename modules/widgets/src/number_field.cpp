@@ -31,6 +31,7 @@
 #include <span>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -49,6 +50,9 @@ constexpr float kLabelGap = 6.0F;
 constexpr int kMostDecimals = 15;
 
 /// `value` with `decimals` digits after the point, and no minus before a zero.
+/// What a field shows for several numbers that differ.
+constexpr std::string_view kMixed = "\u2014";
+
 std::string formatted(double value, int decimals) {
     std::string text = std::format("{:.{}f}", value, decimals);
     if (text.starts_with('-') && text.find_first_of("123456789") == std::string::npos) {
@@ -125,9 +129,20 @@ void NumberField::setOnCommit(std::function<void(double)> onCommit) {
     m_onCommit = std::move(onCommit);
 }
 
+void NumberField::setMixed(bool mixed) {
+    if (mixed != m_mixed && !m_drag) {
+        m_mixed = mixed;
+        if (!m_editing) {
+            showValue();
+        }
+    }
+}
+
 void NumberField::showValue() {
     setValid(true);
-    if (const std::string text = formatted(m_value, m_options.decimals); text != this->text()) {
+    if (const std::string text =
+            m_mixed ? std::string{kMixed} : formatted(m_value, m_options.decimals);
+        text != this->text()) {
         const Expected<void> shown = showText(text);
         COIL_EXPECTS(shown.has_value());
     }
@@ -146,14 +161,17 @@ void NumberField::setValue(double value) {
 
 void NumberField::change(double value) {
     const double before = std::exchange(m_value, m_options.range.fit(value));
+    const bool wasMixed = std::exchange(m_mixed, false);
+    m_unmixed = m_unmixed || wasMixed;
     showValue();
-    if (m_value != before && m_onChange) {
+    if ((m_value != before || wasMixed) && m_onChange) {
         m_onChange(m_value);
     }
 }
 
-void NumberField::commitFrom(double before) const {
-    if (m_value != before && m_onCommit) {
+void NumberField::commitFrom(double before) {
+    const bool unmixed = std::exchange(m_unmixed, false);
+    if ((m_value != before || unmixed) && m_onCommit) {
         m_onCommit(m_value);
     }
 }
@@ -163,8 +181,13 @@ void NumberField::textChanged() {
 }
 
 void NumberField::textCommitted() {
+    const std::optional<double> typed = parseNumber(text());
+    if (m_mixed && !typed) {
+        showValue(); // The dash, left as it is.
+        return;
+    }
     const double before = m_value;
-    change(parseNumber(text()).value_or(m_value));
+    change(typed.value_or(m_value));
     commitFrom(before);
 }
 
@@ -298,6 +321,10 @@ core::AutomationInfo NumberField::automationInfo() const {
     core::AutomationInfo info = LineEditor::automationInfo();
     info.name = m_options.label;
     info.value = m_value;
+    if (m_mixed) {
+        info.value = std::string{kMixed};
+        info.description = "mixed values";
+    }
     return info;
 }
 
@@ -321,11 +348,15 @@ VectorField::create(core::UiContext& context, const render::TextShaper& shaper,
             !placed) {
             return std::unexpected{placed.error()};
         }
-        (*field)->setOnChange([owner = vector.get()](double) {
-            if (owner->m_onChange) {
-                owner->m_onChange(owner->values());
-            }
-        });
+        (*field)->setOnChange(
+            [owner = vector.get(), index = vector->m_fields.size()](double value) {
+                if (owner->m_onPartChange) {
+                    owner->m_onPartChange(index, value);
+                }
+                if (owner->m_onChange) {
+                    owner->m_onChange(owner->values());
+                }
+            });
         (*field)->setOnCommit([owner = vector.get()](double) {
             if (owner->m_onCommit) {
                 owner->m_onCommit(owner->values());
@@ -363,6 +394,17 @@ void VectorField::setOnChange(std::function<void(const std::vector<double>&)> on
 
 void VectorField::setOnCommit(std::function<void(const std::vector<double>&)> onCommit) {
     m_onCommit = std::move(onCommit);
+}
+
+void VectorField::setOnPartChange(std::function<void(std::size_t, double)> onPartChange) {
+    m_onPartChange = std::move(onPartChange);
+}
+
+void VectorField::setMixed(const std::vector<bool>& mixed) {
+    COIL_EXPECTS(mixed.size() == m_fields.size());
+    for (std::size_t index = 0; index < m_fields.size(); ++index) {
+        m_fields.at(index)->setMixed(mixed.at(index));
+    }
 }
 
 } // namespace coil::widgets

@@ -430,6 +430,62 @@ TEST(NumberField, ReadsNumbersAsPeopleTypeThem) {
     }
 }
 
+TEST(NumberField, MixedItShowsADashUntilItIsChangedEvenToTheSameNumber) {
+    const NumberHarness h;
+    h.field->setMixed(true);
+    EXPECT_EQ(h.field->text(), "\u2014");
+    EXPECT_EQ(h.field->automationSnapshot().info.description, "mixed values");
+    h.field->setValue(1.5);
+    EXPECT_EQ(h.field->text(), "\u2014") << "still mixed";
+    h.hand->click(kOnField);
+    h.hand->type("1.5");
+    h.hand->enter();
+    EXPECT_FALSE(h.field->isMixed());
+    EXPECT_EQ(h.field->text(), "1.50");
+    EXPECT_EQ(h.changes, std::vector<double>{1.5}) << "the same number, but now for all";
+    EXPECT_EQ(h.commits, std::vector<double>{1.5});
+}
+
+TEST(NumberField, MixedTheDashLeftAsItIsChangesNothing) {
+    const NumberHarness h;
+    h.field->setMixed(true);
+    h.hand->click(kOnField);
+    h.hand->enter();
+    h.hand->focus();
+    h.hand->blur();
+    EXPECT_TRUE(h.field->isMixed());
+    EXPECT_TRUE(h.changes.empty());
+    EXPECT_TRUE(h.commits.empty());
+    h.hand->press(kOnField);
+    h.hand->moveTo({.x = 110.0F, .y = 14.0F});
+    h.hand->release({.x = 110.0F, .y = 14.0F});
+    EXPECT_FALSE(h.field->isMixed()) << "a drag starts from the number underneath";
+    EXPECT_NEAR(h.field->value(), 2.5, 1e-9);
+    EXPECT_EQ(h.commits.size(), 1U);
+}
+
+TEST(VectorField, ReportsWhichPartChangedAndShowsMixedParts) {
+    Kit kit;
+    const std::array<NumberFieldOptions, 2> parts{
+        NumberFieldOptions{.value = 1.0, .label = "X", .labelColor = {}},
+        NumberFieldOptions{.value = 2.0, .label = "Y", .labelColor = {}}};
+    auto made = VectorField::create(kit.context, kit.text, nullptr, {.text = kit.textStyle}, parts);
+    ASSERT_TRUE(made.has_value());
+    VectorField& vector = **made;
+    Hand hand{kit.context, vector, {.width = 204.0F, .height = 28.0F}};
+    vector.setMixed({false, true});
+    EXPECT_FALSE(vector.field(0).isMixed());
+    EXPECT_TRUE(vector.field(1).isMixed());
+    std::vector<std::pair<std::size_t, double>> partsChanged;
+    vector.setOnPartChange([&partsChanged](std::size_t index, double value) {
+        partsChanged.emplace_back(index, value);
+    });
+    hand.click({.x = 150.0F, .y = 14.0F});
+    hand.type("2");
+    hand.enter();
+    EXPECT_EQ(partsChanged, (std::vector<std::pair<std::size_t, double>>{{1, 2.0}}));
+}
+
 TEST(VectorField, ReportsAllItsNumbersWhenOneChanges) {
     Kit kit;
     const std::array<NumberFieldOptions, 2> parts{

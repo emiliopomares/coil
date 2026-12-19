@@ -90,12 +90,15 @@ public:
         NumberField& made = **field;
         made.setOnChange(writing(property.set));
         made.setOnCommit([commit = committing()](double) { commit(); });
-        read([&made, from = &property] { made.setValue(from->get()); });
+        read([&made, from = &property] {
+            made.setValue(from->get());
+            made.setMixed(from->mixed && from->mixed());
+        });
         return std::move(*field);
     }
 
     Made operator()(const VectorProperty& property) {
-        if (!property.set) {
+        if (!property.set && !property.setPart) {
             return shown([from = &property] { return textOf(from->get()); });
         }
         auto field =
@@ -105,9 +108,22 @@ public:
             return std::unexpected{field.error()};
         }
         VectorField& made = **field;
-        made.setOnChange(writing(property.set));
+        if (property.setPart) {
+            made.setOnPartChange(
+                [panel = m_panel, from = &property](std::size_t index, double value) {
+                    from->setPart(index, value);
+                    panel->refresh();
+                });
+        } else {
+            made.setOnChange(writing(property.set));
+        }
         made.setOnCommit([commit = committing()](const std::vector<double>&) { commit(); });
-        read([&made, from = &property] { made.setValues(from->get()); });
+        read([&made, from = &property, count = property.parts.size()] {
+            made.setValues(from->get());
+            std::vector<bool> mixed = from->mixed ? from->mixed() : std::vector<bool>{};
+            mixed.resize(count, false);
+            made.setMixed(mixed);
+        });
         return std::move(*field);
     }
 

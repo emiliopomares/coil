@@ -11,6 +11,8 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -65,6 +67,18 @@ SceneEdits editing(std::vector<SceneObject>& scene) {
                     if (SceneObject* const object = viewport_demo::findObject(scene, id)) {
                         (slot == viewport_demo::AssetSlot::Mesh ? object->mesh : object->texture) =
                             file;
+                    }
+                },
+            .setAxis =
+                [&scene](const std::vector<TreeItemId>& ids, viewport_demo::TransformPart /*part*/,
+                         std::size_t axis, float value) {
+                    for (const TreeItemId id : ids) {
+                        if (SceneObject* const object = viewport_demo::findObject(scene, id)) {
+                            Vec3 at = object->position.value_or(Vec3{});
+                            const std::array<float*, 3> axes{&at.x, &at.y, &at.z};
+                            *axes.at(axis) = value;
+                            object->position = at;
+                        }
                     }
                 }};
 }
@@ -138,6 +152,34 @@ TEST(SceneDetails, AMeshTakesAnFbxModelAndATextureDroppedOnItsFields) {
     const SceneObject* const rock = viewport_demo::findObject(scene, kRock);
     ASSERT_NE(rock, nullptr);
     EXPECT_EQ(rock->mesh, "crate.fbx");
+}
+
+TEST(SceneDetails, SeveralObjectsShowWhatTheyShareAndDashesWhereTheyDiffer) {
+    std::vector<SceneObject> scene = smallScene();
+    // The sun at (1, 2, 3), the rock at (0, 0, 0) but for its Z.
+    viewport_demo::findObject(scene, kRock)->position = Vec3{.x = 0.0F, .y = 0.0F, .z = 3.0F};
+    const std::vector<PropertySection> sections =
+        viewport_demo::detailsOfMany(scene, {kRock, kSun}, editing(scene));
+    ASSERT_EQ(sections.size(), 2U);
+    EXPECT_EQ(std::get<TextProperty>(sections.at(0).properties.at(0).value).get(), "2 objects");
+    const auto& position = std::get<VectorProperty>(sections.at(1).properties.at(0).value);
+    EXPECT_EQ(position.get(), (std::vector<double>{1.0, 2.0, 3.0})) << "the last, current one";
+    EXPECT_EQ(position.mixed(), (std::vector<bool>{true, true, false}));
+    ASSERT_TRUE(position.setPart);
+    position.setPart(1, 5.0);
+    EXPECT_EQ(position.mixed(), (std::vector<bool>{true, false, false}));
+    EXPECT_EQ(viewport_demo::findObject(scene, kRock)->position,
+              (Vec3{.x = 0.0F, .y = 5.0F, .z = 3.0F}))
+        << "only Y, for both";
+}
+
+TEST(SceneDetails, SeveralObjectsWithoutPlacesShareNoTransform) {
+    std::vector<SceneObject> scene = smallScene();
+    const std::vector<PropertySection> sections =
+        viewport_demo::detailsOfMany(scene, {kRoot, kSun}, editing(scene));
+    ASSERT_EQ(sections.size(), 1U) << "the group has no place";
+    EXPECT_TRUE(
+        viewport_demo::detailsOfMany(scene, {TreeItemId{.value = 99}}, editing(scene)).empty());
 }
 
 TEST(SceneDetails, GroupsHaveNoPositionAndUnknownIdsHaveNothing) {

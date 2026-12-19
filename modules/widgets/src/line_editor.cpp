@@ -443,10 +443,15 @@ core::Reply LineEditor::onEdit(core::EditAction action) {
         }
         return core::Reply::handled();
     }
+    const bool history = action == core::EditAction::Undo || action == core::EditAction::Redo;
+    if (history && m_buffer.text() == m_committed) {
+        // Nothing typed since the last commit: undo is the application's, e.g. of that commit.
+        return core::Reply::unhandled();
+    }
     TextBuffer edited = m_buffer;
-    static_cast<void>(edited.apply(action));
+    const bool applied = edited.apply(action);
     take(std::move(edited));
-    return core::Reply::handled();
+    return history && !applied ? core::Reply::unhandled() : core::Reply::handled();
 }
 
 core::Reply LineEditor::onPointerDown(const core::PointerDown& down) {
