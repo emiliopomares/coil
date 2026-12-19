@@ -21,10 +21,10 @@ void writeToStderr(std::string_view text) noexcept {
 
 void expectsFailed(const char* condition, std::source_location where) noexcept {
     std::array<char, 16> line{};
-    const auto [end, error] = std::to_chars(line.begin(), line.end(), where.line());
+    const auto [end, error] = std::to_chars(line.data(), line.data() + line.size(), where.line());
     writeToStderr(where.file_name());
     writeToStderr(":");
-    writeToStderr(error == std::errc{} ? std::string_view{line.begin(), end} : "?");
+    writeToStderr(error == std::errc{} ? std::string_view{line.data(), end} : "?");
     writeToStderr(": precondition failed: ");
     writeToStderr(condition);
     writeToStderr("\n");

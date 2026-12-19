@@ -76,6 +76,8 @@ Expected<platform::FileDialogId> SdlFileDialogs::show(platform::WindowId window,
     if (desc.kind == platform::FileDialogKind::Open) {
         m_functions.open(&SdlFileDialogs::finished, given, parent, filters, count, location,
                          desc.severalFiles);
+    } else if (desc.kind == platform::FileDialogKind::PickFolder) {
+        m_functions.openFolder(&SdlFileDialogs::finished, given, parent, location, desc.severalFiles);
     } else {
         m_functions.save(&SdlFileDialogs::finished, given, parent, filters, count, location);
     }

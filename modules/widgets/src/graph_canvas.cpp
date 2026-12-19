@@ -108,9 +108,42 @@ Point GraphView::toCanvas(Point window) const noexcept {
                  .y = ((window.y - corner.y) / zoom) + scroll.y};
 }
 
+namespace {
+
+[[nodiscard]] GraphPinSide resolvedSide(GraphPinSide side, bool isOutlet) noexcept {
+    if (side != GraphPinSide::Auto) {
+        return side;
+    }
+    return isOutlet ? GraphPinSide::Right : GraphPinSide::Left;
+}
+
+[[nodiscard]] Point sideOffset(GraphPinSide side, float reach) noexcept {
+    switch (side) {
+    case GraphPinSide::Left: return {.x = -reach, .y = 0.0F};
+    case GraphPinSide::Right: return {.x = reach, .y = 0.0F};
+    case GraphPinSide::Top: return {.x = 0.0F, .y = -reach};
+    case GraphPinSide::Bottom: return {.x = 0.0F, .y = reach};
+    case GraphPinSide::Auto: return {.x = reach, .y = 0.0F};
+    }
+    return {.x = reach, .y = 0.0F};
+}
+
+} // namespace
+
 std::array<Point, 4> wireCurve(Point from, Point to) noexcept {
-    const float reach = std::max(40.0F, std::abs(to.x - from.x) * 0.5F);
-    return {from, Point{.x = from.x + reach, .y = from.y}, Point{.x = to.x - reach, .y = to.y}, to};
+    return wireCurve(from, to, GraphPinSide::Right, GraphPinSide::Left);
+}
+
+std::array<Point, 4> wireCurve(Point from, Point to, GraphPinSide fromSide,
+                               GraphPinSide toSide) noexcept {
+    const bool vertical = (fromSide == GraphPinSide::Top || fromSide == GraphPinSide::Bottom) &&
+                          (toSide == GraphPinSide::Top || toSide == GraphPinSide::Bottom);
+    const float span = vertical ? std::abs(to.y - from.y) : std::abs(to.x - from.x);
+    const float reach = std::max(40.0F, span * 0.5F);
+    const Point d1 = sideOffset(fromSide, reach);
+    const Point d2 = sideOffset(toSide, reach);
+    return {from, Point{.x = from.x + d1.x, .y = from.y + d1.y},
+            Point{.x = to.x + d2.x, .y = to.y + d2.y}, to};
 }
 
 GraphCanvas::GraphCanvas(core::UiContext& context, const render::TextShaper& shaper,
@@ -314,7 +347,19 @@ std::optional<Rect> GraphCanvas::marqueeBounds() const {
 // ---- What is where ----
 
 Size GraphCanvas::nodeSize(const GraphNode& node) const noexcept {
-    const auto rows = static_cast<float>(std::max(node.inlets.size(), node.outlets.size()));
+    std::size_t leftCount = 0;
+    std::size_t rightCount = 0;
+    for (const GraphPin& pin : node.inlets) {
+        const GraphPinSide s = resolvedSide(pin.side, false);
+        if (s == GraphPinSide::Left) ++leftCount;
+        else if (s == GraphPinSide::Right) ++rightCount;
+    }
+    for (const GraphPin& pin : node.outlets) {
+        const GraphPinSide s = resolvedSide(pin.side, true);
+        if (s == GraphPinSide::Left) ++leftCount;
+        else if (s == GraphPinSide::Right) ++rightCount;
+    }
+    const auto rows = static_cast<float>(std::max(leftCount, rightCount));
     return Size{.width = node.width,
                 .height = m_style.headerHeight + (rows * m_style.rowHeight) + node.bodyHeight +
                           m_style.bottomPadding};
@@ -332,9 +377,37 @@ Rect GraphCanvas::bodyOf(const GraphNode& node) const noexcept {
 }
 
 Point GraphCanvas::pointOf(const GraphNode& node, GraphPort port) const noexcept {
-    return Point{.x = node.position.x + (port.isOutlet ? node.width : 0.0F),
+    const std::vector<GraphPin>& ownPins = port.isOutlet ? node.outlets : node.inlets;
+    const GraphPinSide side =
+        port.index < ownPins.size() ? resolvedSide(ownPins.at(port.index).side, port.isOutlet)
+                                    : (port.isOutlet ? GraphPinSide::Right : GraphPinSide::Left);
+
+    // Count how many pins share this edge and find this port's slot index among them.
+    std::size_t slot = 0;
+    std::size_t total = 0;
+    for (std::size_t i = 0; i < node.inlets.size(); ++i) {
+        if (resolvedSide(node.inlets.at(i).side, false) == side) {
+            if (!port.isOutlet && i == port.index) slot = total;
+            ++total;
+        }
+    }
+    for (std::size_t i = 0; i < node.outlets.size(); ++i) {
+        if (resolvedSide(node.outlets.at(i).side, true) == side) {
+            if (port.isOutlet && i == port.index) slot = total;
+            ++total;
+        }
+    }
+
+    if (side == GraphPinSide::Top || side == GraphPinSide::Bottom) {
+        const float frac = static_cast<float>(slot + 1) / static_cast<float>(total + 1);
+        const float y = side == GraphPinSide::Top ? node.position.y
+                                                  : node.position.y + nodeSize(node).height;
+        return Point{.x = node.position.x + (node.width * frac), .y = y};
+    }
+
+    return Point{.x = node.position.x + (side == GraphPinSide::Right ? node.width : 0.0F),
                  .y = node.position.y + m_style.headerHeight +
-                      ((static_cast<float>(port.index) + 0.5F) * m_style.rowHeight)};
+                      ((static_cast<float>(slot) + 0.5F) * m_style.rowHeight)};
 }
 
 std::optional<Rect> GraphCanvas::nodeBounds(GraphNodeId id) const {
@@ -733,10 +806,12 @@ void GraphCanvas::paintGrid(render::Painter& painter) const {
     }
 }
 
-void GraphCanvas::paintWire(render::Painter& painter, Point from, Point to, Color color) const {
+void GraphCanvas::paintWire(render::Painter& painter, Point from, Point to, Color color,
+                            GraphPinSide fromSide, GraphPinSide toSide) const {
     // Curved in canvas units, so that a wire keeps its shape at any zoom.
     const GraphView now = view();
-    const std::array<Point, 4> curve = wireCurve(now.toCanvas(from), now.toCanvas(to));
+    const std::array<Point, 4> curve =
+        wireCurve(now.toCanvas(from), now.toCanvas(to), fromSide, toSide);
     // The curve stays between its control points: if these are all out of view, so is it.
     const Rect reach = now.toWindow(
         united(united(spanning(curve.at(0), curve.at(1)), spanning(curve.at(2), curve.at(3))),
@@ -762,23 +837,35 @@ void GraphCanvas::paintWires(render::Painter& painter) const {
     for (const GraphLink& link : m_graph.links) {
         const std::optional<Point> from = portPoint(link.outlet);
         const std::optional<Point> to = portPoint(link.inlet);
-        const GraphPin* const pin = pinOf(link.outlet);
-        if (from && to && pin != nullptr) {
-            paintWire(painter, *from, *to, pin->color);
+        const GraphPin* const outPin = pinOf(link.outlet);
+        const GraphPin* const inPin = pinOf(link.inlet);
+        if (from && to && outPin != nullptr && inPin != nullptr) {
+            paintWire(painter, *from, *to, outPin->color, resolvedSide(outPin->side, true),
+                      resolvedSide(inPin->side, false));
         }
     }
 }
 
 void GraphCanvas::paintPending(render::Painter& painter, const Wiring& wiring) const {
     const std::optional<Point> anchor = portPoint(wiring.anchor);
-    if (!anchor) {
+    const GraphPin* const anchorPin = pinOf(wiring.anchor);
+    if (!anchor || anchorPin == nullptr) {
         return;
     }
     const Point loose =
         (wiring.target ? portPoint(*wiring.target) : std::nullopt).value_or(wiring.pointer);
     const bool fromOutlet = wiring.anchor.isOutlet;
+    const GraphPinSide anchorSide = resolvedSide(anchorPin->side, fromOutlet);
+    const GraphPin* const targetPin = wiring.target ? pinOf(*wiring.target) : nullptr;
+    const GraphPinSide targetSide =
+        targetPin != nullptr ? resolvedSide(targetPin->side, !fromOutlet)
+                             : (anchorSide == GraphPinSide::Bottom  ? GraphPinSide::Top
+                                : anchorSide == GraphPinSide::Top   ? GraphPinSide::Bottom
+                                : anchorSide == GraphPinSide::Left  ? GraphPinSide::Right
+                                                                    : GraphPinSide::Left);
     paintWire(painter, fromOutlet ? *anchor : loose, fromOutlet ? loose : *anchor,
-              m_style.pendingWire);
+              m_style.pendingWire, fromOutlet ? anchorSide : targetSide,
+              fromOutlet ? targetSide : anchorSide);
 }
 
 void GraphCanvas::paintPort(render::Painter& painter, const GraphNode& node, GraphPort port) const {
@@ -786,13 +873,16 @@ void GraphCanvas::paintPort(render::Painter& painter, const GraphNode& node, Gra
     if (pin == nullptr) {
         return;
     }
+    const GraphPinSide side = resolvedSide(pin->side, port.isOutlet);
     const Point centre = pointOf(node, port);
-    const Rect row{.origin = {.x = node.position.x + m_style.padding,
-                              .y = centre.y - (m_style.rowHeight / 2.0F)},
-                   .size = {.width = std::max(node.width - (2.0F * m_style.padding), 0.0F),
-                            .height = m_style.rowHeight}};
-    paintText(painter, pin->label, view().toWindow(row), port.isOutlet ? 1.0F : 0.0F,
-              m_style.text.color);
+    if (side == GraphPinSide::Left || side == GraphPinSide::Right) {
+        const Rect row{.origin = {.x = node.position.x + m_style.padding,
+                                  .y = centre.y - (m_style.rowHeight / 2.0F)},
+                       .size = {.width = std::max(node.width - (2.0F * m_style.padding), 0.0F),
+                                .height = m_style.rowHeight}};
+        paintText(painter, pin->label, view().toWindow(row),
+                  side == GraphPinSide::Right ? 1.0F : 0.0F, m_style.text.color);
+    }
 
     const Point at = view().toWindow(centre);
     const float radius = m_style.portRadius * m_zoom;
@@ -818,8 +908,9 @@ void GraphCanvas::paintNode(render::Painter& painter, const GraphNode& node, boo
     // Ports and labels reach out of the node by less than this.
     const float around = m_style.portRadius * m_zoom * 1.25F;
     if (!touches(
-            Rect{.origin = {.x = rect.left() - around, .y = rect.top()},
-                 .size = {.width = rect.size.width + (2.0F * around), .height = rect.size.height}},
+            Rect{.origin = {.x = rect.left() - around, .y = rect.top() - around},
+                 .size = {.width = rect.size.width + (2.0F * around),
+                          .height = rect.size.height + (2.0F * around)}},
             contentBounds())) {
         return;
     }

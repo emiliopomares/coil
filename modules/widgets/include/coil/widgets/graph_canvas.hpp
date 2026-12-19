@@ -41,10 +41,14 @@ struct GraphPort {
     friend constexpr auto operator<=>(GraphPort, GraphPort) = default;
 };
 
+/// Which edge of a node a port sits on. `Auto` places inlets on the left and outlets on the right.
+enum class GraphPinSide : std::uint8_t { Auto, Left, Right, Top, Bottom };
+
 /// How a port looks.
 struct GraphPin {
     std::string label;
     render::Color color = render::Color::fromRgba8(0x8A, 0xB4, 0xF8);
+    GraphPinSide side = GraphPinSide::Auto;
 
     friend bool operator==(const GraphPin&, const GraphPin&) = default;
 };
@@ -103,6 +107,12 @@ struct GraphView {
 /// 40 units.
 [[nodiscard]] std::array<foundation::Point, 4> wireCurve(foundation::Point from,
                                                          foundation::Point to) noexcept;
+
+/// A wire whose endpoints leave `fromSide` and arrive at `toSide` (Top/Bottom/Left/Right).
+[[nodiscard]] std::array<foundation::Point, 4> wireCurve(foundation::Point from,
+                                                         foundation::Point to,
+                                                         GraphPinSide fromSide,
+                                                         GraphPinSide toSide) noexcept;
 
 /// Sizes are in canvas units, i.e. DIPs at zoom 1, unless they say otherwise.
 struct GraphCanvasStyle {
@@ -374,7 +384,8 @@ private:
 
     void paintGrid(render::Painter& painter) const;
     void paintWire(render::Painter& painter, foundation::Point from, foundation::Point to,
-                   render::Color color) const;
+                   render::Color color, GraphPinSide fromSide = GraphPinSide::Right,
+                   GraphPinSide toSide = GraphPinSide::Left) const;
     void paintWires(render::Painter& painter) const;
     void paintPending(render::Painter& painter, const Wiring& wiring) const;
     /// `ghost`: faded, without ports or body.

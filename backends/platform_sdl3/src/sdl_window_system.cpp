@@ -506,7 +506,7 @@ private:
             // The SDL event carries no value; a failed query (0.0) drops it (SPEC-0013 rule 8).
             // An unchanged scale is not a change (rule 4, amendment C): SDL also queues the scale
             // change that happens while a high-density window is being created.
-            const float scale = SDL_GetWindowDisplayScale(window->handle.get());
+            const float scale = SDL_GetWindowPixelDensity(window->handle.get());
             if (scale > 0.0F && scale != window->reportedScale) {
                 window->reportedScale = scale;
                 // SDL does not coalesce these: keep one per window, the newest last (rule 4).
@@ -1001,7 +1001,7 @@ public:
                                            const platform::WindowSizeLimits& limits,
                                            platform::WindowId parent) {
         const platform::WindowId id{.value = m_nextId++};
-        const float scale = SDL_GetWindowDisplayScale(handle.get());
+        const float scale = SDL_GetWindowPixelDensity(handle.get());
         m_windows.push_back(Window{.id = id,
                                    .handle = std::move(handle),
                                    .limits = limits,
@@ -1202,9 +1202,9 @@ public:
         if (window == nullptr) {
             return notFound(id);
         }
-        const float scale = SDL_GetWindowDisplayScale(window->handle.get());
+        const float scale = SDL_GetWindowPixelDensity(window->handle.get());
         if (scale <= 0.0F) {
-            return sdlFailure(ErrorCode::Internal, "SDL_GetWindowDisplayScale failed");
+            return sdlFailure(ErrorCode::Internal, "SDL_GetWindowPixelDensity failed");
         }
         return scale;
     }

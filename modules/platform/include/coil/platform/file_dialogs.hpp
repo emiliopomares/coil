@@ -16,8 +16,9 @@ struct FileType {
 };
 
 enum class FileDialogKind : std::uint8_t {
-    Open, ///< Picks files that exist.
-    Save, ///< Picks where to write a file; the dialog asks before replacing one.
+    Open,       ///< Picks files that exist.
+    Save,       ///< Picks where to write a file; the dialog asks before replacing one.
+    PickFolder, ///< Picks an existing folder.
 };
 
 struct FileDialogDesc {

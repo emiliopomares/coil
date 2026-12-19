@@ -57,7 +57,7 @@ constexpr int kTicksPerLabel = 10;
 /// How many seconds apart the ruler's labels are.
 [[nodiscard]] int labelStep(float pixelsPerSecond) noexcept {
     constexpr std::array kSteps{1, 5, 10, 30, 60, 300, 600};
-    const auto* const fits = std::ranges::find_if(kSteps, [pixelsPerSecond](int step) {
+    const auto fits = std::ranges::find_if(kSteps, [pixelsPerSecond](int step) {
         return static_cast<float>(step) * pixelsPerSecond >= kLabelRoom;
     });
     return fits != kSteps.end() ? *fits : 3600;

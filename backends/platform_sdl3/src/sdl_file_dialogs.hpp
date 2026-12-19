@@ -18,6 +18,7 @@ namespace coil::platform_sdl3 {
 struct SdlDialogFunctions {
     decltype(&SDL_ShowOpenFileDialog) open = &SDL_ShowOpenFileDialog;
     decltype(&SDL_ShowSaveFileDialog) save = &SDL_ShowSaveFileDialog;
+    decltype(&SDL_ShowOpenFolderDialog) openFolder = &SDL_ShowOpenFolderDialog;
 };
 
 /// The operating system's file dialogs through SDL (ADR-0021). SDL may report an outcome on

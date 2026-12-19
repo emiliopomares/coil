@@ -84,8 +84,9 @@ std::optional<render::Color> parseHex(std::string_view text) noexcept {
         digits.remove_prefix(1);
     }
     std::uint32_t bits = 0;
-    const auto [end, error] = std::from_chars(digits.begin(), digits.end(), bits, 16);
-    if (error != std::errc{} || end != digits.end()) {
+    const char* const digitsEnd = digits.data() + digits.size();
+    const auto [end, error] = std::from_chars(digits.data(), digitsEnd, bits, 16);
+    if (error != std::errc{} || end != digitsEnd) {
         return std::nullopt;
     }
     switch (digits.size()) {

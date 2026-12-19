@@ -1,3 +1,4 @@
+cmake_minimum_required(VERSION 3.28)
 # Turns a file into a C++ source with a function returning its bytes (SPEC-0032 Q2: C++23 has no
 # #embed). Run as a script:
 #   cmake -DINPUT=<file> -DOUTPUT=<file.cpp> -DFUNCTION=<name> -DKIND=<bytes|text> -P embed_file.cmake
