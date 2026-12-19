@@ -24,6 +24,7 @@
 #include <iostream>
 #include <memory>
 #include <optional>
+#include <ostream>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -163,8 +164,10 @@ int main(int argc, char** argv) {
         }
         agent = std::move(*started);
     }
+    // With --mcp-stdio, standard output carries only the agent's messages.
+    std::ostream& appLog = agent_access::takesStandardOutput(*agentOptions) ? std::cerr : std::cout;
     coil::platform::InputSource& agentOrUser = agent ? agent->input() : input->get();
     coil::automation::AutomationService* const automation = agent ? &agent->automation() : nullptr;
-    return click_me::runClickMe(system, agentOrUser, rendering, **text, *font, clock, std::cout,
+    return click_me::runClickMe(system, agentOrUser, rendering, **text, *font, clock, appLog,
                                 automation);
 }

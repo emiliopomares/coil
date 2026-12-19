@@ -87,8 +87,8 @@ screenshots, and for components that can be kept out of them; this records how i
   popup windows, stdio transport, workspace tools.
 
 ## Amendment 2 (2026-12-19): waiting, commands and the stdio transport
-Status: Proposed (2026-12-19), for the user's review. The first three points are built; the last
-waits for approval, as it opens a second way in.
+Status: Proposed (2026-12-19), for the user's review. All four points are built; the user approved
+building the stdio transport on 2026-12-19.
 
 - **Waiting (built).** `ui_wait_for` (Observe tier) waits until a widget, by id or by role and
   part of its name, meets a condition (exists, gone, enabled, disabled, focused, selected,
@@ -105,10 +105,15 @@ waits for approval, as it opens a second way in.
   the server lists the command and property tools only while there is an offer. The material
   editor offers its menu actions this way (`undo`, `save`, `export-image`, ...), at the Command
   tier only, which `--mcp-tier=command` must ask for.
-- **Stdio transport (proposed, not built).** `--mcp-stdio` would read JSON-RPC messages, one per
-  line, from standard input and write the answers to standard output, for clients that start the
-  application themselves (`claude mcp add app -- ./material_editor --mcp-stdio`). Only the process
-  that started the application holds the pipes, so there is no token and no port; the tiers apply
-  as with HTTP. Whatever the examples now print to standard output (logs) would go to standard
-  error in that mode. The reading thread posts each message to the UI thread as the HTTP transport
-  does. Off unless asked for; never both on standard input and a port unless both flags are given.
+- **Stdio transport (built).** `--mcp-stdio` reads JSON-RPC messages, one per line, from standard
+  input and writes each answer on a line of standard output, nothing for a notification, for
+  clients that start the application themselves
+  (`claude mcp add app -- ./material_editor --mcp-stdio`). Only the process that started the
+  application holds the pipes, so there is no token and no port; the tiers apply as with HTTP.
+  The examples then log to standard error. `mcp_http::StdioTransport` reads on its own thread and
+  hands each message to the UI thread in order, one at a time, so a `ui_wait_for` holds the
+  messages after it until it ends (20 s at most). At the end of the input it says so in the log;
+  the application stays open until it is closed (agent hosts end it as well). A read blocked on
+  standard input cannot be ended portably, so when the application closes first that thread is
+  left to end with the process. `--mcp-stdio` alone opens no port; `--mcp` or `--mcp-port` with it
+  opens both.

@@ -42,11 +42,21 @@ void writeToStderr(std::string_view text) noexcept {
 }
 
 /// Prints an event log line to stdout. Cannot throw.
+void printLine(std::string_view line, std::FILE* to) noexcept {
+    // A failed write to the console cannot be reported anywhere, so its results are deliberately
+    // unused.
+    static_cast<void>(std::fwrite(line.data(), 1, line.size(), to));
+    static_cast<void>(std::fputc('\n', to));
+    static_cast<void>(std::fflush(to));
+}
+
 void printLogLine(std::string_view line) noexcept {
-    // A failed write to stdout cannot be reported anywhere, so its results are deliberately unused.
-    static_cast<void>(std::fwrite(line.data(), 1, line.size(), stdout));
-    static_cast<void>(std::fputc('\n', stdout));
-    static_cast<void>(std::fflush(stdout));
+    printLine(line, stdout);
+}
+
+/// With --mcp-stdio, standard output carries only the agent's messages.
+void printLogLineToStderr(std::string_view line) noexcept {
+    printLine(line, stderr);
 }
 
 /// Prints "viewport: <Code>[: <message>]" to stderr. Cannot throw, so nothing escapes main.
@@ -205,6 +215,8 @@ int main(int argc, char** argv) {
     }
     coil::platform::InputSource& agentOrUser = agent ? agent->input() : input->get();
     coil::automation::AutomationService* const automation = agent ? &agent->automation() : nullptr;
-    return viewport_demo::runViewportDemo(system, agentOrUser, rendering, **text, *font, clock,
-                                          *content, &printLogLine, automation);
+    return viewport_demo::runViewportDemo(
+        system, agentOrUser, rendering, **text, *font, clock, *content,
+        agent_access::takesStandardOutput(*agentOptions) ? &printLogLineToStderr : &printLogLine,
+        automation);
 }

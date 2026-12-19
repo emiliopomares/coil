@@ -5,6 +5,7 @@
 #include <coil/image_spng/png.hpp>
 #include <coil/mcp/mcp_server.hpp>
 #include <coil/mcp_http/http_transport.hpp>
+#include <coil/mcp_http/stdio_transport.hpp>
 #include <coil/platform/input_source.hpp>
 #include <coil/platform/window_system.hpp>
 
@@ -15,6 +16,7 @@
 #include <expected>
 #include <format>
 #include <functional>
+#include <iostream>
 #include <memory>
 #include <optional>
 #include <ostream>
@@ -31,7 +33,13 @@ coil::Expected<std::optional<Options>> fromArguments(std::span<char* const> argu
     for (const char* argument : arguments) {
         const std::string_view given{argument};
         if (given == "--mcp") {
-            options = options.value_or(Options{});
+            Options set = options.value_or(Options{});
+            set.http = true;
+            options = set;
+        } else if (given == "--mcp-stdio") {
+            Options set = options.value_or(Options{});
+            set.stdio = true;
+            options = set;
         } else if (given.starts_with("--mcp-tier=")) {
             const std::string_view tier = given.substr(std::string_view{"--mcp-tier="}.size());
             Options set = options.value_or(Options{});
@@ -57,10 +65,18 @@ coil::Expected<std::optional<Options>> fromArguments(std::span<char* const> argu
             }
             Options set = options.value_or(Options{});
             set.port = port;
+            set.http = true;
             options = set;
         }
     }
+    if (options && !options->stdio) {
+        options->http = true; // --mcp-tier alone.
+    }
     return options;
+}
+
+bool takesStandardOutput(const std::optional<Options>& options) noexcept {
+    return options && options->stdio;
 }
 
 AgentAccess::AgentAccess(const Options& options, std::string_view name,
@@ -86,27 +102,42 @@ AgentAccess::start(const Options& options, std::string_view name,
                    std::ostream& log) {
     auto access = std::make_unique<AgentAccess>(options, name, windows, realInput, log);
     AgentAccess* const self = access.get();
-    auto transport = coil::mcp_http::HttpTransport::start(
-        coil::mcp_http::HttpOptions{.port = options.port},
-        [self](std::function<void()> task) {
-            self->m_queue.post(coil::tasks::UiTask{std::move(task)});
-        },
-        [self](const std::string& message) { return self->m_server.respond(message); });
-    if (!transport) {
-        return std::unexpected{transport.error()};
+    const auto post = [self](std::function<void()> task) {
+        self->m_queue.post(coil::tasks::UiTask{std::move(task)});
+    };
+    const auto handle = [self](const std::string& message) {
+        return self->m_server.respond(message);
+    };
+    if (options.http) {
+        auto transport = coil::mcp_http::HttpTransport::start(
+            coil::mcp_http::HttpOptions{.port = options.port}, post, handle);
+        if (!transport) {
+            return std::unexpected{transport.error()};
+        }
+        access->m_http = std::move(*transport);
+        const coil::mcp_http::HttpTransport& open = *access->m_http;
+        log << std::format(
+            "MCP: agents may connect to {} with the header \"Authorization: Bearer {}\"\n"
+            "     Claude Code: claude mcp add --transport http {} {} --header "
+            "\"Authorization: Bearer {}\"\n",
+            open.url(), open.token(), name, open.url(), open.token());
     }
-    access->m_transport = std::move(*transport);
-    const coil::mcp_http::HttpTransport& open = *access->m_transport;
-    log << std::format(
-        "MCP: agents may connect to {} with the header \"Authorization: Bearer {}\"\n"
-        "     Claude Code: claude mcp add --transport http {} {} --header "
-        "\"Authorization: Bearer {}\"\n",
-        open.url(), open.token(), name, open.url(), open.token());
+    if (options.stdio) {
+        access->m_stdio =
+            coil::mcp_http::StdioTransport::start(std::cin, std::cout, post, handle, [self] {
+                *self->m_log << "MCP: standard input has ended; no more messages from the agent\n";
+            });
+        log << std::format("MCP: the agent that started {} talks to it over standard input and "
+                           "output (--mcp-stdio)\n",
+                           name);
+    }
     return access;
 }
 
 AgentAccess::~AgentAccess() {
-    m_transport.reset(); // Before the queue and the server its requests reach.
+    // Before the queue and the server their messages reach.
+    m_stdio.reset();
+    m_http.reset();
 }
 
 } // namespace agent_access

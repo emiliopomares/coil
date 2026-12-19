@@ -794,7 +794,7 @@ std::optional<std::string> McpServer::answerMessage(std::string_view message, bo
                    : json::serialize(rpcError(id, kInvalidRequest, "not a JSON-RPC request"));
     }
     if (id.isNull()) {
-        return {}; // A notification, such as notifications/initialized: no answer.
+        return std::string{}; // A notification, such as notifications/initialized: no answer.
     }
     bool failed = false;
     Value result = answer(*method, parsed->at("params"), failed);

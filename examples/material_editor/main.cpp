@@ -30,6 +30,7 @@
 #include <iostream>
 #include <memory>
 #include <optional>
+#include <ostream>
 #include <span>
 #include <sstream>
 #include <string>
@@ -209,6 +210,8 @@ int main(int argc, char** argv) {
         }
         agent = std::move(*started);
     }
+    // With --mcp-stdio, standard output carries only the agent's messages.
+    std::ostream& appLog = agent_access::takesStandardOutput(*agentOptions) ? std::cerr : std::cout;
     coil::platform::InputSource& agentOrUser = agent ? agent->input() : input->get();
     coil::automation::AutomationService* const automation = agent ? &agent->automation() : nullptr;
     const material_editor::AppServices services{
@@ -217,7 +220,7 @@ int main(int argc, char** argv) {
         .shaper = text->get(),
         .font = *font,
         .clock = &clock,
-        .log = &std::cout,
+        .log = &appLog,
         .loadImage = [](const std::string& path) -> Expected<coil::Image> {
             return coil::image_spng::loadPngFile(std::filesystem::path{path});
         },

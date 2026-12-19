@@ -5,3 +5,6 @@ target_link_libraries(coil_example_agent_access
     PUBLIC coil::automation coil::mcp coil::mcp_http coil::tasks coil::platform
     PRIVATE coil::image_spng)
 coil_set_warnings(coil_example_agent_access)
+add_library(coil::example_agent_access ALIAS coil_example_agent_access)
+
+add_subdirectory(tests)

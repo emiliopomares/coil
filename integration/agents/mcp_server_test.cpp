@@ -157,6 +157,9 @@ TEST(McpServer, IntroducesItselfAndAnswersNoNotification) {
     EXPECT_EQ(answer.at("result").at("serverInfo").at("name"), Value{"coil"});
     EXPECT_FALSE(answer.at("result").at("capabilities").at("tools").isNull());
     EXPECT_EQ(app.server->handle(R"({"jsonrpc":"2.0","method":"notifications/initialized"})"), "");
+    // What the transports ask: an empty answer, not "no answer yet", which they would ask again.
+    EXPECT_EQ(app.server->respond(R"({"jsonrpc":"2.0","method":"notifications/initialized"})"),
+              std::optional<std::string>{""});
     EXPECT_EQ(app.ask("ping").at("result"), Value{Map{}});
 }
 

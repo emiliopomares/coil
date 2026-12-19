@@ -1,0 +1,1 @@
+coil_add_tests(example_agent_access SOURCES agent_access_test.cpp)
