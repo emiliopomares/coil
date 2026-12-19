@@ -59,6 +59,7 @@
 #include <coil/widgets/search_box.hpp>
 #include <coil/widgets/splitter.hpp>
 #include <coil/widgets/theme.hpp>
+#include <coil/widgets/transform_gizmo.hpp>
 #include <coil/widgets/tree_view.hpp>
 #include <coil/widgets/viewport.hpp>
 
@@ -80,6 +81,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -448,6 +450,7 @@ struct Editor {
     coil::widgets::DetailsPanel* details = nullptr;
     SceneIcons* icons = nullptr;
     ViewToolbar* toolbar = nullptr;
+    coil::widgets::TransformGizmo* gizmo = nullptr;
 };
 
 /// The outliner: a heading, the "Reset view" button, a box to search in the names, then the scene's
@@ -560,6 +563,178 @@ buildNodeEditor(coil::core::UiContext& context, const coil::render::TextShaper& 
     return split;
 }
 
+/// Adds handles over `viewport` that see the world as `controller`'s camera does.
+coil::widgets::TransformGizmo& addGizmo(coil::core::UiContext& context,
+                                        coil::widgets::Viewport& viewport,
+                                        const CameraController& controller) {
+    auto& gizmo = viewport.addChild(std::make_unique<coil::widgets::TransformGizmo>(context));
+    gizmo.setProjection([&controller, view = &viewport](coil::widgets::Vector3 point)
+                            -> std::optional<coil::foundation::Point> {
+        const coil::foundation::Rect area = view->contentBounds();
+        const std::optional<coil::foundation::Point> local =
+            controller.camera().project(Vec3{.x = point.x, .y = point.y, .z = point.z}, area.size);
+        if (!local) {
+            return std::nullopt;
+        }
+        return coil::foundation::Point{.x = area.left() + local->x, .y = area.top() + local->y};
+    });
+    return gizmo;
+}
+
+/// The selected object of `scene`, if it has a place (and so handles).
+SceneObject* placedSelection(const Editor& editor, std::vector<SceneObject>& scene) {
+    const std::optional<coil::widgets::TreeItemId> id = editor.outliner->selected();
+    SceneObject* const object = id ? findObject(scene, *id) : nullptr;
+    return object != nullptr && object->position ? object : nullptr;
+}
+
+/// Puts the handles on the selected object, or hides them if it has no place.
+void aimGizmo(const Editor& editor, std::vector<SceneObject>& scene) {
+    const SceneObject* const object = placedSelection(editor, scene);
+    if (object == nullptr) {
+        editor.gizmo->setTarget(std::nullopt);
+        return;
+    }
+    const Vec3 at = object->position.value_or(Vec3{});
+    editor.gizmo->setTarget(coil::widgets::Vector3{.x = at.x, .y = at.y, .z = at.z});
+}
+
+/// `value` with its `axis` component set to `to`.
+Vec3 withAxis(Vec3 value, coil::widgets::GizmoAxis axis, float to) {
+    switch (axis) {
+    case coil::widgets::GizmoAxis::X:
+        value.x = to;
+        break;
+    case coil::widgets::GizmoAxis::Y:
+        value.y = to;
+        break;
+    case coil::widgets::GizmoAxis::Z:
+        value.z = to;
+        break;
+    }
+    return value;
+}
+
+/// `value`'s `axis` component.
+float axisOf(Vec3 value, coil::widgets::GizmoAxis axis) {
+    switch (axis) {
+    case coil::widgets::GizmoAxis::X:
+        return value.x;
+    case coil::widgets::GizmoAxis::Y:
+        return value.y;
+    case coil::widgets::GizmoAxis::Z:
+        return value.z;
+    }
+    return 0.0F;
+}
+
+/// `start` changed by `edit`: moved along, turned about or scaled on its axis.
+SceneObject edited(const SceneObject& start, const coil::widgets::GizmoEdit& edit) {
+    using coil::widgets::GizmoMode;
+    SceneObject object = start;
+    const Vec3 position = start.position.value_or(Vec3{});
+    switch (edit.mode) {
+    case GizmoMode::Move:
+        if (edit.axis) {
+            object.position =
+                withAxis(position, *edit.axis, axisOf(position, *edit.axis) + edit.amount);
+        }
+        break;
+    case GizmoMode::Rotate:
+        if (edit.axis) {
+            const float degrees = edit.amount * 180.0F / std::numbers::pi_v<float>;
+            object.rotation =
+                withAxis(start.rotation, *edit.axis, axisOf(start.rotation, *edit.axis) + degrees);
+        }
+        break;
+    case GizmoMode::Scale:
+        object.scale = edit.axis ? withAxis(start.scale, *edit.axis,
+                                            axisOf(start.scale, *edit.axis) * edit.amount)
+                                 : Vec3{.x = start.scale.x * edit.amount,
+                                        .y = start.scale.y * edit.amount,
+                                        .z = start.scale.z * edit.amount};
+        break;
+    }
+    return object;
+}
+
+/// Lets the handles move, turn and scale the selected object as they are dragged, the details
+/// following; a drag is one undo step ("Move", "Rotate" or "Scale"), logged as "viewport: moved
+/// Sun", and Escape puts the object back as it was.
+void connectGizmo(const Editor& editor, std::vector<SceneObject>& scene, SceneHistory& history,
+                  EventLog& log) {
+    struct Drag {
+        std::vector<SceneObject> before;
+        SceneObject start;
+        coil::widgets::GizmoMode mode = coil::widgets::GizmoMode::Move;
+    };
+
+    const auto drag = std::make_shared<std::optional<Drag>>();
+    editor.gizmo->setOnBegin([&editor, &scene, drag](coil::widgets::GizmoMode mode,
+                                                     std::optional<coil::widgets::GizmoAxis>) {
+        if (const SceneObject* const object = placedSelection(editor, scene)) {
+            *drag = Drag{.before = scene, .start = *object, .mode = mode};
+        }
+    });
+    editor.gizmo->setOnChange([&editor, &scene, drag](const coil::widgets::GizmoEdit& edit) {
+        if (!drag->has_value()) {
+            return;
+        }
+        if (SceneObject* const object = findObject(scene, (*drag)->start.id)) {
+            *object = edited((*drag)->start, edit);
+            editor.icons->invalidate();
+            editor.details->refresh();
+            aimGizmo(editor, scene);
+        }
+    });
+    editor.gizmo->setOnEnd([&editor, &scene, &history, &log, drag](bool stands) {
+        if (!drag->has_value()) {
+            return;
+        }
+        Drag done = std::move(**drag);
+        *drag = std::nullopt;
+        static constexpr std::array kLabels{"Move", "Rotate", "Scale"};
+        static constexpr std::array kVerbs{"moved", "turned", "scaled"};
+        const auto mode = static_cast<std::size_t>(done.mode);
+        if (stands) {
+            const bool changed = scene != done.before;
+            history.recordSince(kLabels.at(mode), std::move(done.before));
+            if (changed) {
+                log.add(std::format("viewport: {} {}", kVerbs.at(mode), done.start.name));
+            }
+        } else {
+            scene = std::move(done.before);
+            editor.icons->invalidate();
+            editor.details->refresh();
+            aimGizmo(editor, scene);
+        }
+    });
+}
+
+/// W, E and R pick the handles that move, turn and scale, as in other editors.
+void addToolActions(coil::widgets::ActionSet& actions, coil::widgets::TransformGizmo& gizmo,
+                    EventLog& log) {
+    using coil::platform::Key;
+    using coil::widgets::GizmoMode;
+    const std::array tools{std::tuple{Key::W, GizmoMode::Move, "move"},
+                           std::tuple{Key::E, GizmoMode::Rotate, "rotate"},
+                           std::tuple{Key::R, GizmoMode::Scale, "scale"}};
+    std::uint32_t id = 10;
+    for (const auto& [key, mode, name] : tools) {
+        actions.add({.id = {.value = id++},
+                     .label = std::format("{} tool", name),
+                     .shortcut = coil::platform::Shortcut{.key = key, .modifiers = {}},
+                     .alternates = {},
+                     .run =
+                         [&gizmo, &log, mode, name] {
+                             gizmo.setMode(mode);
+                             log.add(std::format("viewport: {} tool", name));
+                         },
+                     .isEnabled = {},
+                     .isChecked = [&gizmo, mode] { return gizmo.mode() == mode; }});
+    }
+}
+
 /// Undo (Cmd/Ctrl+Z) and Redo (Cmd/Ctrl+Shift+Z, or Ctrl+Y) of the scene's changes, logging
 /// "undo: Rename" and "redo: Rename".
 void addUndoActions(coil::widgets::ActionSet& actions, SceneHistory& history, EventLog& log) {
@@ -640,6 +815,30 @@ connectDetails(coil::core::UiContext& context, const coil::render::TextShaper& s
                         icons->invalidate();
                     },
                     std::format("move {}", id.value));
+            },
+        .turn =
+            [icons = editor.icons, &scene, &history](coil::widgets::TreeItemId id, Vec3 degrees) {
+                history.change(
+                    "Rotate",
+                    [&] {
+                        if (SceneObject* const object = findObject(scene, id)) {
+                            object->rotation = degrees;
+                        }
+                        icons->invalidate();
+                    },
+                    std::format("turn {}", id.value));
+            },
+        .resize =
+            [icons = editor.icons, &scene, &history](coil::widgets::TreeItemId id, Vec3 scale) {
+                history.change(
+                    "Scale",
+                    [&] {
+                        if (SceneObject* const object = findObject(scene, id)) {
+                            object->scale = scale;
+                        }
+                        icons->invalidate();
+                    },
+                    std::format("scale {}", id.value));
             },
         .recolor =
             [icons = editor.icons, &scene, &history](coil::widgets::TreeItemId id, Color color) {
@@ -1507,6 +1706,7 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
     std::unique_ptr<coil::widgets::Viewport> viewport = coil::widgets::Viewport::create(context);
     editor.icons = &viewport->addChild(std::make_unique<SceneIcons>(
         context, scene, [&controller] { return controller.camera(); }));
+    editor.gizmo = &addGizmo(context, *viewport, controller);
     editor.toolbar = &viewport->addChild(std::make_unique<ViewToolbar>(context));
     viewport->setBackground(kViewportFill);
     editor.viewport = viewport.get();
@@ -1639,8 +1839,10 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
     });
 
     // The scene icons are drawn with the viewport, so the frame it asks for redraws them too.
-    const auto cameraMoved = [&view, &shared, status = editor.status, &controller] {
+    const auto cameraMoved = [&view, &shared, status = editor.status, &controller,
+                              gizmo = editor.gizmo] {
         view.cameraMoved();
+        gizmo->invalidate(); // Its handles follow the camera.
         if (Expected<void> set = status->setText(cameraText(controller.camera())); !set) {
             shared.failure = set.error(); // Reported by the loop on its next iteration.
         }
@@ -1677,6 +1879,8 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
     });
     coil::widgets::ActionSet sceneActions;
     addUndoActions(sceneActions, sceneHistory, log);
+    addToolActions(sceneActions, *editor.gizmo, log);
+    connectGizmo(editor, scene, sceneHistory, log);
 
     if (Expected<void> current = main.rendering->makeCurrent(); !current) {
         return current;
@@ -1701,7 +1905,11 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
         .failure = &shared.failure,
         .drag = drag,
         .onClose = [&glue](coil::platform::WindowId window) { glue.closeRequested(window); },
-        .beforeFrame = [&glue] { return glue.beforeFrame(); },
+        .beforeFrame =
+            [&glue, &editor, &scene] {
+                aimGizmo(editor, scene); // The selection or its place may have changed.
+                return glue.beforeFrame();
+            },
         .shortcuts = &sceneActions}};
     coil::platform::OwnLoopRunner runner{windows};
     const Expected<void> ran = runner.run(loop);

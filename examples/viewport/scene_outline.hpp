@@ -32,6 +32,10 @@ struct SceneObject {
     std::optional<Vec3> position;
     /// The colour a light shines in; without one, its icon has the colour of its kind.
     std::optional<coil::render::Color> color = std::nullopt;
+    /// Turned about X, Y and Z, in that order, in degrees; meaningful only with a position.
+    Vec3 rotation{};
+    /// Stretched along its own X, Y and Z; meaningful only with a position.
+    Vec3 scale{.x = 1.0F, .y = 1.0F, .z = 1.0F};
     std::vector<SceneObject> children;
 
     friend bool operator==(const SceneObject&, const SceneObject&) = default;
@@ -58,6 +62,10 @@ void renameObject(std::vector<SceneObject>& objects, coil::widgets::TreeItemId i
 /// Puts the object with `id` among `objects` and their descendants at `position`; nothing for an
 /// unknown id.
 void placeObject(std::vector<SceneObject>& objects, coil::widgets::TreeItemId id, Vec3 position);
+
+/// The object with `id` among `objects` and their descendants, to change, or nullptr.
+[[nodiscard]] SceneObject* findObject(std::vector<SceneObject>& objects,
+                                      coil::widgets::TreeItemId id);
 
 /// Gives the object with `id` among `objects` and their descendants a colour; nothing for an
 /// unknown id.

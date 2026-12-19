@@ -26,6 +26,10 @@ public:
     /// (UndoStep::mergeKey), e.g. the moves of one object while its position is dragged.
     void change(std::string label, const std::function<void()>& edit, std::string mergeKey = {});
 
+    /// Records what changed since the scene was `before` as a step named `label`, unless nothing
+    /// did: e.g. at the end of a drag that changed the scene as it went.
+    void recordSince(std::string label, std::vector<SceneObject> before, std::string mergeKey = {});
+
     [[nodiscard]] coil::core::UndoHistory& history() noexcept { return m_history; }
 
 private:

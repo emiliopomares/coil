@@ -15,6 +15,11 @@ void SceneHistory::change(std::string label, const std::function<void()>& edit,
                           std::string mergeKey) {
     std::vector<SceneObject> before = *m_scene;
     edit();
+    recordSince(std::move(label), std::move(before), std::move(mergeKey));
+}
+
+void SceneHistory::recordSince(std::string label, std::vector<SceneObject> before,
+                               std::string mergeKey) {
     if (*m_scene == before) {
         return;
     }

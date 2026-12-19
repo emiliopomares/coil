@@ -163,6 +163,18 @@ void renameObject(std::vector<SceneObject>& objects, TreeItemId id, const std::s
     }
 }
 
+SceneObject* findObject(std::vector<SceneObject>& objects, TreeItemId id) {
+    for (SceneObject& object : objects) {
+        if (object.id == id) {
+            return &object;
+        }
+        if (SceneObject* const found = findObject(object.children, id)) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+
 void placeObject(std::vector<SceneObject>& objects, TreeItemId id, Vec3 position) {
     for (SceneObject& object : objects) {
         if (object.id == id) {

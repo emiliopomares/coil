@@ -309,7 +309,8 @@ struct AppRun {
 
     int launch(const Script& script, const Done& done, Pace pace,
                coil::automation::AutomationService* automation) {
-        windows.setWaitHook([this, script, done, pace] {
+        // The hook runs only while the app runs, inside this call, so the script can be borrowed.
+        windows.setWaitHook([this, &script, &done, pace] {
             ++waits;
             const std::vector<WindowId> ids = windows.windows();
             if (ids.empty()) {
@@ -986,6 +987,66 @@ TEST(ViewportDemo, AgentsSeeTabsRowsIconsButtonsAndCards) {
     }
     EXPECT_EQ(run.result, 0);
     EXPECT_EQ(unseen, std::vector<std::string_view>{});
+}
+
+/// The middle of the node named `name` in `automation`'s main window, if there is one.
+std::optional<Point> middleOfNode(const coil::automation::AutomationService& automation,
+                                  std::string_view name) {
+    const Expected<coil::core::AutomationNode> tree = automation.snapshot();
+    std::vector<coil::core::AutomationNode> nodes;
+    if (tree) {
+        flatten(*tree, nodes);
+    }
+    const auto found = std::ranges::find_if(
+        nodes, [name](const coil::core::AutomationNode& node) { return node.info.name == name; });
+    if (found == nodes.end()) {
+        return std::nullopt;
+    }
+    const Rect at = found->bounds;
+    return Point{.x = at.left() + (at.size.width / 2.0F), .y = at.top() + (at.size.height / 2.0F)};
+}
+
+/// One step per frame: selects the main camera, drags the handle that moves it along X 40 DIPs
+/// right, notes whether its old X (-5.00) is gone from the details, then undoes the move.
+void moveTheCameraAndUndo(int& step, bool& moved,
+                          const coil::automation::AutomationService& automation,
+                          FakeWindowSystem& windows, WindowId window, const Seen& seen) {
+    if (step == 0 && seen.shows("Main camera")) {
+        click(windows, window, seen.at("Main camera"));
+        step = 1;
+    } else if (step == 1 && seen.shows("-5.00")) {
+        const std::optional<Point> handle = middleOfNode(automation, "Move X");
+        if (handle) {
+            drag(windows, window, PointerButton::Primary, *handle,
+                 {.x = handle->x + 40.0F, .y = handle->y});
+            step = 2;
+        }
+    } else if (step == 2) {
+        moved = !seen.shows("-5.00");
+        inject(windows, KeyPressed{.window = window,
+                                   .key = Key::Z,
+                                   .modifiers = coil::platform::commandModifier()});
+        step = 3;
+    } else if (step == 3) {
+        step = 4; // A frame after the undo.
+    }
+}
+
+TEST(ViewportDemo, TheSelectedObjectsHandlesMoveItAndUndoPutsItBack) {
+    coil::automation::AutomationService automation;
+    int step = 0;
+    bool moved = false;
+    const AppRun run{
+        [&](int /*wait*/, FakeWindowSystem& windows, WindowId window, const Seen& seen) {
+            moveTheCameraAndUndo(step, moved, automation, windows, window, seen);
+        },
+        [&step](const Seen& /*seen*/) { return step == 4; }, AppRun::Pace::OncePerFrame,
+        &automation};
+    EXPECT_EQ(run.result, 0);
+    EXPECT_TRUE(moved);
+    EXPECT_TRUE(run.seen.shows("-5.00")) << "back where it was";
+    EXPECT_EQ(missing(run.echoed, {"viewport: moved Main camera", "undo: Move"}),
+              std::vector<std::string>{});
 }
 
 TEST(ContentBrowserDemo, ShowsTheRootsFoldersAndOnlyItsImageAndFbxCards) {

@@ -9,9 +9,11 @@
 #include <coil/widgets/tree_view.hpp>
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace viewport_demo {
@@ -30,9 +32,34 @@ NumberFieldOptions axis(std::string_view name, std::uint32_t color) {
     return options;
 }
 
-Vec3 positionOf(const std::vector<SceneObject>& scene, TreeItemId id) {
-    const SceneObject* const object = findObject(scene, id);
-    return object != nullptr ? object->position.value_or(Vec3{}) : Vec3{};
+/// A row of three numbers, X, Y and Z, read from object `id` of `scene` with `read` and written
+/// through `set`, dragged by `step` a DIP.
+coil::widgets::Property vectorRow(std::string name, double step,
+                                  const std::vector<SceneObject>& scene,
+                                  Vec3 (*read)(const SceneObject&),
+                                  const std::function<void(TreeItemId, Vec3)>& set, TreeItemId id) {
+    std::vector<NumberFieldOptions> parts{axis("X", 0xC62828FFU), axis("Y", 0x2E7D32FFU),
+                                          axis("Z", 0x1565C0FFU)};
+    for (NumberFieldOptions& part : parts) {
+        part.dragStep = step;
+    }
+    return {.name = std::move(name),
+            .value = coil::widgets::VectorProperty{
+                .parts = std::move(parts),
+                .get =
+                    [&scene, read, id] {
+                        const SceneObject* const object = findObject(scene, id);
+                        const Vec3 value = object != nullptr ? read(*object) : Vec3{};
+                        return std::vector<double>{value.x, value.y, value.z};
+                    },
+                .set =
+                    [set, id](const std::vector<double>& value) {
+                        set(id, Vec3{.x = static_cast<float>(value.at(0)),
+                                     .y = static_cast<float>(value.at(1)),
+                                     .z = static_cast<float>(value.at(2))});
+                    }},
+            .tooltip = "Drag a number, or click to type it",
+            .isEnabled = nullptr};
 }
 
 Color lightOf(const std::vector<SceneObject>& scene, TreeItemId id) {
@@ -71,25 +98,22 @@ std::vector<coil::widgets::PropertySection> detailsOf(const std::vector<SceneObj
                          .tooltip = {},
                          .isEnabled = nullptr}}});
     if (object->position) {
+        constexpr double kMoveStep = 0.02;
+        constexpr double kTurnStep = 1.0;
+        constexpr double kScaleStep = 0.01;
         sections.push_back(
             {.title = "Transform",
-             .properties = {{.name = "Position",
-                             .value = coil::widgets::VectorProperty{
-                                 .parts = {axis("X", 0xC62828FFU), axis("Y", 0x2E7D32FFU),
-                                           axis("Z", 0x1565C0FFU)},
-                                 .get =
-                                     [&scene, id] {
-                                         const Vec3 at = positionOf(scene, id);
-                                         return std::vector<double>{at.x, at.y, at.z};
-                                     },
-                                 .set =
-                                     [move = edits.move, id](const std::vector<double>& at) {
-                                         move(id, Vec3{.x = static_cast<float>(at.at(0)),
-                                                       .y = static_cast<float>(at.at(1)),
-                                                       .z = static_cast<float>(at.at(2))});
-                                     }},
-                             .tooltip = "Drag a number, or click to type it",
-                             .isEnabled = nullptr}}});
+             .properties = {
+                 vectorRow(
+                     "Position", kMoveStep, scene,
+                     [](const SceneObject& found) { return found.position.value_or(Vec3{}); },
+                     edits.move, id),
+                 vectorRow(
+                     "Rotation", kTurnStep, scene,
+                     [](const SceneObject& found) { return found.rotation; }, edits.turn, id),
+                 vectorRow(
+                     "Scale", kScaleStep, scene,
+                     [](const SceneObject& found) { return found.scale; }, edits.resize, id)}});
     }
     if (object->kind == SceneKind::Light) {
         sections.push_back({.title = "Light",
