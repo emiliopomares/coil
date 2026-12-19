@@ -807,23 +807,12 @@ void renameInScene(coil::widgets::TreeView& tree, std::vector<SceneObject>& scen
     log.add(std::format("{}: renamed {} to {}", who, old, name));
 }
 
-/// Fills the space under the outliner with the details of the selected object, whose name and
-/// position can be changed there, and the colour of a light: "details: renamed Sun to Moon",
-/// "details: Sun shines in #FFCC88", "details: Sun is at (2.00, 5.00,
-/// -3.00)". Returns what shows the details of another object, or of none; it does so after the
-/// current input batch.
-std::function<void(std::optional<coil::widgets::TreeItemId>)>
-connectDetails(coil::core::UiContext& context, const coil::render::TextShaper& shaper,
-               coil::render::FontId font, coil::core::Widget& popups, Editor& editor,
-               std::vector<SceneObject>& scene, SceneHistory& history, EventLog& log, Defer defer,
-               ReportError reportError) {
-    const coil::widgets::Theme theme{.font = font};
-    coil::widgets::DetailsStyle style = theme.detailsStyle();
-    style.nameShare = 0.22F; // The pane is narrow, and a position has three numbers.
-    coil::widgets::DetailsPanel* const details = &editor.detailsView->setContent(
-        std::make_unique<coil::widgets::DetailsPanel>(context, shaper, nullptr, popups, style));
-    editor.details = details;
-    const SceneEdits edits{
+/// What the details panel does to `scene`: each edit is a step of `history`, and the scene's icons
+/// follow; setting a mesh's model or texture logs "details: Water's texture is logo.png" or
+/// "details: Water has no texture".
+SceneEdits sceneEdits(const Editor& editor, std::vector<SceneObject>& scene, SceneHistory& history,
+                      EventLog& log) {
+    return SceneEdits{
         .rename =
             [tree = editor.outliner, &scene, &history, &log](coil::widgets::TreeItemId id,
                                                              const std::string& name) {
@@ -873,7 +862,42 @@ connectDetails(coil::core::UiContext& context, const coil::render::TextShaper& s
                         icons->invalidate();
                     },
                     std::format("colour {}", id.value));
+            },
+        .assign =
+            [&scene, &history, &log](coil::widgets::TreeItemId id, AssetSlot slot,
+                                     const std::string& file) {
+                const bool mesh = slot == AssetSlot::Mesh;
+                history.change(mesh ? "Set mesh" : "Set texture", [&] {
+                    if (SceneObject* const object = findObject(scene, id)) {
+                        (mesh ? object->mesh : object->texture) = file;
+                    }
+                });
+                if (const SceneObject* const object = findObject(scene, id)) {
+                    const std::string_view what = mesh ? "mesh" : "texture";
+                    log.add(file.empty()
+                                ? std::format("details: {} has no {}", object->name, what)
+                                : std::format("details: {}'s {} is {}", object->name, what, file));
+                }
             }};
+}
+
+/// Fills the space under the outliner with the details of the selected object, whose name and
+/// position can be changed there, and the colour of a light: "details: renamed Sun to Moon",
+/// "details: Sun shines in #FFCC88", "details: Sun is at (2.00, 5.00,
+/// -3.00)". Returns what shows the details of another object, or of none; it does so after the
+/// current input batch.
+std::function<void(std::optional<coil::widgets::TreeItemId>)>
+connectDetails(coil::core::UiContext& context, const coil::render::TextShaper& shaper,
+               coil::render::FontId font, coil::core::Widget& popups, Editor& editor,
+               std::vector<SceneObject>& scene, SceneHistory& history, EventLog& log, Defer defer,
+               ReportError reportError) {
+    const coil::widgets::Theme theme{.font = font};
+    coil::widgets::DetailsStyle style = theme.detailsStyle();
+    style.nameShare = 0.22F; // The pane is narrow, and a position has three numbers.
+    coil::widgets::DetailsPanel* const details = &editor.detailsView->setContent(
+        std::make_unique<coil::widgets::DetailsPanel>(context, shaper, nullptr, popups, style));
+    editor.details = details;
+    const SceneEdits edits = sceneEdits(editor, scene, history, log);
     details->setOnCommit(
         [tree = editor.outliner, &scene, &history, &log](const std::string& property) {
             history.history().seal(); // The next edit of this property is a step of its own.
@@ -1387,15 +1411,30 @@ public:
         m_ghost = ghost;
     }
 
-    /// The viewport's rectangle while it is shown in the file explorer's window.
-    [[nodiscard]] std::optional<coil::foundation::Rect> dropTarget() const {
-        const coil::docking::DockModel& model = m_space->model();
-        const std::optional<coil::docking::StackId> stack = model.stackOf(m_panels.viewport);
-        if (!stack || model.activePanel(*stack) != m_panels.viewport ||
-            windowOf(m_panels.viewport) != windowOf(m_panels.explorer)) {
+    /// The rectangle the drag ghost rings while a card would drop on `target`: the viewport's,
+    /// which shows the drop zone; fields ring themselves.
+    [[nodiscard]] std::optional<coil::foundation::Rect>
+    highlightOf(coil::core::WidgetHandle target) const {
+        if (m_viewport == nullptr || target != m_viewport->handle()) {
             return std::nullopt;
         }
-        return m_viewport->contentBounds();
+        return m_viewport->toRoot(m_viewport->contentBounds());
+    }
+
+    /// The drag ghost follows the drags of the window it is in.
+    void followDrags() const {
+        auto* const ghost = dynamic_cast<DragGhost*>(m_parts.context->resolve(m_ghost));
+        if (ghost == nullptr) {
+            return;
+        }
+        if (m_parts.main->root == ghost->parent()) {
+            ghost->follow(m_parts.main->ui->router());
+        }
+        for (std::size_t i = 0; i < m_parts.torn->count(); ++i) {
+            if (const DemoWindow& window = m_parts.torn->at(i); window.root == ghost->parent()) {
+                ghost->follow(window.ui->router());
+            }
+        }
     }
 
     /// A dock change: log it, and move the drag ghost after the current input batch.
@@ -1828,7 +1867,8 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
         return std::unexpected{nodes.error()};
     }
     Expected<std::unique_ptr<DragGhost>> ghost = DragGhost::create(
-        context, shaper, font, icons, [&glue] { return glue.dropTarget(); }, reportError);
+        context, shaper, font, icons,
+        [&glue](coil::core::WidgetHandle target) { return glue.highlightOf(target); }, reportError);
     if (!ghost) {
         return std::unexpected{ghost.error()};
     }
@@ -1842,8 +1882,15 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
         });
     };
     Expected<std::unique_ptr<ContentBrowser>> browser = ContentBrowser::create(
-        context, shaper, font, std::move(*navigator), icons, **ghost, defer, reportError,
-        [alertPath, &log](const ContentFile& file, coil::foundation::Point at) {
+        context, shaper, font, std::move(*navigator), icons, defer, reportError);
+    // A content card dropped on the 3D view: its path, in an alert.
+    viewport->setDrop(
+        [](const coil::core::DragEvent& event) {
+            return event.payload.get<ContentFile>() != nullptr;
+        },
+        [alertPath, &log, view = viewport.get()](const coil::core::DragEvent& event) {
+            const ContentFile& file = *event.payload.get<ContentFile>();
+            const coil::foundation::Point at = view->toRoot(event.position);
             log.add(std::format("dropped {} on the viewport at ({:.0f}, {:.0f})",
                                 absolutePath(file.path), at.x, at.y));
             alertPath(absolutePath(file.path));
@@ -2011,6 +2058,7 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
         .beforeFrame =
             [&glue, &editor, &scene] {
                 aimGizmo(editor, scene); // The selection or its place may have changed.
+                glue.followDrags();
                 return glue.beforeFrame();
             },
         .shortcuts = &sceneActions}};

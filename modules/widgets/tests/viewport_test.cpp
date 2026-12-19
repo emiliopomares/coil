@@ -1,5 +1,6 @@
 // Viewport: shows an application-drawn GPU surface and hands it the input (ADR-0020 slice 5).
 #include <coil/core/automation.hpp>
+#include <coil/core/drag.hpp>
 #include <coil/core/intent.hpp>
 #include <coil/core/routing.hpp>
 #include <coil/core/ui_context.hpp>
@@ -17,7 +18,9 @@
 
 #include <gtest/gtest.h>
 
+#include <format>
 #include <memory>
+#include <string>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -156,6 +159,30 @@ TEST(Viewport, WithoutAHandlerIntentsAreUnhandled) {
         h.route(PointerDown{.window = kWindow, .pointer = kMouse, .position = {.x = 50, .y = 50}})
             .isHandled());
     EXPECT_EQ(h.router.captor(kMouse), coil::core::WidgetHandle{});
+}
+
+TEST(Viewport, TakesWhatItsDropHandlersAcceptAndSaysWhenItLeaves) {
+    const Harness h;
+    const coil::core::DragEvent picture{.payload = {"rock.png", std::string{"rock.png"}},
+                                        .position = {.x = 40.0F, .y = 30.0F}};
+    const coil::core::DragEvent number{.payload = {"7", 7}, .position = {}};
+    EXPECT_FALSE(h.viewport->dragOver(picture)) << "no handlers: nothing is taken";
+    std::vector<std::string> log;
+    h.viewport->setDrop(
+        [](const coil::core::DragEvent& event) {
+            return event.payload.get<std::string>() != nullptr;
+        },
+        [&log](const coil::core::DragEvent& event) {
+            log.push_back(std::format("took {} at {}", event.payload.label(),
+                                      static_cast<int>(event.position.x)));
+        },
+        [&log] { log.emplace_back("left"); });
+    EXPECT_FALSE(h.viewport->dragOver(number));
+    EXPECT_TRUE(h.viewport->dragOver(picture));
+    h.viewport->dragLeft();
+    EXPECT_TRUE(h.viewport->dragOver(picture));
+    h.viewport->takeDrop(picture);
+    EXPECT_EQ(log, (std::vector<std::string>{"left", "took rock.png at 40"}));
 }
 
 TEST(Viewport, AutomationRoleIsViewport) {

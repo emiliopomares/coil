@@ -29,7 +29,8 @@ DragLayer::DragLayer(core::UiContext& context, const render::TextShaper& shaper,
 
 void DragLayer::follow(const core::IntentRouter& router) {
     std::optional<Shown> next;
-    if (const std::optional<core::ActiveDrag>& drag = router.drag()) {
+    if (const std::optional<core::ActiveDrag>& drag = router.drag();
+        drag && !drag->payload.label().empty()) {
         next = Shown{.label = drag->payload.label(),
                      .position = drag->position,
                      .accepted = !drag->target.isNull()};

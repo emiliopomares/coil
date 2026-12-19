@@ -1,8 +1,10 @@
 // What the details panel shows of a scene object, and what its edits do.
+#include "content_model.hpp"
 #include "orbit_camera.hpp"
 #include "scene_details.hpp"
 #include "scene_outline.hpp"
 
+#include <coil/core/drag.hpp>
 #include <coil/render/color.hpp>
 #include <coil/widgets/details_panel.hpp>
 #include <coil/widgets/tree_view.hpp>
@@ -14,11 +16,15 @@
 
 namespace {
 
+using coil::core::DragPayload;
 using coil::render::Color;
+using coil::widgets::AssetProperty;
 using coil::widgets::PropertySection;
 using coil::widgets::TextProperty;
 using coil::widgets::TreeItemId;
 using coil::widgets::VectorProperty;
+using viewport_demo::ContentFile;
+using viewport_demo::ContentKind;
 using viewport_demo::SceneEdits;
 using viewport_demo::SceneKind;
 using viewport_demo::SceneObject;
@@ -26,6 +32,7 @@ using viewport_demo::Vec3;
 
 constexpr TreeItemId kRoot{.value = 1};
 constexpr TreeItemId kSun{.value = 2};
+constexpr TreeItemId kRock{.value = 3};
 
 std::vector<SceneObject> smallScene() {
     return {{.id = kRoot,
@@ -36,6 +43,11 @@ std::vector<SceneObject> smallScene() {
                            .name = "Sun",
                            .kind = SceneKind::Light,
                            .position = Vec3{.x = 1.0F, .y = 2.0F, .z = 3.0F},
+                           .children = {}},
+                          {.id = kRock,
+                           .name = "Rock",
+                           .kind = SceneKind::Mesh,
+                           .position = Vec3{},
                            .children = {}}}}};
 }
 
@@ -47,7 +59,14 @@ SceneEdits editing(std::vector<SceneObject>& scene) {
                 },
             .move = [&scene](TreeItemId id, Vec3 to) { viewport_demo::placeObject(scene, id, to); },
             .recolor = [&scene](TreeItemId id,
-                                Color color) { viewport_demo::colorObject(scene, id, color); }};
+                                Color color) { viewport_demo::colorObject(scene, id, color); },
+            .assign =
+                [&scene](TreeItemId id, viewport_demo::AssetSlot slot, const std::string& file) {
+                    if (SceneObject* const object = viewport_demo::findObject(scene, id)) {
+                        (slot == viewport_demo::AssetSlot::Mesh ? object->mesh : object->texture) =
+                            file;
+                    }
+                }};
 }
 
 TEST(SceneDetails, AnObjectHasANameAKindAndAPosition) {
@@ -92,6 +111,33 @@ TEST(SceneDetails, EditsReachTheObjectWhereverItIs) {
     EXPECT_EQ(scene.at(0).name, "Moon");
     EXPECT_EQ(scene.at(0).position, (Vec3{.x = 4.0F, .y = 5.0F, .z = 6.0F}));
     EXPECT_EQ(position.get(), (std::vector<double>{4.0, 5.0, 6.0}));
+}
+
+TEST(SceneDetails, AMeshTakesAnFbxModelAndATextureDroppedOnItsFields) {
+    std::vector<SceneObject> scene = smallScene();
+    const std::vector<PropertySection> sections =
+        viewport_demo::detailsOf(scene, kRock, editing(scene));
+    ASSERT_EQ(sections.size(), 3U);
+    EXPECT_EQ(sections.at(2).title, "Mesh");
+    const auto& model = std::get<AssetProperty>(sections.at(2).properties.at(0).value);
+    const auto& texture = std::get<AssetProperty>(sections.at(2).properties.at(1).value);
+    const DragPayload crate{"",
+                            ContentFile{.path = "/content/crate.fbx", .kind = ContentKind::Fbx}};
+    const DragPayload logo{"",
+                           ContentFile{.path = "/content/logo.png", .kind = ContentKind::Texture}};
+    EXPECT_TRUE(model.accepts(crate));
+    EXPECT_FALSE(model.accepts(logo)) << "a texture is no model";
+    EXPECT_FALSE(texture.accepts(crate));
+    EXPECT_FALSE(texture.accepts(DragPayload{"7", 7})) << "nor anything else";
+    model.set(crate);
+    texture.set(logo);
+    EXPECT_EQ(model.get(), "crate.fbx");
+    EXPECT_EQ(texture.get(), "logo.png");
+    texture.clear();
+    EXPECT_EQ(texture.get(), "");
+    const SceneObject* const rock = viewport_demo::findObject(scene, kRock);
+    ASSERT_NE(rock, nullptr);
+    EXPECT_EQ(rock->mesh, "crate.fbx");
 }
 
 TEST(SceneDetails, GroupsHaveNoPositionAndUnknownIdsHaveNothing) {

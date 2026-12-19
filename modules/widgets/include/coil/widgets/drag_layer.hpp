@@ -31,10 +31,11 @@ struct DragLayerStyle {
     render::Shadow shadow;
 };
 
-/// Shows the label of what is dragged beside the pointer. Make it a child of a stacking root that
-/// covers the window, over everything else, and call follow() after each batch of input. Never
-/// takes input. Automation: role Label, name = the label. UI thread only. Borrows the shaper,
-/// which must outlive it.
+/// Shows the label of what is dragged beside the pointer; nothing for a payload with an empty
+/// label, whose source shows a preview of its own. Make it a child of a stacking root that covers
+/// the window, over everything else, and call follow() after each batch of input. Never takes
+/// input. Automation: role Label, name = the label. UI thread only. Borrows the shaper, which must
+/// outlive it.
 class DragLayer final : public core::Widget {
 public:
     DragLayer(core::UiContext& context, const render::TextShaper& shaper, DragLayerStyle style);

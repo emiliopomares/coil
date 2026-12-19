@@ -1,8 +1,10 @@
 #include "scene_details.hpp"
 
+#include "content_model.hpp"
 #include "orbit_camera.hpp"
 #include "scene_outline.hpp"
 
+#include <coil/core/drag.hpp>
 #include <coil/render/color.hpp>
 #include <coil/widgets/details_panel.hpp>
 #include <coil/widgets/number_field.hpp>
@@ -68,6 +70,38 @@ Color lightOf(const std::vector<SceneObject>& scene, TreeItemId id) {
     return own.value_or(colorOf(SceneKind::Light).value_or(Color{}));
 }
 
+/// A row for a mesh's model or texture: the file name, set by dropping a content card of `kind`.
+coil::widgets::Property
+assetRow(std::string name, AssetSlot slot, ContentKind kind, const std::vector<SceneObject>& scene,
+         const std::function<void(TreeItemId, AssetSlot, const std::string&)>& assign,
+         TreeItemId id) {
+    return {.name = std::move(name),
+            .value = coil::widgets::AssetProperty{
+                .get =
+                    [&scene, slot, id] {
+                        const SceneObject* const object = findObject(scene, id);
+                        if (object == nullptr) {
+                            return std::string{};
+                        }
+                        return slot == AssetSlot::Mesh ? object->mesh : object->texture;
+                    },
+                .accepts =
+                    [kind](const coil::core::DragPayload& payload) {
+                        const auto* const file = payload.get<ContentFile>();
+                        return file != nullptr && file->kind == kind;
+                    },
+                .set =
+                    [assign, slot, id](const coil::core::DragPayload& payload) {
+                        if (const auto* const file = payload.get<ContentFile>()) {
+                            assign(id, slot, file->path.filename().string());
+                        }
+                    },
+                .clear = [assign, slot, id] { assign(id, slot, std::string{}); }},
+            .tooltip = kind == ContentKind::Fbx ? "Drop an FBX file from the File explorer here"
+                                                : "Drop a texture from the File explorer here",
+            .isEnabled = nullptr};
+}
+
 } // namespace
 
 std::vector<coil::widgets::PropertySection> detailsOf(const std::vector<SceneObject>& scene,
@@ -125,6 +159,14 @@ std::vector<coil::widgets::PropertySection> detailsOf(const std::vector<SceneObj
                                                         id](Color color) { recolor(id, color); }},
                                             .tooltip = {},
                                             .isEnabled = nullptr}}});
+    }
+    if (object->kind == SceneKind::Mesh) {
+        sections.push_back(
+            {.title = "Mesh",
+             .properties = {
+                 assetRow("Mesh", AssetSlot::Mesh, ContentKind::Fbx, scene, edits.assign, id),
+                 assetRow("Texture", AssetSlot::Texture, ContentKind::Texture, scene, edits.assign,
+                          id)}});
     }
     return sections;
 }

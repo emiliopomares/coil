@@ -1,4 +1,5 @@
 #include <coil/core/automation.hpp>
+#include <coil/core/drag.hpp>
 #include <coil/core/routing.hpp>
 #include <coil/core/ui_context.hpp>
 #include <coil/core/widget.hpp>
@@ -61,6 +62,28 @@ void Viewport::setOnInput(std::function<core::Reply(const core::RoutedIntent&)> 
 
 core::Reply Viewport::onIntent(const core::RoutedIntent& event) {
     return m_onInput ? m_onInput(event) : core::Reply::unhandled();
+}
+
+void Viewport::setDrop(std::function<bool(const core::DragEvent&)> accepts,
+                       std::function<void(const core::DragEvent&)> onDrop,
+                       std::function<void()> onLeave) {
+    m_accepts = std::move(accepts);
+    m_onDrop = std::move(onDrop);
+    m_onLeave = std::move(onLeave);
+}
+
+bool Viewport::dragOver(const core::DragEvent& event) {
+    return m_accepts && m_onDrop && m_accepts(event);
+}
+
+void Viewport::dragLeft() {
+    if (m_onLeave) {
+        m_onLeave();
+    }
+}
+
+void Viewport::takeDrop(const core::DragEvent& event) {
+    m_onDrop(event);
 }
 
 void Viewport::paint(render::Painter& painter) const {

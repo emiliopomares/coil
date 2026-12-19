@@ -36,6 +36,10 @@ struct SceneObject {
     Vec3 rotation{};
     /// Stretched along its own X, Y and Z; meaningful only with a position.
     Vec3 scale{.x = 1.0F, .y = 1.0F, .z = 1.0F};
+    /// For meshes: the file names of the FBX model it shows and the texture it wears; empty for
+    /// none.
+    std::string mesh;
+    std::string texture;
     std::vector<SceneObject> children;
 
     friend bool operator==(const SceneObject&, const SceneObject&) = default;

@@ -4,6 +4,7 @@
 #include "content_model.hpp"
 
 #include <coil/core/automation.hpp>
+#include <coil/core/drag.hpp>
 #include <coil/core/intent.hpp>
 #include <coil/core/routing.hpp>
 #include <coil/core/ui_context.hpp>
@@ -27,7 +28,6 @@
 #include <coil/widgets/theme.hpp>
 
 #include <algorithm>
-#include <cmath>
 #include <cstddef>
 #include <expected>
 #include <filesystem>
@@ -195,19 +195,16 @@ protected:
 };
 
 /// One content file: a coloured header naming its kind, the kind's icon and the file name. A
-/// primary press and a move of kDragThreshold drags it, shown by the ghost; the release drops it.
-/// Automation: role ListItem, named after the file, described by its kind, offering "drag" (onto
-/// the 3D view) and "menu" (a context menu).
+/// primary press and a move far enough drags it as a core drag whose payload is the file, shown by
+/// the DragGhost. Automation: role ListItem, named after the file, described by its kind, busy
+/// while dragged, offering "drag" (onto the 3D view or a field that takes it) and "menu".
 class ContentCard final : public coil::core::Widget {
 public:
     ContentCard(coil::core::UiContext& context, ContentFile file, const ContentIcons& icons,
-                DragGhost& ghost, const std::function<void(const ContentFile&, Point)>& onDrop,
                 const std::function<void(const CardMenuRequest&)>& onMenu)
         : Widget(context)
         , m_file{std::move(file)}
         , m_icons{&icons}
-        , m_ghost{&ghost}
-        , m_onDrop{&onDrop}
         , m_onMenu{&onMenu} {}
 
     [[nodiscard]] coil::core::Reply onIntent(const coil::core::RoutedIntent& event) override {
@@ -218,27 +215,8 @@ public:
             invalidate();
             return coil::core::Reply::handled();
         }
-        if (const auto* down = primary<coil::core::PointerDown>(intent)) {
-            m_pressAt = down->position;
-            return coil::core::Reply::handled().capturePointer();
-        }
-        if (const auto* move = std::get_if<coil::core::PointerMove>(&intent);
-            move != nullptr && m_pressAt) {
-            const float dx = move->position.x - m_pressAt->x;
-            const float dy = move->position.y - m_pressAt->y;
-            m_dragging = m_dragging || std::hypot(dx, dy) >= kDragThreshold;
-            if (m_dragging) {
-                m_ghost->move(m_file, move->position);
-            }
-            return coil::core::Reply::handled();
-        }
-        if (const auto* up = primary<coil::core::PointerUp>(intent); up != nullptr && m_pressAt) {
-            const bool dropped = m_dragging && m_ghost->overTarget();
-            endDrag();
-            if (dropped && *m_onDrop) {
-                (*m_onDrop)(m_file, up->position);
-            }
-            return coil::core::Reply::handled().releasePointer();
+        if (primary<coil::core::PointerDown>(intent) != nullptr) {
+            return coil::core::Reply::handled(); // Not captured: the router may start a drag.
         }
         if (const auto* request = std::get_if<coil::core::OpenContextMenu>(&intent);
             request != nullptr && *m_onMenu) {
@@ -246,11 +224,18 @@ public:
                 .file = m_file, .window = request->window, .position = request->position});
             return coil::core::Reply::handled();
         }
-        if (std::holds_alternative<coil::core::Cancel>(intent) && m_pressAt) {
-            endDrag();
-            return coil::core::Reply::handled().releasePointer();
-        }
         return coil::core::Reply::unhandled();
+    }
+
+    [[nodiscard]] std::optional<coil::core::DragPayload> startDrag(Point /*position*/) override {
+        m_dragging = true;
+        invalidate();
+        return coil::core::DragPayload{std::string{}, m_file};
+    }
+
+    void dragEnded(bool /*dropped*/) override {
+        m_dragging = false;
+        invalidate();
     }
 
     [[nodiscard]] const ContentFile& file() const noexcept { return m_file; }
@@ -294,21 +279,9 @@ protected:
     }
 
 private:
-    void endDrag() {
-        m_pressAt.reset();
-        if (m_dragging) {
-            m_dragging = false;
-            m_ghost->end();
-            invalidate();
-        }
-    }
-
     ContentFile m_file;
     const ContentIcons* m_icons;
-    DragGhost* m_ghost;
-    const std::function<void(const ContentFile&, Point)>* m_onDrop;
     const std::function<void(const CardMenuRequest&)>* m_onMenu; ///< The browser's.
-    std::optional<Point> m_pressAt;
     bool m_hovered = false;
     bool m_dragging = false;
 };
@@ -342,49 +315,61 @@ protected:
 
 Expected<std::unique_ptr<DragGhost>>
 DragGhost::create(coil::core::UiContext& context, const coil::render::TextShaper& shaper,
-                  coil::render::FontId font, const ContentIcons& icons,
-                  std::function<std::optional<Rect>()> dropTarget, ReportError reportError) {
+                  coil::render::FontId font, const ContentIcons& icons, HighlightOf highlightOf,
+                  ReportError reportError) {
     Expected<std::unique_ptr<coil::widgets::Label>> name =
         makeLabel(context, shaper, font, kText, "");
     if (!name) {
         return std::unexpected{name.error()};
     }
-    return std::make_unique<DragGhost>(context, icons, std::move(dropTarget),
+    return std::make_unique<DragGhost>(context, icons, std::move(highlightOf),
                                        std::move(reportError), std::move(*name));
 }
 
 DragGhost::DragGhost(coil::core::UiContext& context, const ContentIcons& icons,
-                     std::function<std::optional<Rect>()> dropTarget, ReportError reportError,
+                     HighlightOf highlightOf, ReportError reportError,
                      std::unique_ptr<coil::widgets::Label> name)
     : Widget(context)
     , m_icons{&icons}
-    , m_dropTarget{std::move(dropTarget)}
+    , m_highlightOf{std::move(highlightOf)}
     , m_reportError{std::move(reportError)}
     , m_name{&addChild(std::move(name))} {}
 
-void DragGhost::move(const ContentFile& file, Point position) {
-    if (m_file != file) {
-        if (Expected<void> named = m_name->setText(file.path.filename().string());
+void DragGhost::follow(const coil::core::IntentRouter& router) {
+    const auto hide = [this] {
+        if (m_file) {
+            m_file.reset();
+            m_highlight.reset();
+            invalidate();
+        }
+    };
+    const std::optional<coil::core::ActiveDrag>& drag = router.drag();
+    if (!drag.has_value()) {
+        hide();
+        return;
+    }
+    const coil::core::ActiveDrag& active = *drag;
+    const auto* const file = active.payload.get<ContentFile>();
+    if (file == nullptr) {
+        hide();
+        return;
+    }
+    if (m_file != *file) {
+        if (Expected<void> named = m_name->setText(file->path.filename().string());
             !named && m_reportError) {
             m_reportError(named.error());
         }
-        m_file = file;
+        m_file = *file;
     }
-    m_position = position;
-    invalidate();
-}
-
-void DragGhost::end() {
-    m_file.reset();
-    invalidate();
-}
-
-bool DragGhost::overTarget() const {
-    if (!m_file || !m_dropTarget) {
-        return false;
+    std::optional<Rect> highlight;
+    if (!active.target.isNull() && m_highlightOf) {
+        highlight = m_highlightOf(active.target);
     }
-    const std::optional<Rect> target = m_dropTarget();
-    return target && contains(*target, m_position);
+    if (active.position != m_position || highlight != m_highlight) {
+        m_position = active.position;
+        m_highlight = highlight;
+        invalidate();
+    }
 }
 
 bool DragGhost::hitTest(Point /*position*/) const {
@@ -409,10 +394,8 @@ void DragGhost::paint(coil::render::Painter& painter) const {
     if (!m_file) {
         return; // the name label is arranged to nothing meanwhile
     }
-    if (overTarget()) {
-        if (const std::optional<Rect> target = m_dropTarget()) {
-            painter.strokeBorder(*target, coil::render::CornerRadii{}, 3.0F, kDropHighlight);
-        }
+    if (m_highlight) {
+        painter.strokeBorder(*m_highlight, coil::render::CornerRadii{}, 3.0F, kDropHighlight);
     }
     const Rect ghost = ghostRect();
     const coil::render::CornerRadii radii = coil::render::CornerRadii::all(kCardRadius);
@@ -432,12 +415,10 @@ void DragGhost::paint(coil::render::Painter& painter) const {
 Expected<std::unique_ptr<ContentBrowser>>
 ContentBrowser::create(coil::core::UiContext& context, const coil::render::TextShaper& shaper,
                        coil::render::FontId font, ContentNavigator navigator,
-                       const ContentIcons& icons, DragGhost& ghost, Defer defer,
-                       ReportError reportError,
-                       std::function<void(const ContentFile&, Point)> onDrop) {
-    auto browser = std::make_unique<ContentBrowser>(context, shaper, font, std::move(navigator),
-                                                    icons, ghost, std::move(defer),
-                                                    std::move(reportError), std::move(onDrop));
+                       const ContentIcons& icons, Defer defer, ReportError reportError) {
+    auto browser =
+        std::make_unique<ContentBrowser>(context, shaper, font, std::move(navigator), icons,
+                                         std::move(defer), std::move(reportError));
     if (Expected<void> shown = browser->show(nullptr); !shown) {
         return std::unexpected{shown.error()};
     }
@@ -446,18 +427,15 @@ ContentBrowser::create(coil::core::UiContext& context, const coil::render::TextS
 
 ContentBrowser::ContentBrowser(coil::core::UiContext& context,
                                const coil::render::TextShaper& shaper, coil::render::FontId font,
-                               ContentNavigator navigator, const ContentIcons& icons,
-                               DragGhost& ghost, Defer defer, ReportError reportError,
-                               std::function<void(const ContentFile&, Point)> onDrop)
+                               ContentNavigator navigator, const ContentIcons& icons, Defer defer,
+                               ReportError reportError)
     : m_context{&context}
     , m_shaper{&shaper}
     , m_font{font}
     , m_navigator{std::move(navigator)}
     , m_icons{&icons}
-    , m_ghost{&ghost}
     , m_defer{std::move(defer)}
-    , m_reportError{std::move(reportError)}
-    , m_onDrop{std::move(onDrop)} {
+    , m_reportError{std::move(reportError)} {
     auto pane = std::make_unique<FolderPane>(context);
     // Cards in rows as wide as the view allows, on the grid colour, scrolled by the wheel or a bar.
     auto grid = std::make_unique<coil::widgets::Panel>(
@@ -592,8 +570,7 @@ Expected<void> ContentBrowser::show(const std::string* problem) {
     }
 
     for (const ContentFile& file : m_navigator.listing().files) {
-        auto card = std::make_unique<ContentCard>(*m_context, file, *m_icons, *m_ghost, m_onDrop,
-                                                  m_onCardMenu);
+        auto card = std::make_unique<ContentCard>(*m_context, file, *m_icons, m_onCardMenu);
         const bool texture = file.kind == ContentKind::Texture;
         Expected<std::unique_ptr<coil::widgets::Label>> kind =
             makeLabel(*m_context, *m_shaper, m_font, texture ? kText : kDarkText,

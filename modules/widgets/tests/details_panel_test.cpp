@@ -1,5 +1,6 @@
 // Expander, and DetailsPanel: properties described by the app, shown and edited.
 #include <coil/core/automation.hpp>
+#include <coil/core/drag.hpp>
 #include <coil/core/intent.hpp>
 #include <coil/core/routing.hpp>
 #include <coil/core/ui_context.hpp>
@@ -12,6 +13,7 @@
 #include <coil/platform/testing/fake_clock.hpp>
 #include <coil/render/color.hpp>
 #include <coil/render/testing/fake_text_engine.hpp>
+#include <coil/widgets/asset_field.hpp>
 #include <coil/widgets/color_model.hpp>
 #include <coil/widgets/color_picker.hpp>
 #include <coil/widgets/details_panel.hpp>
@@ -354,6 +356,92 @@ TEST(DetailsPanel, AColourIsChosenInAPopupThatGoesWithIt) {
     EXPECT_EQ(h.root.childCount(), 1U);
 }
 
+/// The first AssetField under `widget`, if any.
+coil::widgets::AssetField* assetFieldIn(Widget& widget) {
+    if (auto* const field = dynamic_cast<coil::widgets::AssetField*>(&widget)) {
+        return field;
+    }
+    for (std::size_t i = 0; i < widget.childCount(); ++i) {
+        if (coil::widgets::AssetField* const field = assetFieldIn(widget.childAt(i))) {
+            return field;
+        }
+    }
+    return nullptr;
+}
+
+/// A "Texture" row of an AssetProperty over `texture` that takes strings.
+std::vector<PropertySection> textureRow(std::string& texture) {
+    return {{.title = "Look",
+             .properties = {{.name = "Texture",
+                             .value = coil::widgets::AssetProperty{
+                                 .get = [&texture] { return texture; },
+                                 .accepts =
+                                     [](const coil::core::DragPayload& payload) {
+                                         return payload.get<std::string>() != nullptr;
+                                     },
+                                 .set =
+                                     [&texture](const coil::core::DragPayload& payload) {
+                                         texture = *payload.get<std::string>();
+                                     },
+                                 .clear = [&texture] { texture.clear(); }},
+                             .tooltip = {},
+                             .isEnabled = {}}}}};
+}
+
+TEST(DetailsPanel, AnAssetDroppedOnItsFieldIsSetAndShown) {
+    Harness h;
+    std::string texture;
+    h.show(textureRow(texture));
+    coil::widgets::AssetField* const field = assetFieldIn(*h.panel);
+    ASSERT_NE(field, nullptr);
+    EXPECT_EQ(field->shown(), "");
+    const coil::core::DragEvent rock{.payload = {"rock.png", std::string{"rock.png"}},
+                                     .position = {}};
+    EXPECT_FALSE(field->dragOver({.payload = {"7", 7}, .position = {}}))
+        << "not what the property takes";
+    ASSERT_TRUE(field->dragOver(rock));
+    field->takeDrop(rock);
+    EXPECT_EQ(texture, "rock.png");
+    EXPECT_EQ(field->shown(), "rock.png") << "the panel shows the data again";
+    EXPECT_EQ(h.commits, std::vector<std::string>{"Texture"});
+}
+
+TEST(DetailsPanel, AnAssetFieldsCrossClearsIt) {
+    Harness h;
+    std::string texture = "rock.png";
+    h.show(textureRow(texture));
+    coil::widgets::AssetField* const field = assetFieldIn(*h.panel);
+    ASSERT_NE(field, nullptr);
+    click(h.router, field->toRoot(centre(field->clearBounds().value_or(Rect{}))));
+    EXPECT_EQ(texture, "");
+    EXPECT_EQ(field->shown(), "");
+    EXPECT_EQ(h.commits, std::vector<std::string>{"Texture"});
+}
+
+TEST(DetailsPanel, AnEditorOfTheAppsOwnIsReadAgainAndReportsItsEdits) {
+    Harness h;
+    std::string shownByIt;
+    coil::widgets::CustomEditing given;
+    h.show({{.title = "Own",
+             .properties = {
+                 {.name = "Mood",
+                  .value = coil::widgets::CustomProperty{
+                      .make = [&given, &h](const coil::widgets::CustomEditing& editing)
+                          -> coil::foundation::Expected<std::unique_ptr<Widget>> {
+                          given = editing;
+                          return std::make_unique<coil::widgets::Panel>(h.context);
+                      },
+                      .read = [&shownByIt, &h](Widget& /*made*/) { shownByIt = h.lamp.name; }},
+                  .tooltip = {},
+                  .isEnabled = {}}}}});
+    EXPECT_EQ(shownByIt, h.lamp.name) << "read when shown";
+    h.lamp.name = "Comet";
+    given.changed();
+    EXPECT_EQ(shownByIt, "Comet") << "a step of its edit shows the data again";
+    given.committed();
+    EXPECT_EQ(h.commits, std::vector<std::string>{"Mood"});
+}
+
 TEST(DetailsPanel, WhatCannotBeMadeIsAnErrorAndLeavesNothing) {
     Harness h;
     h.show(h.sections());
@@ -363,10 +451,11 @@ TEST(DetailsPanel, WhatCannotBeMadeIsAnErrorAndLeavesNothing) {
                          .value =
                              coil::widgets::CustomProperty{
                                  .make =
-                                     [] {
+                                     [](const coil::widgets::CustomEditing&) {
                                          return coil::foundation::makeUnexpected(
                                              coil::foundation::ErrorCode::NotFound, "nothing");
-                                     }},
+                                     },
+                                 .read = {}},
                          .tooltip = {},
                          .isEnabled = {}}}}};
     EXPECT_FALSE(h.panel->setSections(broken).has_value());

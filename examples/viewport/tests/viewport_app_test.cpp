@@ -1157,6 +1157,91 @@ TEST(ViewportDemo, ARectangleSelectsWhatItCoversAndTheHandlesMoveItAll) {
               std::vector<std::string>{});
 }
 
+/// `lines`, one per line.
+std::string logged(const std::vector<std::string>& lines) {
+    std::string text;
+    for (const std::string& line : lines) {
+        text += line + "\n";
+    }
+    return text;
+}
+
+/// The middle of the `index`th node of `automation`'s main window whose id contains `segment` and
+/// whose description or name is `text`, if there is one.
+std::optional<Point> middleOfPart(const coil::automation::AutomationService& automation,
+                                  std::string_view segment, std::string_view text,
+                                  std::size_t index = 0) {
+    const Expected<coil::core::AutomationNode> tree = automation.snapshot();
+    std::vector<coil::core::AutomationNode> nodes;
+    if (tree) {
+        flatten(*tree, nodes);
+    }
+    std::size_t seen = 0;
+    for (const coil::core::AutomationNode& node : nodes) {
+        if (node.id.value().contains(segment) &&
+            (node.info.name == text || node.info.description == text) && seen++ == index) {
+            const Rect at = node.bounds;
+            return Point{.x = at.left() + (at.size.width / 2.0F),
+                         .y = at.top() + (at.size.height / 2.0F)};
+        }
+    }
+    return std::nullopt;
+}
+
+/// One step per frame: picks the Water mesh by its icon, scrolls the details until its Texture
+/// field (the second asset field) shows above the File explorer, drags the logo.png card onto it,
+/// then undoes that.
+void giveTheWaterATexture(int& step, const coil::automation::AutomationService& automation,
+                          FakeWindowSystem& windows, WindowId window, const Seen& seen) {
+    if (step == 0) {
+        if (const std::optional<Point> icon = middleOfPart(automation, "/icon#", "Water")) {
+            click(windows, window, *icon);
+            step = 1;
+        }
+    } else if (step == 1 && seen.shows("logo.png")) {
+        const std::optional<Point> field = middleOfPart(automation, "", "asset field", 1);
+        const std::optional<Rect> explorer = boundsOfNode(automation, "File explorer");
+        if (!field || !explorer) {
+            return;
+        }
+        if (field->y + 12.0F < explorer->top()) {
+            drag(windows, window, PointerButton::Primary, seen.at("logo.png"), *field);
+            step = 2;
+        } else {
+            // The details go on under the File explorer: scroll them up, as a user would.
+            inject(windows,
+                   PointerScrolled{.window = window,
+                                   .pointer = kMouse,
+                                   .position = {.x = field->x, .y = explorer->top() - 40.0F},
+                                   .deltaY = -1.0F});
+        }
+    } else if (step == 2) {
+        inject(windows, KeyPressed{.window = window,
+                                   .key = Key::Z,
+                                   .modifiers = coil::platform::commandModifier()});
+        step = 3;
+    } else if (step == 3) {
+        step = 4; // A frame after the undo.
+    }
+}
+
+TEST(ViewportDemo, ATextureCardDroppedOnAMeshsFieldIsItsTextureUntilUndone) {
+    coil::automation::AutomationService automation;
+    int step = 0;
+    const AppRun run{
+        [&](int /*wait*/, FakeWindowSystem& windows, WindowId window, const Seen& seen) {
+            giveTheWaterATexture(step, automation, windows, window, seen);
+        },
+        [&step](const Seen& /*seen*/) { return step == 4; }, AppRun::Pace::OncePerFrame,
+        &automation};
+    EXPECT_EQ(run.result, 0);
+    EXPECT_EQ(missing(run.echoed, {"viewport: selected Water (mesh)",
+                                   "details: Water's texture is logo.png", "undo: Set texture"}),
+              std::vector<std::string>{})
+        << logged(run.echoed);
+    EXPECT_FALSE(anyContains(run.echoed, "dropped")) << "it went to the field, not the view";
+}
+
 TEST(ContentBrowserDemo, ShowsTheRootsFoldersAndOnlyItsImageAndFbxCards) {
     const std::unique_ptr<AppRun> run = runToFirstFrame();
     const Seen& seen = run->seen;

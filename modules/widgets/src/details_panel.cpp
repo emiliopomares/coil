@@ -1,3 +1,4 @@
+#include <coil/core/drag.hpp>
 #include <coil/core/ui_context.hpp>
 #include <coil/core/widget.hpp>
 #include <coil/core/widget_handle.hpp>
@@ -8,6 +9,7 @@
 #include <coil/render/color.hpp>
 #include <coil/render/text_layout.hpp>
 #include <coil/render/text_shaper.hpp>
+#include <coil/widgets/asset_field.hpp>
 #include <coil/widgets/checkbox.hpp>
 #include <coil/widgets/color_picker.hpp>
 #include <coil/widgets/details_panel.hpp>
@@ -161,7 +163,36 @@ public:
         return std::move(*dropdown);
     }
 
-    Made operator()(const CustomProperty& property) { return property.make(); }
+    Made operator()(const AssetProperty& property) {
+        auto field = std::make_unique<AssetField>(m_panel->context(), *m_panel->m_shaper,
+                                                  m_panel->m_style.asset);
+        AssetField& made = *field;
+        if (property.set) {
+            made.setAccepts([from = &property](const core::DragPayload& payload) {
+                return !from->accepts || from->accepts(payload);
+            });
+            made.setOnDrop(changing(property.set));
+        }
+        if (property.clear) {
+            made.setOnClear([panel = m_panel, name = m_name, from = &property] {
+                from->clear();
+                panel->refresh();
+                panel->commit(*name);
+            });
+        }
+        read([&made, from = &property] { made.setShown(from->get()); });
+        return field;
+    }
+
+    Made operator()(const CustomProperty& property) {
+        const CustomEditing editing{.changed = [panel = m_panel] { panel->refresh(); },
+                                    .committed = committing()};
+        Made made = property.make(editing);
+        if (made && property.read) {
+            read([widget = made->get(), from = &property] { from->read(*widget); });
+        }
+        return made;
+    }
 
 private:
     /// A label with the text that `get` gives.
@@ -198,6 +229,16 @@ private:
     }
 
     /// Writes an edit that is done at once.
+    template <typename T>
+    [[nodiscard]] std::function<void(const T&)>
+    changing(const std::function<void(const T&)>& set) const {
+        return [panel = m_panel, name = m_name, set = &set](const T& value) {
+            (*set)(value);
+            panel->refresh();
+            panel->commit(*name);
+        };
+    }
+
     template <typename T>
     [[nodiscard]] std::function<void(T)> changing(const std::function<void(T)>& set) const {
         return [panel = m_panel, name = m_name, set = &set](T value) {

@@ -315,6 +315,17 @@ DetailsStyle Theme::detailsStyle() const {
     style.dropdown = dropdownStyle();
     style.color = colorFieldStyle();
     style.section = expanderStyle();
+    style.asset =
+        AssetFieldStyle{.text = textStyle(),
+                        .noneText = dimText,
+                        .background = field,
+                        .border = border,
+                        .accepting = render::Color::fromHex(0x4C9AFFFFU),
+                        .acceptingWidth = 2.0F,
+                        .clear = dimText,
+                        .clearHovered = hovered,
+                        .cornerRadius = cornerRadius,
+                        .padding = {.left = 8.0F, .top = 4.0F, .right = 4.0F, .bottom = 4.0F}};
     return style;
 }
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <coil/core/automation.hpp>
+#include <coil/core/drag.hpp>
 #include <coil/core/routing.hpp>
 #include <coil/core/ui_context.hpp>
 #include <coil/core/widget.hpp>
@@ -51,6 +52,18 @@ public:
 
     [[nodiscard]] core::Reply onIntent(const core::RoutedIntent& event) override;
 
+    /// What the view takes when something is dragged onto it: `accepts` says, for each move over
+    /// it, whether it would take the payload there (the place to show where it would go), and
+    /// `onDrop` takes it, inside the drop (the tree must not change). Nothing is taken without
+    /// both. `onLeave`, if set, is called when what it would have taken goes elsewhere.
+    void setDrop(std::function<bool(const core::DragEvent&)> accepts,
+                 std::function<void(const core::DragEvent&)> onDrop,
+                 std::function<void()> onLeave = {});
+
+    [[nodiscard]] bool dragOver(const core::DragEvent& event) override;
+    void dragLeft() override;
+    void takeDrop(const core::DragEvent& event) override;
+
 protected:
     void paint(render::Painter& painter) const override;
     [[nodiscard]] core::AutomationInfo automationInfo() const override;
@@ -59,6 +72,9 @@ private:
     std::optional<render::SurfaceId> m_surface;
     render::Color m_background = render::Color::fromRgba8(0, 0, 0);
     std::function<core::Reply(const core::RoutedIntent&)> m_onInput;
+    std::function<bool(const core::DragEvent&)> m_accepts;
+    std::function<void(const core::DragEvent&)> m_onDrop;
+    std::function<void()> m_onLeave;
 };
 
 } // namespace coil::widgets

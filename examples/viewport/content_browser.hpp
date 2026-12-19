@@ -6,6 +6,7 @@
 #include <coil/core/routing.hpp>
 #include <coil/core/ui_context.hpp>
 #include <coil/core/widget.hpp>
+#include <coil/core/widget_handle.hpp>
 #include <coil/foundation/error.hpp>
 #include <coil/foundation/geometry.hpp>
 #include <coil/layout/box_constraints.hpp>
@@ -50,8 +51,6 @@ inline constexpr float kCardHeader = 22.0F;
 inline constexpr float kCardIcon = 72.0F;
 inline constexpr float kCardGap = 12.0F;
 inline constexpr float kFolderRow = 24.0F;
-/// How far the pointer moves with a card held before the card is dragged.
-inline constexpr float kDragThreshold = 4.0F;
 /// How far one wheel step scrolls the cards.
 inline constexpr float kScrollStep = 40.0F;
 
@@ -59,31 +58,33 @@ inline constexpr float kScrollStep = 40.0F;
 inline constexpr coil::render::Color kTextureHeader = coil::render::Color::fromHex(0xC62828FFU);
 inline constexpr coil::render::Color kFbxHeader = coil::render::Color::fromHex(0xF2C230FFU);
 
-/// The card shown under the pointer while a content file is dragged, and the drop target's
-/// highlight while the pointer is over it. Never takes pointer input itself. Put it above the other
-/// widgets.
+/// The card shown under the pointer while a content file is dragged (a core drag whose payload is
+/// a ContentFile, which has no label of its own), and a highlight around the widget it would drop
+/// on, where `highlightOf` gives one for it. Never takes pointer input itself. Put it above the
+/// other widgets of the window whose drags it follows.
 class DragGhost final : public coil::core::Widget {
 public:
-    /// `dropTarget` gives the rectangle drops are accepted in (window DIPs), if any.
+    /// The rectangle (root DIPs) to ring while a file would drop on `target`, if any.
+    using HighlightOf =
+        std::function<std::optional<coil::foundation::Rect>(coil::core::WidgetHandle target)>;
+
     [[nodiscard]] static coil::foundation::Expected<std::unique_ptr<DragGhost>>
     create(coil::core::UiContext& context, const coil::render::TextShaper& shaper,
-           coil::render::FontId font, const ContentIcons& icons,
-           std::function<std::optional<coil::foundation::Rect>()> dropTarget,
+           coil::render::FontId font, const ContentIcons& icons, HighlightOf highlightOf,
            ReportError reportError);
 
-    DragGhost(coil::core::UiContext& context, const ContentIcons& icons,
-              std::function<std::optional<coil::foundation::Rect>()> dropTarget,
+    DragGhost(coil::core::UiContext& context, const ContentIcons& icons, HighlightOf highlightOf,
               ReportError reportError, std::unique_ptr<coil::widgets::Label> name);
 
-    /// Shows `file` dragged with the pointer at `position`.
-    void move(const ContentFile& file, coil::foundation::Point position);
-    /// Hides the ghost.
-    void end();
+    /// Shows the drag `router` has now, if a content file is dragged; hides the ghost otherwise.
+    void follow(const coil::core::IntentRouter& router);
 
     [[nodiscard]] const std::optional<ContentFile>& dragged() const noexcept { return m_file; }
 
-    /// Whether the pointer is over the drop target.
-    [[nodiscard]] bool overTarget() const;
+    /// The rectangle ringed now, if any.
+    [[nodiscard]] const std::optional<coil::foundation::Rect>& highlight() const noexcept {
+        return m_highlight;
+    }
 
 protected:
     /// Never: points go through to the widgets under the ghost.
@@ -95,33 +96,33 @@ private:
     [[nodiscard]] coil::foundation::Rect ghostRect() const;
 
     const ContentIcons* m_icons;
-    std::function<std::optional<coil::foundation::Rect>()> m_dropTarget;
+    HighlightOf m_highlightOf;
     ReportError m_reportError;
     coil::widgets::Label* m_name; ///< Owned as a child.
     std::optional<ContentFile> m_file;
     coil::foundation::Point m_position{};
+    std::optional<coil::foundation::Rect> m_highlight;
 };
 
 /// The content browser: a folder pane (the way to the
 /// current folder, each part clicked to go there, its parent as "../" unless at the root,
 /// then its subfolders, each clicked to go there) beside a scrolling grid of cards, one per image
 /// or FBX file of the folder: a red "Texture" or yellow "FBX" header, the kind's icon and the file
-/// name. A card dragged and released over the drop target calls onDrop with the file and the
-/// release position; a context-menu request on a card calls onCardMenu. UI thread only.
+/// name. A card is dragged as a core drag whose payload is its ContentFile (unlabelled: a DragGhost
+/// shows it), so any widget that takes a ContentFile may take it; a context-menu request on a card
+/// calls onCardMenu. UI thread only.
 class ContentBrowser {
 public:
     /// Builds the panes for `navigator`'s current folder. Fails as Label::create does.
-    /// `icons`, `ghost` and `shaper` must outlive the browser.
+    /// `icons` and `shaper` must outlive the browser.
     [[nodiscard]] static coil::foundation::Expected<std::unique_ptr<ContentBrowser>>
     create(coil::core::UiContext& context, const coil::render::TextShaper& shaper,
            coil::render::FontId font, ContentNavigator navigator, const ContentIcons& icons,
-           DragGhost& ghost, Defer defer, ReportError reportError,
-           std::function<void(const ContentFile&, coil::foundation::Point)> onDrop);
+           Defer defer, ReportError reportError);
 
     ContentBrowser(coil::core::UiContext& context, const coil::render::TextShaper& shaper,
                    coil::render::FontId font, ContentNavigator navigator, const ContentIcons& icons,
-                   DragGhost& ghost, Defer defer, ReportError reportError,
-                   std::function<void(const ContentFile&, coil::foundation::Point)> onDrop);
+                   Defer defer, ReportError reportError);
 
     ContentBrowser(const ContentBrowser&) = delete;
     ContentBrowser& operator=(const ContentBrowser&) = delete;
@@ -163,10 +164,8 @@ private:
     coil::render::FontId m_font;
     ContentNavigator m_navigator;
     const ContentIcons* m_icons;
-    DragGhost* m_ghost;
     Defer m_defer;
     ReportError m_reportError;
-    std::function<void(const ContentFile&, coil::foundation::Point)> m_onDrop;
     std::function<void(const std::string&)> m_onFolderChanged;
     std::function<void(const CardMenuRequest&)> m_onCardMenu;
     std::unique_ptr<coil::core::Widget> m_folderPaneOwned;

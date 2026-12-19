@@ -1,5 +1,6 @@
 #pragma once
 
+#include <coil/core/drag.hpp>
 #include <coil/core/ui_context.hpp>
 #include <coil/core/widget.hpp>
 #include <coil/core/widget_handle.hpp>
@@ -7,6 +8,7 @@
 #include <coil/platform/clipboard.hpp>
 #include <coil/render/color.hpp>
 #include <coil/render/text_shaper.hpp>
+#include <coil/widgets/asset_field.hpp>
 #include <coil/widgets/checkbox.hpp>
 #include <coil/widgets/color_picker.hpp>
 #include <coil/widgets/dropdown.hpp>
@@ -69,16 +71,41 @@ struct ChoiceProperty {
     std::function<void(std::size_t)> set;
 };
 
-/// Anything else: a widget of the app's own.
+/// A reference to something of the app's, such as an asset, by name, in an AssetField that takes
+/// what is dragged onto it.
+struct AssetProperty {
+    /// The name of what it refers to now; empty for nothing.
+    std::function<std::string()> get;
+    /// Whether a payload dragged over the field would do.
+    std::function<bool(const core::DragPayload&)> accepts;
+    /// Sets what `accepts` took. Without it nothing is taken.
+    std::function<void(const core::DragPayload&)> set;
+    /// Sets nothing; without it the field has no cross.
+    std::function<void()> clear;
+};
+
+/// What the panel gives an editor of the app's own, to call as the user changes its value.
+struct CustomEditing {
+    /// After each step of an edit: the panel shows the data again.
+    std::function<void()> changed;
+    /// When an edit is done: the panel reports it through onCommit.
+    std::function<void()> committed;
+};
+
+/// Anything else: an editor of the app's own, e.g. one the app makes for every property of a type
+/// of its own. `make` builds it, and may keep `editing` to call later; `read`, if set, shows the
+/// value as it is now in what `make` made, whenever the panel shows the data again.
 struct CustomProperty {
-    std::function<foundation::Expected<std::unique_ptr<core::Widget>>()> make;
+    std::function<foundation::Expected<std::unique_ptr<core::Widget>>(const CustomEditing& editing)>
+        make;
+    std::function<void(core::Widget&)> read;
 };
 
 /// A row of a DetailsPanel.
 struct Property {
     std::string name;
     std::variant<BoolProperty, NumberProperty, VectorProperty, TextProperty, ColorProperty,
-                 ChoiceProperty, CustomProperty>
+                 ChoiceProperty, AssetProperty, CustomProperty>
         value;
     /// Shown over its name.
     std::string tooltip;
@@ -99,6 +126,7 @@ struct DetailsStyle {
     DropdownStyle dropdown;
     ColorFieldStyle color;
     ExpanderStyle section;
+    AssetFieldStyle asset;
     /// Between rows, and around them.
     float spacing = 6.0F;
     /// The part of the width that the names take, from 0 to 1.
