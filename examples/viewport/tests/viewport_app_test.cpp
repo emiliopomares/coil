@@ -989,9 +989,9 @@ TEST(ViewportDemo, AgentsSeeTabsRowsIconsButtonsAndCards) {
     EXPECT_EQ(unseen, std::vector<std::string_view>{});
 }
 
-/// The middle of the node named `name` in `automation`'s main window, if there is one.
-std::optional<Point> middleOfNode(const coil::automation::AutomationService& automation,
-                                  std::string_view name) {
+/// The bounds of the node named `name` in `automation`'s main window, if there is one.
+std::optional<Rect> boundsOfNode(const coil::automation::AutomationService& automation,
+                                 std::string_view name) {
     const Expected<coil::core::AutomationNode> tree = automation.snapshot();
     std::vector<coil::core::AutomationNode> nodes;
     if (tree) {
@@ -1002,8 +1002,16 @@ std::optional<Point> middleOfNode(const coil::automation::AutomationService& aut
     if (found == nodes.end()) {
         return std::nullopt;
     }
-    const Rect at = found->bounds;
-    return Point{.x = at.left() + (at.size.width / 2.0F), .y = at.top() + (at.size.height / 2.0F)};
+    return found->bounds;
+}
+
+/// The middle of the node named `name` in `automation`'s main window, if there is one.
+std::optional<Point> middleOfNode(const coil::automation::AutomationService& automation,
+                                  std::string_view name) {
+    return boundsOfNode(automation, name).transform([](Rect at) {
+        return Point{.x = at.left() + (at.size.width / 2.0F),
+                     .y = at.top() + (at.size.height / 2.0F)};
+    });
 }
 
 /// One step per frame: selects the main camera, drags the handle that moves it along X 40 DIPs
@@ -1046,6 +1054,106 @@ TEST(ViewportDemo, TheSelectedObjectsHandlesMoveItAndUndoPutsItBack) {
     EXPECT_TRUE(moved);
     EXPECT_TRUE(run.seen.shows("-5.00")) << "back where it was";
     EXPECT_EQ(missing(run.echoed, {"viewport: moved Main camera", "undo: Move"}),
+              std::vector<std::string>{});
+}
+
+/// The part of a line of `lines` that starts with `start` and ends the line with `end` (after the
+/// time each line begins with), or an empty one.
+std::string lineLike(const std::vector<std::string>& lines, std::string_view start,
+                     std::string_view end) {
+    for (const std::string& line : lines) {
+        const std::size_t at = line.find(start);
+        if (at != std::string::npos && line.ends_with(end)) {
+            return line.substr(at);
+        }
+    }
+    return {};
+}
+
+/// The smallest rectangle holding every scene icon in view, `margin` DIPs larger on each side, if
+/// there are icons.
+std::optional<Rect> aroundTheIcons(const coil::automation::AutomationService& automation,
+                                   float margin) {
+    const Expected<coil::core::AutomationNode> tree = automation.snapshot();
+    std::vector<coil::core::AutomationNode> nodes;
+    if (tree) {
+        flatten(*tree, nodes);
+    }
+    std::optional<Rect> around;
+    for (const coil::core::AutomationNode& node : nodes) {
+        if (!node.id.value().contains("/icon#")) {
+            continue;
+        }
+        const Rect at = node.bounds;
+        const float left = std::min(at.left(), around ? around->left() : at.left());
+        const float top = std::min(at.top(), around ? around->top() : at.top());
+        const float right = std::max(at.right(), around ? around->right() : at.right());
+        const float bottom = std::max(at.bottom(), around ? around->bottom() : at.bottom());
+        around = Rect{.origin = {.x = left, .y = top},
+                      .size = {.width = right - left, .height = bottom - top}};
+    }
+    return around.transform([margin](Rect at) {
+        return Rect{.origin = {.x = at.left() - margin, .y = at.top() - margin},
+                    .size = {.width = at.size.width + (2.0F * margin),
+                             .height = at.size.height + (2.0F * margin)}};
+    });
+}
+
+/// One step per frame: draws a rectangle around every scene icon with the command modifier held,
+/// from its bottom-right corner up, then drags the handle that moves the selection along X.
+void selectAllInARectangleAndMove(int& step, const coil::automation::AutomationService& automation,
+                                  FakeWindowSystem& windows, WindowId window) {
+    if (step == 0) {
+        if (const std::optional<Rect> icons = aroundTheIcons(automation, 4.0F)) {
+            const Point from{.x = icons->right(), .y = icons->bottom()};
+            const Point to{.x = icons->left(), .y = icons->top()};
+            const coil::platform::KeyModifiers command = coil::platform::commandModifier();
+            inject(windows, PointerPressed{.window = window,
+                                           .pointer = kMouse,
+                                           .button = PointerButton::Primary,
+                                           .position = from,
+                                           .modifiers = command});
+            inject(windows, PointerMoved{.window = window, .pointer = kMouse, .position = to});
+            inject(windows, PointerReleased{.window = window,
+                                            .pointer = kMouse,
+                                            .button = PointerButton::Primary,
+                                            .position = to});
+            step = 1;
+        }
+    } else if (step == 1) {
+        if (const std::optional<Point> handle = middleOfNode(automation, "Move X")) {
+            drag(windows, window, PointerButton::Primary, *handle,
+                 {.x = handle->x + 40.0F, .y = handle->y});
+            step = 2;
+        }
+    } else if (step == 2) {
+        step = 3; // A frame after the move.
+    }
+}
+
+TEST(ViewportDemo, ARectangleSelectsWhatItCoversAndTheHandlesMoveItAll) {
+    coil::automation::AutomationService automation;
+    int step = 0;
+    const AppRun run{
+        [&](int /*wait*/, FakeWindowSystem& windows, WindowId window, const Seen& /*seen*/) {
+            selectAllInARectangleAndMove(step, automation, windows, window);
+        },
+        [&step](const Seen& /*seen*/) { return step == 3; }, AppRun::Pace::OncePerFrame,
+        &automation};
+    EXPECT_EQ(run.result, 0);
+    const std::string selected =
+        lineLike(run.echoed, "viewport: selected ", " objects in a rectangle");
+    std::string logged;
+    for (const std::string& line : run.echoed) {
+        logged += line + "\n";
+    }
+    ASSERT_FALSE(selected.empty()) << logged;
+    // "viewport: selected <n> objects in a rectangle": the handles then move those n objects.
+    const std::string count =
+        selected.substr(std::string_view{"viewport: selected "}.size(),
+                        selected.find(" objects") - std::string_view{"viewport: selected "}.size());
+    EXPECT_GT(std::stoi(count), 1);
+    EXPECT_EQ(missing(run.echoed, {std::format("viewport: moved {} objects", count)}),
               std::vector<std::string>{});
 }
 

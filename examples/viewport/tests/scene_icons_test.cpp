@@ -11,6 +11,7 @@
 #include <coil/foundation/geometry.hpp>
 #include <coil/layout/layout_element.hpp>
 #include <coil/platform/input_source.hpp>
+#include <coil/platform/menu_bar.hpp>
 #include <coil/platform/window_system.hpp>
 #include <coil/render/color.hpp>
 #include <coil/render/draw_list.hpp>
@@ -112,15 +113,19 @@ public:
 struct Harness {
     Harness() {
         icons = &view.addChild(std::make_unique<SceneIcons>(context, objects, camera));
-        icons->setOnSelect([this](TreeItemId id) { picked.push_back(id); });
+        icons->setOnSelect([this](TreeItemId id, bool toggled) {
+            picked.push_back(id);
+            toggles.push_back(toggled);
+        });
         EXPECT_TRUE(coil::layout::layoutRoot(view, Size{.width = 400.0F, .height = 300.0F}));
     }
 
-    void press(Point at) {
+    void press(Point at, coil::platform::KeyModifiers modifiers = {}) {
         static_cast<void>(router.route(PointerDown{.window = kWindow,
                                                    .pointer = kMouse,
                                                    .button = PointerButton::Primary,
-                                                   .position = at}));
+                                                   .position = at,
+                                                   .modifiers = modifiers}));
     }
 
     [[nodiscard]] Point centreOf(TreeItemId id) const {
@@ -141,6 +146,7 @@ struct Harness {
     coil::core::IntentRouter router{context, view.handle()};
     SceneIcons* icons = nullptr;
     std::vector<TreeItemId> picked;
+    std::vector<bool> toggles;
 };
 
 /// The meshes `list` fills, and how many are in `colour`.
@@ -176,7 +182,7 @@ TEST(SceneIcons, APressOnAnIconPicksItsObjectAndElsewhereReachesTheView) {
     Harness h;
     h.press(h.centreOf(kLamp));
     EXPECT_EQ(h.picked, std::vector<TreeItemId>{kLamp});
-    EXPECT_EQ(h.icons->selected(), kLamp);
+    EXPECT_EQ(h.icons->selection(), std::vector<TreeItemId>{kLamp});
     EXPECT_EQ(h.view.presses, 0);
     h.press({.x = 5.0F, .y = 5.0F});
     EXPECT_EQ(h.view.presses, 1) << "orbit and pan still work around the icons";
@@ -190,6 +196,36 @@ TEST(SceneIcons, APressOnAnIconPicksItsObjectAndElsewhereReachesTheView) {
                                                  .position = h.centreOf(kLamp)}));
     EXPECT_EQ(h.picked.size(), 2U);
     EXPECT_EQ(h.view.presses, 2) << "a right-drag pans even when it starts on an icon";
+}
+
+TEST(SceneIcons, ThePlatformsCommandModifierAddsAnIconOrTakesItOut) {
+    Harness h;
+    h.press(h.centreOf(kLamp));
+    const coil::platform::KeyModifiers command = coil::platform::commandModifier();
+    h.press(h.centreOf(kNear), command);
+    EXPECT_EQ(h.icons->selection(), (std::vector<TreeItemId>{kLamp, kNear}));
+    h.press(h.centreOf(kLamp), command);
+    EXPECT_EQ(h.icons->selection(), std::vector<TreeItemId>{kNear});
+    EXPECT_EQ(h.toggles, (std::vector<bool>{false, true, true}));
+    h.press(h.centreOf(kLamp));
+    EXPECT_EQ(h.icons->selection(), std::vector<TreeItemId>{kLamp}) << "a plain press: alone";
+}
+
+TEST(SceneIcons, ARectangleTakesTheIconsCentredInItNearestFirstAndIsDrawn) {
+    const Harness h;
+    const Point lamp = h.centreOf(kLamp);
+    const coil::foundation::Rect around{.origin = {.x = lamp.x - 2.0F, .y = lamp.y - 2.0F},
+                                        .size = {.width = 4.0F, .height = 4.0F}};
+    EXPECT_EQ(h.icons->iconsIn(around), std::vector<TreeItemId>{kLamp});
+    const std::vector<TreeItemId> all =
+        h.icons->iconsIn({.origin = {}, .size = {.width = 400.0F, .height = 300.0F}});
+    EXPECT_EQ(all.size(), 3U) << "every icon in view";
+    EXPECT_EQ(all.front(), kNear) << "the nearest first";
+    const std::size_t before = h.painted().commands().size();
+    h.icons->setMarquee(around);
+    EXPECT_EQ(h.painted().commands().size(), before + 2U) << "its fill and its border";
+    h.icons->setShown(false);
+    EXPECT_TRUE(h.icons->iconsIn(around).empty()) << "hidden icons are not taken";
 }
 
 TEST(SceneIcons, TheNearerOfTwoOverlappingIconsWins) {
@@ -210,9 +246,11 @@ TEST(SceneIcons, EachIconIsADiscARingAndItsShapeRaisedOnesWithAStemAndAFoot) {
     const Meshes plain = meshesOf(h.painted(), kAccent);
     EXPECT_EQ(plain.count, 5U + 3U + 5U);
     EXPECT_EQ(plain.inColour, 0U);
-    h.icons->setSelected(kLamp);
+    h.icons->setSelection({kLamp});
     EXPECT_EQ(meshesOf(h.painted(), kAccent).inColour, 3U) << "stem, foot and ring in the accent";
-    EXPECT_TRUE(h.picked.empty()) << "setSelected does not report";
+    EXPECT_TRUE(h.picked.empty()) << "setSelection does not report";
+    h.icons->setSelection({kLamp, kRock});
+    EXPECT_EQ(meshesOf(h.painted(), kAccent).inColour, 4U) << "and the rock's ring";
 }
 
 TEST(SceneIcons, HoveringAnIconLightensItsDiscAndShowsAPointingHand) {
@@ -258,7 +296,7 @@ Point middleOf(coil::foundation::Rect rect) {
 
 TEST(SceneIcons, ShowsItsIconsToAutomationByObject) {
     const Harness h;
-    h.icons->setSelected(kLamp);
+    h.icons->setSelection({kLamp});
     const coil::core::AutomationNode icons = h.view.automationSnapshot().children.at(0);
     const std::optional<coil::core::AutomationNode> found = iconNode(icons, kLamp);
     ASSERT_TRUE(found.has_value());

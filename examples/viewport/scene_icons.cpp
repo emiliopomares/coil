@@ -10,8 +10,10 @@
 #include <coil/core/widget.hpp>
 #include <coil/foundation/geometry.hpp>
 #include <coil/platform/input_source.hpp>
+#include <coil/platform/menu_bar.hpp>
 #include <coil/platform/window_system.hpp>
 #include <coil/render/color.hpp>
+#include <coil/render/draw_list.hpp>
 #include <coil/render/painter.hpp>
 #include <coil/render/path.hpp>
 #include <coil/widgets/tree_view.hpp>
@@ -42,6 +44,7 @@ constexpr Color kHoverDisc = Color::fromHex(0x2E2E3AE6U);
 constexpr Color kAccent = Color::fromHex(0x4C9AFFFFU);
 constexpr Color kStem = Color::fromHex(0x9A9AA680U);
 constexpr Color kNeutral = Color::fromHex(0x9A9AA6FFU);
+constexpr Color kMarqueeFill = Color::fromHex(0x4C9AFF26U); // 15 % opaque
 constexpr float kRingWidth = 1.5F;
 constexpr float kSelectedRingWidth = 2.5F;
 constexpr float kLineWidth = 1.5F;
@@ -55,6 +58,11 @@ constexpr float kLineWidth = 1.5F;
     const float dy = a.y - b.y;
     const float dz = a.z - b.z;
     return std::sqrt((dx * dx) + (dy * dy) + (dz * dz));
+}
+
+[[nodiscard]] bool inside(Rect area, Point point) noexcept {
+    return point.x >= area.left() && point.x <= area.right() && point.y >= area.top() &&
+           point.y <= area.bottom();
 }
 
 [[nodiscard]] bool within(Point a, Point b, float radius) noexcept {
@@ -134,11 +142,36 @@ SceneIcons::SceneIcons(coil::core::UiContext& context, const std::vector<SceneOb
     , m_scene(&scene)
     , m_camera(std::move(camera)) {}
 
-void SceneIcons::setSelected(std::optional<TreeItemId> id) {
-    if (id != m_selected) {
-        m_selected = id;
+void SceneIcons::setSelection(std::vector<TreeItemId> ids) {
+    std::ranges::sort(ids);
+    const auto repeats = std::ranges::unique(ids);
+    ids.erase(repeats.begin(), repeats.end());
+    if (ids != m_selection) {
+        m_selection = std::move(ids);
         invalidate();
     }
+}
+
+bool SceneIcons::isSelected(TreeItemId id) const {
+    return std::ranges::binary_search(m_selection, id);
+}
+
+void SceneIcons::setMarquee(std::optional<Rect> marquee) {
+    if (marquee != m_marquee) {
+        m_marquee = marquee;
+        invalidate();
+    }
+}
+
+std::vector<TreeItemId> SceneIcons::iconsIn(Rect area) const {
+    std::vector<TreeItemId> ids;
+    const std::vector<Shown> icons = shown();
+    for (const Shown& icon : std::views::reverse(icons)) { // nearest first
+        if (inside(area, icon.centre)) {
+            ids.push_back(icon.object->id);
+        }
+    }
+    return ids;
 }
 
 void SceneIcons::setShown(bool shown) {
@@ -149,7 +182,7 @@ void SceneIcons::setShown(bool shown) {
     }
 }
 
-void SceneIcons::setOnSelect(std::function<void(TreeItemId)> onSelect) {
+void SceneIcons::setOnSelect(std::function<void(TreeItemId, bool)> onSelect) {
     m_onSelect = std::move(onSelect);
 }
 
@@ -221,9 +254,21 @@ coil::core::Reply SceneIcons::onIntent(const coil::core::RoutedIntent& event) {
         if (!id || down->button != coil::platform::PointerButton::Primary) {
             return coil::core::Reply::unhandled();
         }
-        setSelected(id);
+        const coil::platform::KeyModifiers command = coil::platform::commandModifier();
+        const bool toggles = (command.super && down->modifiers.super) ||
+                             (command.control && down->modifiers.control);
+        std::vector<TreeItemId> chosen{*id};
+        if (toggles) {
+            chosen = m_selection;
+            if (isSelected(*id)) {
+                std::erase(chosen, *id);
+            } else {
+                chosen.push_back(*id);
+            }
+        }
+        setSelection(std::move(chosen));
         if (m_onSelect) {
-            m_onSelect(*id);
+            m_onSelect(*id, toggles);
         }
         return coil::core::Reply::handled();
     }
@@ -244,7 +289,7 @@ std::optional<coil::platform::CursorShape> SceneIcons::cursor(Point position) co
 
 void SceneIcons::paint(coil::render::Painter& painter) const {
     const std::vector<Shown> icons = shown();
-    if (icons.empty()) {
+    if (icons.empty() && !m_marquee) {
         return;
     }
     painter.pushClip(contentBounds());
@@ -255,7 +300,7 @@ void SceneIcons::paint(coil::render::Painter& painter) const {
     for (const Shown& icon : icons) {
         const SceneObject& object = *icon.object;
         const Color colour = object.color.value_or(colorOf(object.kind).value_or(kNeutral));
-        const bool selected = m_selected == object.id;
+        const bool selected = isSelected(object.id);
         if (icon.ground) {
             coil::render::Path down;
             down.moveTo(at(icon.centre, 0.0F, kSceneIconRadius)).lineTo(*icon.ground);
@@ -271,6 +316,10 @@ void SceneIcons::paint(coil::render::Painter& painter) const {
             disc, coil::render::StrokeStyle{.width = selected ? kSelectedRingWidth : kRingWidth},
             selected ? kAccent : colour);
         painter.strokePath(iconShape(object.kind, icon.centre), line, colour);
+    }
+    if (m_marquee) {
+        painter.fillRect(*m_marquee, kMarqueeFill);
+        painter.strokeBorder(*m_marquee, coil::render::CornerRadii{}, 1.0F, kAccent);
     }
     painter.popClip();
 }
@@ -295,14 +344,14 @@ std::vector<coil::core::AutomationPart> SceneIcons::automationParts() const {
             .origin = {.x = icon.centre.x - kSceneIconRadius,
                        .y = icon.centre.y - kSceneIconRadius},
             .size = {.width = 2.0F * kSceneIconRadius, .height = 2.0F * kSceneIconRadius}};
-        parts.push_back(coil::core::AutomationPart{
-            .segment = std::format("icon#{}", icon.object->id.value),
-            .info = {.role = coil::core::AutomationRole::Button,
-                     .name = icon.object->name,
-                     .state = {.selected = m_selected == icon.object->id},
-                     .actions = {"press"}},
-            .bounds = fromRoot(disc),
-            .children = {}});
+        parts.push_back(
+            coil::core::AutomationPart{.segment = std::format("icon#{}", icon.object->id.value),
+                                       .info = {.role = coil::core::AutomationRole::Button,
+                                                .name = icon.object->name,
+                                                .state = {.selected = isSelected(icon.object->id)},
+                                                .actions = {"press"}},
+                                       .bounds = fromRoot(disc),
+                                       .children = {}});
     }
     return parts;
 }

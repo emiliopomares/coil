@@ -1,5 +1,6 @@
 #include "viewport_app.hpp"
 
+#include "box_select.hpp"
 #include "camera_controller.hpp"
 #include "console_view.hpp"
 #include "content_browser.hpp"
@@ -581,22 +582,34 @@ coil::widgets::TransformGizmo& addGizmo(coil::core::UiContext& context,
     return gizmo;
 }
 
-/// The selected object of `scene`, if it has a place (and so handles).
-SceneObject* placedSelection(const Editor& editor, std::vector<SceneObject>& scene) {
-    const std::optional<coil::widgets::TreeItemId> id = editor.outliner->selected();
-    SceneObject* const object = id ? findObject(scene, *id) : nullptr;
-    return object != nullptr && object->position ? object : nullptr;
+/// The selected objects of `scene` that have a place (and so handles).
+std::vector<SceneObject*> placedSelection(const Editor& editor, std::vector<SceneObject>& scene) {
+    std::vector<SceneObject*> placed;
+    for (const coil::widgets::TreeItemId id : editor.outliner->selection().ids()) {
+        SceneObject* const object = findObject(scene, id);
+        if (object != nullptr && object->position) {
+            placed.push_back(object);
+        }
+    }
+    return placed;
 }
 
-/// Puts the handles on the selected object, or hides them if it has no place.
+/// Puts the handles in the middle of the selected objects that have a place, or hides them if
+/// none has.
 void aimGizmo(const Editor& editor, std::vector<SceneObject>& scene) {
-    const SceneObject* const object = placedSelection(editor, scene);
-    if (object == nullptr) {
+    const std::vector<SceneObject*> placed = placedSelection(editor, scene);
+    if (placed.empty()) {
         editor.gizmo->setTarget(std::nullopt);
         return;
     }
-    const Vec3 at = object->position.value_or(Vec3{});
-    editor.gizmo->setTarget(coil::widgets::Vector3{.x = at.x, .y = at.y, .z = at.z});
+    Vec3 sum{};
+    for (const SceneObject* object : placed) {
+        const Vec3 at = object->position.value_or(Vec3{});
+        sum = Vec3{.x = sum.x + at.x, .y = sum.y + at.y, .z = sum.z + at.z};
+    }
+    const auto count = static_cast<float>(placed.size());
+    editor.gizmo->setTarget(
+        coil::widgets::Vector3{.x = sum.x / count, .y = sum.y / count, .z = sum.z / count});
 }
 
 /// `value` with its `axis` component set to `to`.
@@ -658,36 +671,46 @@ SceneObject edited(const SceneObject& start, const coil::widgets::GizmoEdit& edi
     return object;
 }
 
-/// Lets the handles move, turn and scale the selected object as they are dragged, the details
-/// following; a drag is one undo step ("Move", "Rotate" or "Scale"), logged as "viewport: moved
-/// Sun", and Escape puts the object back as it was.
+/// Lets the handles move, turn and scale the selected objects as they are dragged, the details
+/// following: all of them move by the same amount, and each turns and scales about its own place. A
+/// drag is one undo step ("Move", "Rotate" or "Scale"), logged as "viewport: moved Sun" or
+/// "viewport: moved 3 objects", and Escape puts the objects back as they were.
 void connectGizmo(const Editor& editor, std::vector<SceneObject>& scene, SceneHistory& history,
                   EventLog& log) {
     struct Drag {
         std::vector<SceneObject> before;
-        SceneObject start;
+        std::vector<SceneObject> starts;
         coil::widgets::GizmoMode mode = coil::widgets::GizmoMode::Move;
     };
 
     const auto drag = std::make_shared<std::optional<Drag>>();
+    const auto refresh = [&editor, &scene] {
+        editor.icons->invalidate();
+        editor.details->refresh();
+        aimGizmo(editor, scene);
+    };
     editor.gizmo->setOnBegin([&editor, &scene, drag](coil::widgets::GizmoMode mode,
                                                      std::optional<coil::widgets::GizmoAxis>) {
-        if (const SceneObject* const object = placedSelection(editor, scene)) {
-            *drag = Drag{.before = scene, .start = *object, .mode = mode};
+        std::vector<SceneObject> starts;
+        for (const SceneObject* object : placedSelection(editor, scene)) {
+            starts.push_back(*object);
+        }
+        if (!starts.empty()) {
+            *drag = Drag{.before = scene, .starts = std::move(starts), .mode = mode};
         }
     });
-    editor.gizmo->setOnChange([&editor, &scene, drag](const coil::widgets::GizmoEdit& edit) {
+    editor.gizmo->setOnChange([&scene, drag, refresh](const coil::widgets::GizmoEdit& edit) {
         if (!drag->has_value()) {
             return;
         }
-        if (SceneObject* const object = findObject(scene, (*drag)->start.id)) {
-            *object = edited((*drag)->start, edit);
-            editor.icons->invalidate();
-            editor.details->refresh();
-            aimGizmo(editor, scene);
+        for (const SceneObject& start : (*drag)->starts) {
+            if (SceneObject* const object = findObject(scene, start.id)) {
+                *object = edited(start, edit);
+            }
         }
+        refresh();
     });
-    editor.gizmo->setOnEnd([&editor, &scene, &history, &log, drag](bool stands) {
+    editor.gizmo->setOnEnd([&scene, &history, &log, drag, refresh](bool stands) {
         if (!drag->has_value()) {
             return;
         }
@@ -700,13 +723,14 @@ void connectGizmo(const Editor& editor, std::vector<SceneObject>& scene, SceneHi
             const bool changed = scene != done.before;
             history.recordSince(kLabels.at(mode), std::move(done.before));
             if (changed) {
-                log.add(std::format("viewport: {} {}", kVerbs.at(mode), done.start.name));
+                log.add(done.starts.size() == 1 ? std::format("viewport: {} {}", kVerbs.at(mode),
+                                                              done.starts.front().name)
+                                                : std::format("viewport: {} {} objects",
+                                                              kVerbs.at(mode), done.starts.size()));
             }
         } else {
             scene = std::move(done.before);
-            editor.icons->invalidate();
-            editor.details->refresh();
-            aimGizmo(editor, scene);
+            refresh();
         }
     });
 }
@@ -922,6 +946,75 @@ void connectSceneDragging(coil::widgets::TreeView& tree, std::vector<SceneObject
 }
 
 /// How the outliner reaches the details: the panel, and what connectDetails() returned.
+/// Selects `ids` in the outliner and on the icons, `current` (one of them, or nullopt) as the item
+/// whose details show, and shows them.
+void shareSelection(coil::widgets::TreeView& tree, SceneIcons& icons,
+                    std::vector<coil::widgets::TreeItemId> ids,
+                    std::optional<coil::widgets::TreeItemId> current,
+                    const std::function<void(std::optional<coil::widgets::TreeItemId>)>& show) {
+    if (current && std::ranges::contains(ids, *current)) {
+        std::erase(ids, *current);
+        ids.push_back(*current); // The last is the outliner's current item.
+    }
+    icons.setSelection(ids);
+    tree.selectItems(std::move(ids));
+    show(tree.selected());
+}
+
+/// Selects the objects whose icons lie in `area`, as a rectangle drawn out over the view does: in
+/// place of the selection, or added to it. The nearest becomes the current one. Logs "viewport:
+/// selected 2 objects in a rectangle", "viewport: added 2 objects to the selection" or
+/// "viewport: selection cleared".
+void selectInRectangle(coil::widgets::TreeView& tree, SceneIcons& icons,
+                       coil::foundation::Rect area, bool adds,
+                       const std::function<void(std::optional<coil::widgets::TreeItemId>)>& show,
+                       EventLog& log) {
+    const std::vector<coil::widgets::TreeItemId> taken = icons.iconsIn(area); // Nearest first.
+    std::vector<coil::widgets::TreeItemId> ids;
+    if (adds) {
+        ids = tree.selection().ids();
+    }
+    ids.insert(ids.end(), taken.rbegin(), taken.rend());
+    const std::optional<coil::widgets::TreeItemId> current =
+        taken.empty() ? tree.selected() : std::optional{taken.front()};
+    shareSelection(tree, icons, std::move(ids), current, show);
+    if (adds) {
+        log.add(std::format("viewport: added {} objects to the selection", taken.size()));
+    } else if (taken.empty()) {
+        log.add("viewport: selection cleared");
+    } else {
+        log.add(std::format("viewport: selected {} objects in a rectangle", taken.size()));
+    }
+}
+
+/// What the 3D view does with the pointer: a drag with the command modifier draws out a selection
+/// rectangle (selectInRectangle), any other drag or the wheel moves the camera, then calls
+/// `cameraMoved`. Borrows everything, which must outlive the view's input.
+void connectViewInput(const Editor& editor, CameraController& controller, BoxSelect& boxSelect,
+                      const std::function<void()>& cameraMoved,
+                      const std::function<void(std::optional<coil::widgets::TreeItemId>)>& show,
+                      EventLog& log) {
+    editor.viewport->setOnInput(
+        [&controller, &boxSelect, &cameraMoved, &show, &log, viewport = editor.viewport,
+         outliner = editor.outliner,
+         icons = editor.icons](const coil::core::RoutedIntent& event) -> coil::core::Reply {
+            const BoxSelect::Outcome box = boxSelect.handle(event);
+            if (box.reply.isHandled()) {
+                icons->setMarquee(boxSelect.rect());
+                if (box.finished) {
+                    selectInRectangle(*outliner, *icons, *box.finished, box.adds, show, log);
+                }
+                return box.reply;
+            }
+            const CameraController::Outcome outcome =
+                controller.handle(event, viewport->contentBounds());
+            if (outcome.moved) {
+                cameraMoved();
+            }
+            return outcome.reply;
+        });
+}
+
 struct OutlinerDetails {
     coil::widgets::DetailsPanel* panel;
     std::function<void(std::optional<coil::widgets::TreeItemId>)> show;
@@ -930,8 +1023,10 @@ struct OutlinerDetails {
 /// Reports what the user does in the outliner and on the scene icons to `log`, one line each:
 /// "outliner: selected Sun (light)", "outliner: selection cleared", "outliner: unfolded Lights",
 /// "outliner: folded Lights", "outliner: activated Crate (mesh)", "viewport: selected Sun (light)".
-/// The two share one selection: picking an icon selects (and reveals) its row, and selecting a row
-/// highlights its icon. Activating a camera also calls `viewFromCamera`. A double click on a name
+/// The two share one selection: picking an icon selects (and reveals) its row, and selecting rows
+/// highlights their icons; with the command modifier an icon is added to the selection or taken out
+/// ("viewport: added Sun (light) to the selection", "viewport: took Sun (light) out of the
+/// selection"). Activating a camera also calls `viewFromCamera`. A double click on a name
 /// changes it: "outliner: renamed Sun to Moon".
 void connectOutliner(coil::widgets::TreeView& tree, SceneIcons& icons,
                      std::vector<SceneObject>& scene, SceneHistory& history, EventLog& log,
@@ -945,16 +1040,31 @@ void connectOutliner(coil::widgets::TreeView& tree, SceneIcons& icons,
         },
         nullptr);
     connectSceneDragging(tree, scene, history, log);
-    icons.setOnSelect([&tree, &scene, &log, show = details.show](coil::widgets::TreeItemId id) {
-        tree.select(id);
-        show(id);
-        if (const SceneObject* object = findObject(scene, id)) {
-            log.add(std::format("viewport: selected {}", describe(*object)));
+    icons.setOnSelect([&tree, &icons, &scene, &log,
+                       show = details.show](coil::widgets::TreeItemId id, bool toggled) {
+        const SceneObject* const object = findObject(scene, id);
+        const std::string name = object != nullptr ? describe(*object) : std::string{};
+        if (!toggled) {
+            tree.select(id);
+            show(id);
+            log.add(std::format("viewport: selected {}", name));
+            return;
         }
+        const bool added = icons.isSelected(id);
+        std::optional<coil::widgets::TreeItemId> current = tree.selected();
+        if (added) {
+            current = id;
+        } else if (current == id) {
+            current =
+                icons.selection().empty() ? std::nullopt : std::optional{icons.selection().back()};
+        }
+        shareSelection(tree, icons, icons.selection(), current, show);
+        log.add(added ? std::format("viewport: added {} to the selection", name)
+                      : std::format("viewport: took {} out of the selection", name));
     });
-    tree.setOnSelect([&icons, &scene, &log,
+    tree.setOnSelect([&tree, &icons, &scene, &log,
                       show = std::move(details.show)](std::optional<coil::widgets::TreeItemId> id) {
-        icons.setSelected(id);
+        icons.setSelection(tree.selection().ids());
         show(id);
         const SceneObject* object = id ? findObject(scene, *id) : nullptr;
         log.add(object != nullptr ? std::format("outliner: selected {}", describe(*object))
@@ -980,13 +1090,13 @@ void connectOutliner(coil::widgets::TreeView& tree, SceneIcons& icons,
 
 /// Wires the view toolbar: zoom in and out towards the middle of `viewport`, reset the camera, and
 /// show or hide `icons`, logging "view: zoom in", "view: zoom out", "view: reset", "view: scene
-/// icons shown" or "view: scene icons hidden". `cameraMoved` follows every camera change.
-template <typename CameraMoved>
+/// icons shown" or "view: scene icons hidden". `cameraMoved`, borrowed, follows every camera
+/// change.
 void connectToolbar(ViewToolbar& toolbar, const coil::widgets::Viewport& viewport,
                     SceneIcons& icons, CameraController& controller, EventLog& log,
-                    CameraMoved cameraMoved) {
+                    const std::function<void()>& cameraMoved) {
     toolbar.setOnAction(
-        [&toolbar, &viewport, &icons, &controller, &log, cameraMoved](ViewAction action) {
+        [&toolbar, &viewport, &icons, &controller, &log, &cameraMoved](ViewAction action) {
             switch (action) {
             case ViewAction::ZoomIn:
             case ViewAction::ZoomOut:
@@ -1703,6 +1813,7 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
     SceneHistory sceneHistory{scene};
     Editor editor;
     CameraController controller{homeCamera()};
+    BoxSelect boxSelect;
     std::unique_ptr<coil::widgets::Viewport> viewport = coil::widgets::Viewport::create(context);
     editor.icons = &viewport->addChild(std::make_unique<SceneIcons>(
         context, scene, [&controller] { return controller.camera(); }));
@@ -1839,23 +1950,14 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
     });
 
     // The scene icons are drawn with the viewport, so the frame it asks for redraws them too.
-    const auto cameraMoved = [&view, &shared, status = editor.status, &controller,
-                              gizmo = editor.gizmo] {
+    const std::function<void()> cameraMoved = [&view, &shared, status = editor.status, &controller,
+                                               gizmo = editor.gizmo] {
         view.cameraMoved();
         gizmo->invalidate(); // Its handles follow the camera.
         if (Expected<void> set = status->setText(cameraText(controller.camera())); !set) {
             shared.failure = set.error(); // Reported by the loop on its next iteration.
         }
     };
-    editor.viewport->setOnInput([&controller, &cameraMoved, viewport = editor.viewport](
-                                    const coil::core::RoutedIntent& event) -> coil::core::Reply {
-        const CameraController::Outcome outcome =
-            controller.handle(event, viewport->contentBounds());
-        if (outcome.moved) {
-            cameraMoved();
-        }
-        return outcome.reply;
-    });
     editor.reset->setOnClick([&controller, &cameraMoved, &log] {
         log.add("Reset view clicked");
         controller.reset();
@@ -1870,6 +1972,7 @@ Expected<void> runInWindow(coil::platform::WindowSystem& windows,
                         cameraMoved();
                     },
                     {.panel = editor.details, .show = showDetails});
+    connectViewInput(editor, controller, boxSelect, cameraMoved, showDetails, log);
     sceneHistory.setOnRestored([&editor, &scene, &reportError] {
         if (const Expected<void> shown = editor.outliner->setItems(outlineOf(scene)); !shown) {
             reportError(shown.error());

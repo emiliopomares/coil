@@ -32,8 +32,11 @@ inline constexpr float kSceneIconRadius = 12.0F;
 /// has a thicker accent ring. Farther icons are drawn first, so nearer ones cover them; objects
 /// behind the camera have none. Lies over the view (e.g. as a child of the Viewport widget) and
 /// takes only the points over its icons, so everything else (orbit, pan, zoom) reaches the view.
-/// A primary press on an icon selects its object, nearest first; the pointer over an icon shows a
-/// pointing hand. setShown(false) hides every icon. Automation: role Group, named "Scene icons",
+/// A primary press on an icon selects its object alone, nearest first; with the platform's command
+/// modifier it adds the object to the selection or takes it out. The pointer over an icon shows a
+/// pointing hand. Every selected object's icon is ringed. setShown(false) hides every icon. While
+/// the app draws out a selection rectangle (setMarquee) it is shown over the icons, a translucent
+/// accent fill with an accent border. Automation: role Group, named "Scene icons",
 /// hidden while hidden, with an icon per object in view ("icon#<object id>", role Button, named
 /// after its object, selected with it, offering "press"), nearest first.
 class SceneIcons final : public coil::core::Widget {
@@ -43,20 +46,36 @@ public:
     SceneIcons(coil::core::UiContext& context, const std::vector<SceneObject>& scene,
                std::function<OrbitCamera()> camera);
 
-    /// Highlights `id`'s icon (nullopt: none); does not call onSelect.
-    void setSelected(std::optional<coil::widgets::TreeItemId> id);
+    /// Highlights the icons of `ids` (empty: none); does not call onSelect.
+    void setSelection(std::vector<coil::widgets::TreeItemId> ids);
 
-    [[nodiscard]] std::optional<coil::widgets::TreeItemId> selected() const noexcept {
-        return m_selected;
+    /// The selected objects, sorted.
+    [[nodiscard]] const std::vector<coil::widgets::TreeItemId>& selection() const noexcept {
+        return m_selection;
     }
+
+    [[nodiscard]] bool isSelected(coil::widgets::TreeItemId id) const;
+
+    /// Shows the rectangle being drawn out (root DIPs), or none.
+    void setMarquee(std::optional<coil::foundation::Rect> marquee);
+
+    [[nodiscard]] std::optional<coil::foundation::Rect> marquee() const noexcept {
+        return m_marquee;
+    }
+
+    /// The objects whose icons are centred inside `area` (root DIPs), nearest first; none while
+    /// hidden.
+    [[nodiscard]] std::vector<coil::widgets::TreeItemId> iconsIn(coil::foundation::Rect area) const;
 
     /// Shows or hides every icon; hidden, it draws nothing and takes no point.
     void setShown(bool shown);
 
     [[nodiscard]] bool isShown() const noexcept { return m_shown; }
 
-    /// The user pressed an icon: its object's id. Called inside the widget's event handling.
-    void setOnSelect(std::function<void(coil::widgets::TreeItemId)> onSelect);
+    /// The user pressed an icon: its object's id, and whether the press added it to the selection
+    /// or took it out (command modifier) rather than selecting it alone. selection() is already
+    /// changed. Called inside the widget's event handling.
+    void setOnSelect(std::function<void(coil::widgets::TreeItemId, bool toggled)> onSelect);
 
     /// Where `id`'s icon is centred (root DIPs), or nullopt if it has none: unplaced, behind the
     /// camera, or hidden.
@@ -94,8 +113,9 @@ private:
 
     const std::vector<SceneObject>* m_scene;
     std::function<OrbitCamera()> m_camera;
-    std::function<void(coil::widgets::TreeItemId)> m_onSelect;
-    std::optional<coil::widgets::TreeItemId> m_selected;
+    std::function<void(coil::widgets::TreeItemId, bool)> m_onSelect;
+    std::vector<coil::widgets::TreeItemId> m_selection; ///< Sorted.
+    std::optional<coil::foundation::Rect> m_marquee;
     std::optional<coil::widgets::TreeItemId> m_hovered;
     bool m_shown = true;
 };
