@@ -948,6 +948,9 @@ public:
         if (m_options.openGl) {
             flags |= SDL_WINDOW_OPENGL;
         }
+        if (m_options.metal) {
+            flags |= SDL_WINDOW_METAL;
+        }
         if (m_options.hiddenWindows) {
             flags |= SDL_WINDOW_HIDDEN;
         }
@@ -983,6 +986,9 @@ public:
                                                              : SDL_WINDOW_TOOLTIP;
         if (m_options.openGl) {
             flags |= SDL_WINDOW_OPENGL;
+        }
+        if (m_options.metal) {
+            flags |= SDL_WINDOW_METAL;
         }
         if (m_options.hiddenWindows) {
             flags |= SDL_WINDOW_HIDDEN;
@@ -1216,6 +1222,10 @@ public:
         if (window == nullptr) {
             return notFound(id);
         }
+        if (m_options.metal) {
+            return makeUnexpected(ErrorCode::InvalidArgument,
+                                  "presentImage is not supported on Metal windows");
+        }
         SDL_Surface* surface = SDL_GetWindowSurface(window->handle.get());
         if (surface == nullptr) {
             return sdlFailure(ErrorCode::Internal, "SDL_GetWindowSurface failed");
@@ -1308,6 +1318,9 @@ public:
 
     /// Whether windows get a GL back buffer.
     [[nodiscard]] bool openGl() const noexcept { return m_options.openGl; }
+
+    /// Whether windows get a Metal-backed view.
+    [[nodiscard]] bool metal() const noexcept { return m_options.metal; }
 
     /// The SDL window of a live window, or nullptr.
     [[nodiscard]] SDL_Window* sdlWindow(platform::WindowId id) const noexcept {
@@ -1493,5 +1506,25 @@ Expected<std::unique_ptr<SdlGlContext>> createGlContext(platform::WindowSystem& 
     static_cast<void>(SDL_GL_SetSwapInterval(1));
     return std::make_unique<SdlGlContext>(std::move(impl));
 }
+
+namespace detail {
+
+[[nodiscard]] Expected<SDL_Window*> metalWindowHandle(platform::WindowSystem& system,
+                                                      platform::WindowId id);
+
+Expected<SDL_Window*> metalWindowHandle(platform::WindowSystem& system, platform::WindowId id) {
+    const auto* sdlSystem = dynamic_cast<const SdlWindowSystem*>(&system);
+    if (sdlSystem == nullptr || !sdlSystem->metal()) {
+        return makeUnexpected(ErrorCode::InvalidArgument,
+                              "window system was not created by createSdlWindowSystem with metal");
+    }
+    SDL_Window* window = sdlSystem->sdlWindow(id);
+    if (window == nullptr) {
+        return notFound(id);
+    }
+    return window;
+}
+
+} // namespace detail
 
 } // namespace coil::platform_sdl3

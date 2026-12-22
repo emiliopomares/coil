@@ -27,6 +27,9 @@ struct SdlWindowSystemOptions {
     /// Gamepads are opened as they are connected, and their buttons come as GamepadPressed and
     /// GamepadReleased. Where SDL cannot open its gamepad subsystem there are none.
     bool gamepads = true;
+    /// Windows get a Metal-backed view instead of a window surface: draw them through
+    /// createMetalContext (sdl_metal_context.hpp); presentImage then fails for them.
+    bool metal = false;
 };
 
 /// Creates a WindowSystem backed by SDL3. Initializes SDL's video subsystem; the returned object

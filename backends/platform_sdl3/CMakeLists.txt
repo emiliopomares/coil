@@ -7,10 +7,15 @@ coil_add_backend(platform_sdl3
 
 if(APPLE)
     # SDL has no menu API: the macOS menu bar is AppKit's (ADR-0021).
-    target_sources(coil_platform_sdl3 PRIVATE src/cocoa_menu_bar.mm)
-    set_source_files_properties(src/cocoa_menu_bar.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
+    # Metal surface management uses CAMetalLayer / Metal frameworks.
+    target_sources(coil_platform_sdl3 PRIVATE src/cocoa_menu_bar.mm src/sdl_metal_context.mm)
+    set_source_files_properties(src/cocoa_menu_bar.mm src/sdl_metal_context.mm
+        PROPERTIES COMPILE_OPTIONS -fobjc-arc)
     set_target_properties(coil_platform_sdl3 PROPERTIES OBJCXX_STANDARD 23 OBJCXX_STANDARD_REQUIRED ON)
-    target_link_libraries(coil_platform_sdl3 PRIVATE "-framework AppKit")
+    target_link_libraries(coil_platform_sdl3 PRIVATE
+        "-framework AppKit"
+        "-framework Metal"
+        "-framework QuartzCore")
 endif()
 
 add_subdirectory(tests)
