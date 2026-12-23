@@ -36,6 +36,9 @@ struct MenuItem {
     /// Draws a tick before the label. Any item of a menu that sets it, true or false, makes room
     /// for ticks in front of all its labels.
     std::optional<bool> checked = std::nullopt;
+    /// Optional 16x16 icon surface drawn before the label. Any item in a menu that sets it
+    /// reserves a uniform icon column across that menu level so labels stay aligned.
+    std::optional<render::SurfaceId> icon = std::nullopt;
     /// Shown dimmed at the right edge, e.g. "Ctrl+D". Only text: it binds no key.
     std::string shortcut;
     /// Opens beside the item when the pointer or the Right key gets there. Such an item is not
@@ -168,6 +171,7 @@ private:
     [[nodiscard]] float separatorRoom(const MenuItem& item, std::size_t index) const;
     [[nodiscard]] foundation::Size menuSize(const Level& level) const;
     [[nodiscard]] float tickRoom(const Level& level) const;
+    [[nodiscard]] float iconRoom(const Level& level) const;
     [[nodiscard]] std::optional<ItemRef> itemAt(foundation::Point position) const;
     /// Closes the submenus deeper than `level`, then highlights `index` there.
     void highlight(std::size_t level, std::optional<std::size_t> index);

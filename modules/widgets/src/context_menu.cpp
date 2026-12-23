@@ -196,6 +196,12 @@ float ContextMenu::tickRoom(const Level& level) const {
     return ticks ? m_style.markRoom : 0.0F;
 }
 
+float ContextMenu::iconRoom(const Level& level) const {
+    const bool icons = std::ranges::any_of(
+        level.items, [](const MenuItem& entry) { return entry.icon.has_value(); });
+    return icons ? 22.0F : 0.0F;
+}
+
 foundation::Size ContextMenu::menuSize(const Level& level) const {
     float label = 0.0F;
     float shortcut = 0.0F;
@@ -207,7 +213,7 @@ foundation::Size ContextMenu::menuSize(const Level& level) const {
     }
     const bool arrows = std::ranges::any_of(
         level.items, [](const MenuItem& entry) { return !entry.submenu.empty(); });
-    const float width = m_style.rowPadding.left + tickRoom(level) + label +
+    const float width = m_style.rowPadding.left + tickRoom(level) + iconRoom(level) + label +
                         (shortcut > 0.0F ? m_style.shortcutGap + shortcut : 0.0F) +
                         (arrows ? m_style.markRoom : 0.0F) + m_style.rowPadding.right;
     const foundation::Rect area = bounds();
@@ -503,7 +509,17 @@ void ContextMenu::paintItem(render::Painter& painter, const Level& level, std::s
             foundation::Point{.x = left, .y = middle - (line.size.height / 2.0F) + line.baseline},
             line.run, ink);
     };
-    draw(level.labels.at(index), row.left() + pad.left + tickRoom(level), color);
+    const float tickW = tickRoom(level);
+    const float iconW = iconRoom(level);
+    if (entry.icon.has_value()) {
+        constexpr float kIconSz = 16.0F;
+        const float ix = row.left() + pad.left + tickW;
+        const float iy = std::floor(middle - (kIconSz * 0.5F));
+        painter.drawSurface(
+            foundation::Rect{.origin = {.x = ix, .y = iy}, .size = {.width = kIconSz, .height = kIconSz}},
+            *entry.icon);
+    }
+    draw(level.labels.at(index), row.left() + pad.left + tickW + iconW, color);
     const render::MeasuredText& shortcut = level.shortcuts.at(index);
     draw(shortcut, row.right() - pad.left - shortcut.size.width,
          level.highlighted == index ? color : m_style.disabledText);
