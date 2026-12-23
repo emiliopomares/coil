@@ -90,6 +90,10 @@ public:
     /// Replaces any earlier callback; an empty function clears it.
     void setOnFractionChanged(std::function<void(float)> onChanged);
 
+    /// Called when the user right-clicks on the divider grab area (root coordinates, DIPs).
+    /// Replaces any earlier callback; an empty function clears it.
+    void setOnContextMenu(std::function<void(foundation::Point)> onContextMenu);
+
     [[nodiscard]] core::Widget& first() const noexcept { return *m_first; }
 
     [[nodiscard]] core::Widget& second() const noexcept { return *m_second; }
@@ -147,6 +151,7 @@ private:
     float m_fraction = 0.5F;
     PaneMinimums m_minimums;
     std::function<void(float)> m_onFractionChanged;
+    std::function<void(foundation::Point)> m_onContextMenu;
     foundation::Rect m_divider;
     /// See grabBounds().
     foundation::Rect m_grab;

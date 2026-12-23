@@ -100,10 +100,21 @@ void Splitter::setOnFractionChanged(std::function<void(float)> onChanged) {
     m_onFractionChanged = std::move(onChanged);
 }
 
+void Splitter::setOnContextMenu(std::function<void(foundation::Point)> onContextMenu) {
+    m_onContextMenu = std::move(onContextMenu);
+}
+
 core::Reply Splitter::onIntent(const core::RoutedIntent& event) {
     const core::Intent& intent = event.intent();
     if (const auto* down = std::get_if<core::PointerDown>(&intent)) {
-        if (down->button != platform::PointerButton::Primary || !contains(m_grab, down->position)) {
+        if (!contains(m_grab, down->position)) {
+            return core::Reply::unhandled();
+        }
+        if (down->button == platform::PointerButton::Secondary && m_onContextMenu) {
+            m_onContextMenu(down->position);
+            return core::Reply::handled();
+        }
+        if (down->button != platform::PointerButton::Primary) {
             return core::Reply::unhandled();
         }
         const float dividerStart =
@@ -208,6 +219,48 @@ void Splitter::paint(render::Painter& painter) const {
         color = m_style.hovered;
     }
     painter.fillRect(m_divider, color);
+
+    // Classic 3-dot grip centered along the hovered/dragged division
+    if (m_hovered || m_drag) {
+        const float cx = m_divider.origin.x + m_divider.size.width * 0.5F;
+        const float cy = m_divider.origin.y + m_divider.size.height * 0.5F;
+        constexpr float kDotRadius = 1.5F;
+        constexpr float kDotSpacing = 5.5F;
+        const render::Color pillBg = render::Color::fromRgba8(0x16, 0x1A, 0x24, 0xE6);
+        const render::Color dotCol = m_drag ? render::Color::fromRgba8(0xFF, 0xFF, 0xFF, 0xFF)
+                                            : render::Color::fromRgba8(0xF1, 0xF5, 0xF9, 0xFF);
+        if (m_axis == SplitAxis::Horizontal) {
+            // Vertical divider between left/right panes: 3 stacked dots (⋮)
+            const foundation::Rect pill{
+                .origin = {.x = cx - 3.5F, .y = cy - 10.5F},
+                .size = {.width = 7.0F, .height = 21.0F},
+            };
+            painter.fillRoundedRect(pill, render::CornerRadii::all(3.5F), pillBg);
+            for (int i = -1; i <= 1; ++i) {
+                const float dy = static_cast<float>(i) * kDotSpacing;
+                const foundation::Rect dot{
+                    .origin = {.x = cx - kDotRadius, .y = cy + dy - kDotRadius},
+                    .size = {.width = kDotRadius * 2.0F, .height = kDotRadius * 2.0F},
+                };
+                painter.fillRoundedRect(dot, render::CornerRadii::all(kDotRadius), dotCol);
+            }
+        } else {
+            // Horizontal divider between top/bottom panes: 3 inline dots (•••)
+            const foundation::Rect pill{
+                .origin = {.x = cx - 10.5F, .y = cy - 3.5F},
+                .size = {.width = 21.0F, .height = 7.0F},
+            };
+            painter.fillRoundedRect(pill, render::CornerRadii::all(3.5F), pillBg);
+            for (int i = -1; i <= 1; ++i) {
+                const float dx = static_cast<float>(i) * kDotSpacing;
+                const foundation::Rect dot{
+                    .origin = {.x = cx + dx - kDotRadius, .y = cy - kDotRadius},
+                    .size = {.width = kDotRadius * 2.0F, .height = kDotRadius * 2.0F},
+                };
+                painter.fillRoundedRect(dot, render::CornerRadii::all(kDotRadius), dotCol);
+            }
+        }
+    }
 }
 
 core::AutomationInfo Splitter::automationInfo() const {
