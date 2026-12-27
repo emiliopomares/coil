@@ -58,11 +58,12 @@ void Panel::setStyle(PanelStyle style) {
 
 void Panel::paint(render::Painter& painter) const {
     const render::CornerRadii radii = render::CornerRadii::all(m_style.cornerRadius);
+    const Rect r = bounds();
     if (m_style.background) {
-        painter.fillRoundedRect(contentBounds(), radii, *m_style.background);
+        painter.fillRoundedRect(r, radii, *m_style.background);
     }
     if (m_style.border) {
-        painter.strokeBorder(contentBounds(), radii, m_style.borderWidth, *m_style.border);
+        painter.strokeBorder(r, radii, m_style.borderWidth, *m_style.border);
     }
 }
 
