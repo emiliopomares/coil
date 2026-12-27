@@ -951,6 +951,9 @@ public:
         if (m_options.metal) {
             flags |= SDL_WINDOW_METAL;
         }
+        if (m_options.vulkan) {
+            flags |= SDL_WINDOW_VULKAN;
+        }
         if (m_options.hiddenWindows) {
             flags |= SDL_WINDOW_HIDDEN;
         }
@@ -989,6 +992,9 @@ public:
         }
         if (m_options.metal) {
             flags |= SDL_WINDOW_METAL;
+        }
+        if (m_options.vulkan) {
+            flags |= SDL_WINDOW_VULKAN;
         }
         if (m_options.hiddenWindows) {
             flags |= SDL_WINDOW_HIDDEN;
@@ -1222,9 +1228,9 @@ public:
         if (window == nullptr) {
             return notFound(id);
         }
-        if (m_options.metal) {
+        if (m_options.metal || m_options.vulkan) {
             return makeUnexpected(ErrorCode::InvalidArgument,
-                                  "presentImage is not supported on Metal windows");
+                                  "presentImage is not supported on Metal or Vulkan windows");
         }
         SDL_Surface* surface = SDL_GetWindowSurface(window->handle.get());
         if (surface == nullptr) {
@@ -1322,6 +1328,9 @@ public:
     /// Whether windows get a Metal-backed view.
     [[nodiscard]] bool metal() const noexcept { return m_options.metal; }
 
+    /// Whether windows get a Vulkan-capable surface.
+    [[nodiscard]] bool vulkan() const noexcept { return m_options.vulkan; }
+
     /// The SDL window of a live window, or nullptr.
     [[nodiscard]] SDL_Window* sdlWindow(platform::WindowId id) const noexcept {
         const Window* window = find(id);
@@ -1346,6 +1355,13 @@ public:
 
 Expected<std::unique_ptr<platform::WindowSystem>>
 createSdlWindowSystem(const SdlWindowSystemOptions& options) {
+    const int graphicsApiCount = static_cast<int>(options.openGl) +
+                                 static_cast<int>(options.metal) +
+                                 static_cast<int>(options.vulkan);
+    if (graphicsApiCount > 1) {
+        return makeUnexpected(ErrorCode::InvalidArgument,
+                              "at most one of openGl, metal, and vulkan may be enabled");
+    }
     if (SDL_WasInit(SDL_INIT_VIDEO) != 0) {
         return makeUnexpected(ErrorCode::Unavailable, "SDL video subsystem is already initialized");
     }
@@ -1517,6 +1533,22 @@ Expected<SDL_Window*> metalWindowHandle(platform::WindowSystem& system, platform
     if (sdlSystem == nullptr || !sdlSystem->metal()) {
         return makeUnexpected(ErrorCode::InvalidArgument,
                               "window system was not created by createSdlWindowSystem with metal");
+    }
+    SDL_Window* window = sdlSystem->sdlWindow(id);
+    if (window == nullptr) {
+        return notFound(id);
+    }
+    return window;
+}
+
+[[nodiscard]] Expected<SDL_Window*> vulkanWindowHandle(platform::WindowSystem& system,
+                                                       platform::WindowId id);
+
+Expected<SDL_Window*> vulkanWindowHandle(platform::WindowSystem& system, platform::WindowId id) {
+    const auto* sdlSystem = dynamic_cast<const SdlWindowSystem*>(&system);
+    if (sdlSystem == nullptr || !sdlSystem->vulkan()) {
+        return makeUnexpected(ErrorCode::InvalidArgument,
+                              "window system was not created by createSdlWindowSystem with vulkan");
     }
     SDL_Window* window = sdlSystem->sdlWindow(id);
     if (window == nullptr) {

@@ -30,6 +30,9 @@ struct SdlWindowSystemOptions {
     /// Windows get a Metal-backed view instead of a window surface: draw them through
     /// createMetalContext (sdl_metal_context.hpp); presentImage then fails for them.
     bool metal = false;
+    /// Windows get a Vulkan-capable surface instead of a window surface: draw them through
+    /// createVulkanContext (sdl_vulkan_context.hpp); presentImage then fails for them.
+    bool vulkan = false;
 };
 
 /// Creates a WindowSystem backed by SDL3. Initializes SDL's video subsystem; the returned object

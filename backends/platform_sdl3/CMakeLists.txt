@@ -2,6 +2,7 @@ find_package(SDL3 CONFIG REQUIRED)
 
 coil_add_backend(platform_sdl3
     SOURCES src/sdl_window_system.cpp src/sdl_clipboard.cpp src/sdl_file_dialogs.cpp
+            src/sdl_vulkan_context.cpp
     DEPENDS coil::platform
     PRIVATE_DEPENDS SDL3::SDL3)
 
