@@ -479,7 +479,8 @@ core::Reply TreeView::onPress(const core::PointerDown& down) {
     const bool multiple = m_selection.mode() == SelectionMode::Multiple;
     const platform::KeyModifiers command = platform::commandModifier();
     const bool toggles = multiple && ((command.super && down.modifiers.super) ||
-                                      (command.control && down.modifiers.control));
+                                      (command.control && down.modifiers.control) ||
+                                      down.modifiers.alt);
     const bool extends = multiple && down.modifiers.shift;
     m_pressed.reset();
     const std::optional<std::size_t> row = rowAt(down.position);
