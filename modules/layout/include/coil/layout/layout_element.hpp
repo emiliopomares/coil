@@ -43,6 +43,9 @@ public:
     [[nodiscard]] Size measuredSize() const noexcept;
     /// Outer rectangle from the last arrange() (all zero before any).
     [[nodiscard]] Rect bounds() const noexcept;
+    /// Visual frame rectangle from the last arrange(): reflects positioning/sizing modifiers
+    /// (`align`, `center`, `size`, `minSize`, `maxSize`) while preserving trailing `padding` as inner padding.
+    [[nodiscard]] Rect frameBounds() const noexcept;
     /// Content rectangle (inside every modifier) from the last arrange() (all zero before any).
     [[nodiscard]] Rect contentBounds() const noexcept;
 
@@ -62,6 +65,7 @@ private:
     std::vector<Size> m_stageSizes;
     Size m_measuredSize;
     Rect m_bounds;
+    Rect m_frameBounds;
     Rect m_contentBounds;
     bool m_collapsed = false;
 };

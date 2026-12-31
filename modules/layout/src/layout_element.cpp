@@ -77,6 +77,7 @@ Size LayoutElement::measure(const BoxConstraints& constraints) {
 void LayoutElement::arrange(Rect bounds) {
     if (m_collapsed) {
         m_bounds = Rect{.origin = bounds.origin, .size = {}};
+        m_frameBounds = m_bounds;
         m_contentBounds = m_bounds;
         return;
     }
@@ -84,12 +85,17 @@ void LayoutElement::arrange(Rect bounds) {
     m_stageSizes.resize(stages.size() + 1);
 
     Rect inner = bounds;
+    Rect frame = bounds;
     auto innerSize = m_stageSizes.begin();
     for (const auto& stage : stages) {
         innerSize = std::next(innerSize);
         inner = stage->innerBounds(inner, *innerSize);
+        if (stage->typeId() != "coil.padding") {
+            frame = inner;
+        }
     }
     m_bounds = bounds;
+    m_frameBounds = frame;
     m_contentBounds = inner;
     arrangeContent(inner);
 }
@@ -100,6 +106,10 @@ Size LayoutElement::measuredSize() const noexcept {
 
 Rect LayoutElement::bounds() const noexcept {
     return m_bounds;
+}
+
+Rect LayoutElement::frameBounds() const noexcept {
+    return m_frameBounds;
 }
 
 Rect LayoutElement::contentBounds() const noexcept {

@@ -58,7 +58,7 @@ void Panel::setStyle(PanelStyle style) {
 
 void Panel::paint(render::Painter& painter) const {
     const render::CornerRadii radii = render::CornerRadii::all(m_style.cornerRadius);
-    const Rect r = bounds();
+    const Rect r = frameBounds();
     if (m_style.background) {
         painter.fillRoundedRect(r, radii, *m_style.background);
     }
